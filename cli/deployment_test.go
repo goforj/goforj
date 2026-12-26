@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +13,81 @@ import (
 
 	"goforj.dev/internal/compose"
 )
+
+// TestDeploymentLifecycleAppEscape keeps existing Apps reachable without changing stack operations.
+func TestDeploymentLifecycleAppEscape(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	const docker = `#!/bin/sh
+for service do :; done
+printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "$service"
+`
+	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	fixture := deploymentFixture
+	for _, op := range deploymentOperations {
+		fixture += fmt.Sprintf("  %s: {service: svc-%s, binary: /%s}\n", op.name, op.name, op.name)
+	}
+	for _, path := range []string{"forj.deploy.yml", "deploy/production.yml"} {
+		if err := os.WriteFile(path, []byte(fixture), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, selection := range [][]string{nil, {"--env", "production"}, {"--env=production"}} {
+		var help bytes.Buffer
+		if _, handled, err := deploymentCommand(append(append([]string{}, selection...), "--help"), &help); !handled || err != nil {
+			t.Fatalf("root help: handled=%v, error=%v", handled, err)
+		}
+		prefix := "forj"
+		if len(selection) > 0 {
+			prefix += " --env production"
+		}
+		for _, op := range deploymentOperations {
+			if !strings.Contains(help.String(), prefix+" -- "+op.name+" --help") {
+				t.Errorf("help omits escaped App %s: %s", op.name, help.String())
+			}
+			for _, command := range [][]string{{"about", "two words", "--env", "staging", "$literal"}, {"--help"}, {"--dry-run"}} {
+				args := append(append(append([]string{}, selection...), "--", op.name), command...)
+				cmd, handled, err := deploymentCommand(args, io.Discard)
+				if !handled || err != nil || cmd == nil {
+					t.Fatalf("%v: handled=%v, cmd=%v, error=%v", args, handled, cmd, err)
+				}
+				want := append([]string{"exec", "-i", "one", "/" + op.name}, command...)
+				if !reflect.DeepEqual(cmd.Args[1:], want) {
+					t.Errorf("%v: exec=%q, want %q", args, cmd.Args, want)
+				}
+			}
+			args := append(append([]string{}, selection...), op.name)
+			cmd, handled, err := deploymentCommand(args, io.Discard)
+			if !handled || err != nil || cmd == nil || cmd.Args[1] != "compose" {
+				t.Fatalf("lifecycle %v: handled=%v, cmd=%v, error=%v", args, handled, cmd, err)
+			}
+		}
+	}
+	for _, args := range [][]string{{"--"}, {"--", "missing", "about"}, {"--", "logs"}} {
+		if cmd, handled, err := deploymentCommand(args, io.Discard); !handled || cmd != nil || err == nil {
+			t.Errorf("accepted incomplete App selection %v: %v, %v, %v", args, cmd, handled, err)
+		}
+	}
+	// The portable bundle path must also bypass deploy/up start orchestration.
+	if err := os.WriteFile("forj.deploy.yml", []byte(compose.GeneratedHeader+strings.Replace(fixture, "[compose.yml, production.yml]", "[compose.yaml]", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"deploy", "up"} {
+		cmd, handled, err := deploymentCommand([]string{"--", name, "--help"}, io.Discard)
+		if !handled || err != nil || cmd == nil || cmd.Args[1] != "exec" {
+			t.Errorf("portable App %s: handled=%v, cmd=%v, error=%v", name, handled, cmd, err)
+		}
+	}
+}
 
 const deploymentFixture = `project: shop-prod
 files: [compose.yml, production.yml]

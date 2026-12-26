@@ -212,6 +212,16 @@ func (d composeDeployment) validate() error {
 
 // command separates stack operations from application arguments before selecting a replica.
 func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, error) {
+	appOnly := len(args) > 0 && args[0] == "--"
+	if appOnly {
+		args = args[1:]
+		if len(args) == 0 {
+			return nil, fmt.Errorf("expected an App name after --. Try %s -- APP --help", prefix)
+		}
+		if _, ok := d.Apps[args[0]]; !ok {
+			return nil, fmt.Errorf("unknown deployment App %q after --", args[0])
+		}
+	}
 	base := []string{"compose", "--project-name", d.Project}
 	if d.EnvFile == "" {
 		d.EnvFile = os.DevNull
@@ -222,9 +232,13 @@ func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, err
 		// Compose resolves relative build and env paths from the bundle, even with -f -.
 		base = append(base, "--project-directory", filepath.Dir(files[0]), "--file", "-")
 		files = files[1:]
-		d.fileEnv = compose.ManifestEnvironment([]byte(d.savedManifest), d.Host != "")
+		env, err := compose.ManifestEnvironment([]byte(d.savedManifest), d.EnvFile, d.Host != "")
+		if err != nil {
+			return nil, err
+		}
+		d.fileEnv = env
 	} else if d.generated && len(d.Migrations) > 0 {
-		env, err := compose.FileEnvironment(files[0], d.Host != "")
+		env, err := compose.FileEnvironment(files[0], d.EnvFile, d.Host != "")
 		if err != nil {
 			return nil, err
 		}
@@ -233,7 +247,7 @@ func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, err
 	for _, file := range files {
 		base = append(base, "--file", file)
 	}
-	if isDeploymentOperation(args[0]) {
+	if !appOnly && isDeploymentOperation(args[0]) {
 		cmd, err := d.lifecycle(base, args)
 		if err == nil && d.savedManifest != "" {
 			fmt.Fprintln(os.Stderr, "Using the last deployed Compose file. To ship changes, run forj deploy from the Project root.")
@@ -251,6 +265,9 @@ func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, err
 		return nil, errors.New("deployment has no default App, specify an App name")
 	}
 	if len(args) == 0 {
+		if isDeploymentOperation(name) {
+			prefix += " --"
+		}
 		return nil, fmt.Errorf("expected a command for App %q. Try %s %s --help", name, prefix, name)
 	}
 	return d.execApp(base, app.Service, app.Binary, args, prefix)

@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+
+	"goforj.dev/internal/envfile"
 )
 
 // Environment keeps development profiles and project names out of production commands.
@@ -32,26 +34,48 @@ func FileValue(key string) string {
 	return "${" + key + ":?missing " + key + "}"
 }
 
-// FileEnvironment prevents shell values from taking precedence over generated database settings.
+// FileEnvironment pins generated database settings to their validated production file values.
 // Overrides remain free to use other shell variables, even when they have similar names.
-func FileEnvironment(path string, remote bool) ([]string, error) {
+func FileEnvironment(path, envPath string, remote bool) ([]string, error) {
 	manifest, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return ManifestEnvironment(manifest, remote), nil
+	return ManifestEnvironment(manifest, envPath, remote)
 }
 
 // ManifestEnvironment applies identical database precedence to a file and a saved release on stdin.
-func ManifestEnvironment(manifest []byte, remote bool) []string {
+func ManifestEnvironment(manifest []byte, envPath string, remote bool) ([]string, error) {
 	env := Environment(remote)
-	if !bytes.HasPrefix(manifest, []byte(GeneratedHeader)) || !bytes.Contains(manifest, []byte(":?missing ")) {
-		return env
+	if !bytes.HasPrefix(manifest, []byte(GeneratedHeader)) {
+		return env, nil
 	}
-	return slices.DeleteFunc(env, func(entry string) bool {
+	keys := make(map[string]bool)
+	for _, reference := range strings.Split(string(manifest), "${")[1:] {
+		key, suffix, found := strings.Cut(reference, ":?missing ")
+		if found && envfile.IsValidKey(key) && strings.HasPrefix(suffix, key+"}") {
+			keys[key] = true
+		}
+	}
+	if len(keys) == 0 {
+		return env, nil
+	}
+	content, err := os.ReadFile(envPath)
+	if err != nil {
+		return nil, err
+	}
+	env = slices.DeleteFunc(env, func(entry string) bool {
 		key, _, _ := strings.Cut(entry, "=")
-		return bytes.Contains(manifest, []byte(FileValue(key)))
+		return keys[key]
 	})
+	values := envfile.Values(strings.Split(string(content), "\n"))
+	for key := range keys {
+		// File-only expansion must match validation, including indirect references.
+		if value, found := values[key]; found {
+			env = append(env, key+"="+value)
+		}
+	}
+	return env, nil
 }
 
 // Docker isolates every deployment subprocess from development Compose settings.

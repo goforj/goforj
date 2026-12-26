@@ -49,6 +49,7 @@ func (s *deploymentStack) database(name string, c project.Components, requiremen
 		env["DB_DATABASE"] = "app"
 		env["DB_USERNAME"] = "app"
 		env["DB_PASSWORD"] = password
+		pinAppDatabase(name, env)
 		return nil
 	}
 	if !c.DatabaseSQLite {
@@ -57,18 +58,28 @@ func (s *deploymentStack) database(name string, c project.Components, requiremen
 	return nil
 }
 
+// pinAppDatabase keeps the runtime's App overlay from promoting a second,
+// shell-interpolated copy of a database setting inherited through env_file.
+func pinAppDatabase(name string, env map[string]string) {
+	if prefix := project.AppEnvironmentPrefix(name); prefix != "" {
+		for _, key := range []string{"DB_DRIVER", "DB_HOST", "DB_PORT", "DB_DATABASE", "DB_USERNAME", "DB_PASSWORD"} {
+			env[prefix+"_"+key] = env[key]
+		}
+	}
+}
+
 // externalDatabase selects an existing database only from the production file, never the developer's shell.
 func (s *deploymentStack) externalDatabase(name string, requirement ProjectDescribeServiceRequirement) (bool, error) {
 	data, err := os.ReadFile(filepath.Join(deploymentDir, ".env"))
 	if err != nil && !os.IsNotExist(err) {
 		return false, err
 	}
-	lines := strings.Split(string(data), "\n")
+	values := envfile.Values(strings.Split(string(data), "\n"))
 	prefix := project.AppEnvironmentPrefix(name)
 	if prefix != "" {
 		prefix += "_"
 	}
-	host, configured := envfile.Lookup(lines, prefix+"DB_HOST")
+	host, configured := values[prefix+"DB_HOST"]
 	if !configured && requirement.Owner == "compose" {
 		return false, nil
 	}
@@ -78,19 +89,18 @@ func (s *deploymentStack) externalDatabase(name string, requirement ProjectDescr
 	env := s.Services[name]["environment"].(map[string]string)
 	env["DB_DRIVER"] = requirement.Driver
 	for _, key := range []string{"DB_HOST", "DB_PORT", "DB_DATABASE", "DB_USERNAME", "DB_PASSWORD"} {
-		value, _ := envfile.Lookup(lines, prefix+key)
+		value := values[prefix+key]
 		if strings.TrimSpace(value) == "" {
 			return false, fmt.Errorf("set %s%s in %s/.env for App %s", prefix, key, deploymentDir, name)
 		}
-		if prefix != "" {
-			env[key] = compose.FileValue(prefix + key)
-		}
+		env[key] = compose.FileValue(prefix + key)
 		if key == "DB_PORT" {
 			if port, err := strconv.ParseUint(value, 10, 16); err != nil || port == 0 {
 				return false, fmt.Errorf("expected %sDB_PORT between 1 and 65535 in %s/.env", prefix, deploymentDir)
 			}
 		}
 	}
+	pinAppDatabase(name, env)
 	return true, nil
 }
 
@@ -135,10 +145,10 @@ func (s deploymentStack) missingDatabasePasswords(dir string) (map[string]string
 	if err != nil {
 		return nil, err
 	}
-	lines := strings.Split(string(data), "\n")
+	values := envfile.Values(strings.Split(string(data), "\n"))
 	missing := make(map[string]string)
 	for volume, key := range s.passwordKeys {
-		if value, _ := envfile.Lookup(lines, key); value == "" {
+		if values[key] == "" {
 			missing[volume] = key
 		}
 	}

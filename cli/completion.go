@@ -29,12 +29,15 @@ func findCommand(nodes []*command.Help, name string) *command.Help {
 
 // completions treats the last word as a prefix, including an empty word after a space.
 func completions(root *command.Help, words []string, generated bool) []string {
-	if len(words) == 0 || slices.Contains(words[:len(words)-1], "--") {
+	if len(words) == 0 {
 		return nil
 	}
 	prefix, args := words[len(words)-1], words[:len(words)-1]
 	if candidates, bound := deploymentCompletions(args, prefix); bound {
 		return matchingSuggestions(candidates, prefix)
+	}
+	if slices.Contains(args, "--") {
+		return nil
 	}
 	if len(args) > 0 && args[0] == "help" {
 		args = args[1:]
@@ -144,7 +147,7 @@ func printSourceHelp(args []string) bool {
 	}
 	prefix := "forj"
 	if scoped {
-		prefix += " " + app
+		prefix = appCommandPrefix(app)
 	}
 	node.Description = strings.ReplaceAll(node.Description, "  forj ", "  "+prefix+" ")
 	if os.Args[0] != "forj" {

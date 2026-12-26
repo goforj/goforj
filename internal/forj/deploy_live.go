@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -57,12 +58,44 @@ func buildSetID(builds map[string]string) string {
 	return fmt.Sprintf("%x", digest.Sum(nil))
 }
 
+// activeApp excludes stopped Apps that an operator has already retired. The
+// transport proxy has its own explicit withdrawal flow.
+func (s serviceStatus) activeApp() bool {
+	return s.Service != portProxyService && (s.State == "running" || s.State == "restarting" || s.State == "paused")
+}
+
+// checkRetiredApps prevents a renamed worker or scheduler from running twice.
+// Only an App label or matching local history establishes ownership. Overrides,
+// migrations and independent Compose services must stay under operator control.
+func checkRetiredApps(services []serviceStatus, planned, previous []string) error {
+	var names, ids []string
+	for _, svc := range services {
+		if !svc.activeApp() || slices.Contains(planned, svc.Service) {
+			continue
+		}
+		if svc.build == "" && !slices.Contains(previous, svc.Service) {
+			continue
+		}
+		if !slices.Contains(names, svc.Service) {
+			names = append(names, svc.Service)
+		}
+		ids = append(ids, svc.ID)
+	}
+	if len(ids) > 0 {
+		return fmt.Errorf("active Apps absent from this deployment: %s. Keep them in the Project or run docker stop %s on the Docker host and retry", strings.Join(names, ", "), strings.Join(ids, " "))
+	}
+	return nil
+}
+
 // liveRelease accounts for scaled services, partial replacements and older
 // containers. Missing services cannot prove which release a rollback would replace.
 func liveRelease(services []serviceStatus, expected []string) (string, string) {
 	builds := make(map[string]string, len(expected))
 	for _, service := range services {
-		if service.State == "missing" || !slices.Contains(expected, service.Service) {
+		if service.State == "missing" {
+			continue
+		}
+		if !slices.Contains(expected, service.Service) && (!service.activeApp() || service.build == "") {
 			continue
 		}
 		if !validDockerID(service.build) {
@@ -76,23 +109,21 @@ func liveRelease(services []serviceStatus, expected []string) (string, string) {
 	if len(builds) == 0 {
 		return "", "missing"
 	}
-	if len(builds) != len(expected) {
-		return "", "incomplete"
+	for _, name := range expected {
+		if _, present := builds[name]; !present {
+			return "", "incomplete"
+		}
 	}
 	return buildSetID(builds), ""
 }
 
-// inspectRelease uses the same service selection as status, including stopped containers.
-func (r deploymentRelease) inspectRelease(ctx context.Context, args []string) (string, string, error) {
-	services, err := inspectDeploymentServices(ctx, args, r.Project, r.runtimeServices())
-	if err != nil {
-		return "", "", fmt.Errorf("verify the release on the Docker host: %w", err)
-	}
+// identifyRelease allows the original checkout to recognize its own pre-label containers.
+func (r deploymentRelease) identifyRelease(services []serviceStatus) (string, string) {
 	id, state := liveRelease(services, r.runtimeServices())
 	if r.ID == "" && state == "unverified" && !slices.ContainsFunc(services, func(s serviceStatus) bool { return s.build != "" }) {
 		state = "legacy"
 	}
-	return id, state, nil
+	return id, state
 }
 
 // releaseMismatch names the safe recovery path without recommending a stale restore.
@@ -108,14 +139,21 @@ func (r deploymentRelease) releaseMismatch(id, state string) error {
 
 // forUpdate prevents a stale checkout from using its own history for automatic
 // recovery or offering an older build as the predecessor of the next deployment.
-func (h deploymentHistory) forUpdate(ctx context.Context, engine deploymentEngine, project string) (deploymentHistory, error) {
-	if h.Active.Project != project || h.Active.Daemon != engine.id || h.Active.ID == "" {
-		return deploymentHistory{}, nil
+func (h deploymentHistory) forUpdate(ctx context.Context, engine deploymentEngine, project string, planned []string) (deploymentHistory, error) {
+	if h.Active.Project != project || h.Active.Daemon != engine.id {
+		h = deploymentHistory{}
 	}
-	id, state, err := h.Active.inspectRelease(ctx, engine.args)
+	services, err := inspectDeploymentServices(ctx, engine.args, project, h.Active.runtimeServices())
 	if err != nil {
+		return deploymentHistory{}, fmt.Errorf("verify the release on the Docker host: %w", err)
+	}
+	if err := checkRetiredApps(services, planned, h.Active.Apps); err != nil {
 		return deploymentHistory{}, err
 	}
+	if h.Active.ID == "" {
+		return deploymentHistory{}, nil
+	}
+	id, state := h.Active.identifyRelease(services)
 	if h.Active.releaseMismatch(id, state) != nil {
 		deploymentProgress.Infof("The host no longer matches this checkout. Starting a new release history without automatic rollback.")
 		return deploymentHistory{}, nil
@@ -125,9 +163,44 @@ func (h deploymentHistory) forUpdate(ctx context.Context, engine deploymentEngin
 
 // verifyLiveRollback allows an interrupted switch only after the proxy and the
 // temporary container have both identified this specific rollback.
-func (h deploymentHistory) verifyLiveRollback(id, state string, pending bool) error {
-	if pending && (state == "missing" || id != "" && id == h.Previous.ID) {
-		return nil
+func (h deploymentHistory) verifyLiveRollback(id, state string, pending bool, services []serviceStatus) error {
+	if pending {
+		if state == "missing" || id != "" && id == h.Previous.ID {
+			return nil
+		}
+		if id != h.Active.ID && h.matchesRollbackServices(services) {
+			return nil
+		}
 	}
 	return h.Active.releaseMismatch(id, state)
+}
+
+// matchesRollbackServices handles an interruption between Compose replacements
+// while ingress still serves the verified rollback candidate. Every surviving
+// replica must belong to the same service in one of the two saved releases.
+func (h deploymentHistory) matchesRollbackServices(services []serviceStatus) bool {
+	var active, previous releaseManifest
+	if yaml.Unmarshal([]byte(h.Active.Manifest), &active) != nil || yaml.Unmarshal([]byte(h.Previous.Manifest), &previous) != nil {
+		return false
+	}
+	expected := h.Active.runtimeServices()
+	matched := false
+	for _, svc := range services {
+		if svc.State == "missing" {
+			continue
+		}
+		if !slices.Contains(expected, svc.Service) {
+			if svc.activeApp() && svc.build != "" {
+				return false
+			}
+			continue
+		}
+		current := active.Services[svc.Service].Labels[deploymentBuildLabel]
+		prior := previous.Services[svc.Service].Labels[deploymentBuildLabel]
+		if !validDockerID(svc.build) || (svc.build != current && svc.build != prior) {
+			return false
+		}
+		matched = true
+	}
+	return matched
 }

@@ -430,14 +430,19 @@ func buildRootFlag(argument string) bool {
 	}
 }
 
-// resolveAppPrefix strips a conventional app prefix while preserving native command precedence.
+// resolveAppPrefix preserves native command precedence unless -- explicitly selects an App.
 func resolveAppPrefix(args []string, inGeneratedApp bool) (string, []string, bool) {
+	original := args
+	explicit := len(args) > 0 && args[0] == "--"
+	if explicit {
+		args = args[1:]
+	}
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return "", args, false
+		return "", original, false
 	}
 	appName := strings.TrimSpace(args[0])
-	if !project.IsSafeAppName(appName) || isNativeCommandName(appName) {
-		return "", args, false
+	if !project.IsSafeAppName(appName) || !explicit && isNativeCommandName(appName) {
+		return "", original, false
 	}
 	if regularFileExists(filepath.Join(".", "bin", appName)) {
 		return appName, args[1:], true
@@ -445,7 +450,7 @@ func resolveAppPrefix(args []string, inGeneratedApp bool) (string, []string, boo
 	if inGeneratedApp && isConventionalSourceApp(appName) {
 		return appName, args[1:], true
 	}
-	return "", args, false
+	return "", original, false
 }
 
 // shouldRunAppThroughSource keeps source-tree app commands current when app binaries may be stale.
@@ -593,8 +598,16 @@ func runAppBinaryCommand(appName string, args []string) error {
 // applySourceAppEnv makes native source-mode commands operate against the selected app.
 func applySourceAppEnv(appName string) {
 	appName = strings.TrimSpace(appName)
-	_ = os.Setenv("FORJ_COMMAND_PREFIX", "forj "+appName)
+	_ = os.Setenv("FORJ_COMMAND_PREFIX", appCommandPrefix(appName))
 	_ = os.Setenv("FORJ_APP", appName)
+}
+
+// appCommandPrefix keeps delegated help usable when an App shares a native command name.
+func appCommandPrefix(appName string) string {
+	if isNativeCommandName(appName) {
+		return "forj -- " + appName
+	}
+	return "forj " + appName
 }
 
 // appCommandEnv marks delegated app commands, with the explicit CLI app taking precedence.
@@ -605,7 +618,7 @@ func appCommandEnv(appName string) []string {
 // withAppEnv overlays app identity onto an environment slice.
 func withAppEnv(env []string, appName string) []string {
 	updates := map[string]string{
-		"FORJ_COMMAND_PREFIX": "forj " + appName,
+		"FORJ_COMMAND_PREFIX": appCommandPrefix(appName),
 		"FORJ_APP":            appName,
 	}
 	out := make([]string, 0, len(env)+len(updates))

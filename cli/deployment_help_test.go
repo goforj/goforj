@@ -181,11 +181,17 @@ func TestDeploymentDatabaseEnvironment(t *testing.T) {
 	if err := os.WriteFile("compose.yml", []byte(compose.GeneratedHeader+"DB_HOST: "+compose.FileValue("ADMIN_DB_HOST")), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile("production.env", []byte("ADMIN_DB_HOST=production-db\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	check := func(shell bool, args ...string) {
 		t.Helper()
 		cmd, handled, err := deploymentCommand(args, io.Discard)
 		if !handled || cmd == nil || err != nil || slices.Contains(cmd.Env, "ADMIN_DB_HOST=development") != shell {
 			t.Fatalf("unexpected database environment for %v, shell=%v: %v", args, shell, err)
+		}
+		if !shell && !slices.Contains(cmd.Env, "ADMIN_DB_HOST=production-db") {
+			t.Fatalf("production database environment missing for %v", args)
 		}
 	}
 	check(false, "ps")
@@ -199,7 +205,7 @@ case "$1 $2" in
 "volume inspect") read -r owner <owner; echo "$owner" ;;
 "volume rm") /bin/rm owner ;;
 "ps -aq"|"ps -a") ;;
-"compose --project-name") test -f owner && test -z "${ADMIN_DB_HOST:-}" && : >started ;;
+"compose --project-name") test -f owner && test "${ADMIN_DB_HOST:-}" = production-db && : >started ;;
 *) exit 1 ;;
 esac`
 		if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(docker), 0700); err != nil {
@@ -220,6 +226,7 @@ esac`
 
 // TestDeploymentSavedStart keeps relative paths, overrides and production database values on a managed restart.
 func TestDeploymentSavedStart(t *testing.T) {
+	t.Chdir(t.TempDir())
 	t.Setenv("ADMIN_DB_HOST", "development")
 	t.Setenv("PRIVATE_NETWORK", "retain")
 	binding, err := compose.ParseBinding([]byte(deploymentFixture))
@@ -230,6 +237,12 @@ func TestDeploymentSavedStart(t *testing.T) {
 	binding.EnvFile = "deploy/production/.env"
 	binding.Files = []string{"deploy/production/compose.yaml", "deploy/production/compose.override.yaml"}
 	binding.Migrations = []string{"migrate_admin"}
+	if err := os.MkdirAll(filepath.Dir(binding.EnvFile), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binding.EnvFile, []byte("ADMIN_DB_HOST=production-db\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	const prefix = "forj --env production"
 	manifest := compose.GeneratedHeader + "DB_HOST: " + compose.FileValue("ADMIN_DB_HOST")
 	d := composeDeployment{Binding: binding, generated: true, savedManifest: manifest}
@@ -243,7 +256,7 @@ func TestDeploymentSavedStart(t *testing.T) {
 		t.Fatalf("unexpected start command: %v", cmd.Args)
 	}
 	data, err := io.ReadAll(cmd.Stdin)
-	if err != nil || string(data) != manifest || slices.Contains(cmd.Env, "ADMIN_DB_HOST=development") || !slices.Contains(cmd.Env, "PRIVATE_NETWORK=retain") {
+	if err != nil || string(data) != manifest || !slices.Contains(cmd.Env, "ADMIN_DB_HOST=production-db") || !slices.Contains(cmd.Env, "PRIVATE_NETWORK=retain") {
 		t.Fatalf("saved Compose inputs changed: %v", err)
 	}
 	if _, err := d.command([]string{"up", "--unsupported"}, prefix); err == nil {
@@ -343,6 +356,10 @@ func TestDeploymentCompletions(t *testing.T) {
 		{[]string{"--env=prod"}, []string{"--env=production"}},
 		{[]string{"--env", ""}, []string{"preview", "production"}},
 		{[]string{"--env=production", "a"}, []string{"about", "admin", "app"}},
+		{[]string{"--env=production", "--", ""}, []string{"admin", "app"}},
+		{[]string{"--env=production", "--", "admin", ""}, []string{"--help", "about"}},
+		{[]string{"--env=production", "--", "unknown", ""}, nil},
+		{[]string{"--env=production", "--", "admin", "about", ""}, nil},
 		{[]string{"--env=production", "d"}, []string{"deploy", "down"}},
 		{[]string{"--env", "production", "help", "s"}, []string{"start", "stop"}},
 		{[]string{"--env=production", "logs", ""}, []string{"--follow", "--help", "--since", "--tail", "-f", "api", "migrate_app", "staff"}},

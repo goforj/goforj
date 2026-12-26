@@ -381,7 +381,7 @@ func (s deploymentStatus) rollbackReason(h deploymentHistory, target deploymentT
 	if s.liveID != "" {
 		state = ""
 	}
-	if err := h.verifyLiveRollback(s.liveID, state, s.rollingBack); err != nil {
+	if err := h.verifyLiveRollback(s.liveID, state, s.rollingBack, s.Services); err != nil {
 		return err.Error()
 	}
 	if err := h.checkRollback(target); err != nil {
@@ -449,8 +449,12 @@ func (s deploymentStatus) printRecovery(out io.Writer, apps []string) {
 	if s.rollingBack {
 		return
 	}
-	if s.needsRouteRepair() {
+	if s.needsRouteRepair() || s.LiveState == "incomplete" || s.LiveState == "mixed" {
 		fmt.Fprintln(out, "Repair   forj deploy  (use the intended checkout if no deployment is in progress)")
+		return
+	}
+	if s.LiveState == "different" {
+		fmt.Fprintln(out, "Manage   Use the checkout that deployed the live release.")
 		return
 	}
 	for _, app := range apps {

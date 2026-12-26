@@ -43,25 +43,29 @@ FORJ_INGRESS for the proxy mode or FORJ_PUBLISH for a list of TCP and UDP mappin
 const deploymentWorkflowPath = ".github/workflows/forj-deploy.yml"
 
 // Run creates a single workflow and leaves existing customizations untouched.
-func (c *DeployCICmd) Run(context.Context) error {
+func (c *DeployCICmd) Run(ctx context.Context) error {
 	if _, err := os.Stat(".goforj.yml"); err != nil {
 		return err
 	}
-	data, err := c.workflow()
+	path, project, err := deploymentWorkflowLocation(ctx)
+	if err != nil {
+		return err
+	}
+	data, err := c.workflow(project)
 	if err != nil {
 		return err
 	}
 	if c.On == "success" {
-		if err := c.checkWorkflow(); err != nil {
+		if err := c.checkWorkflow(path); err != nil {
 			return err
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(deploymentWorkflowPath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	file, err := os.OpenFile(deploymentWorkflowPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("%s already exists, review it before generating a replacement", deploymentWorkflowPath)
+		return fmt.Errorf("%s already exists, review it before generating a replacement", path)
 	}
 	if err != nil {
 		return err
@@ -70,7 +74,7 @@ func (c *DeployCICmd) Run(context.Context) error {
 	if err := errors.Join(writeErr, file.Close()); err != nil {
 		return err
 	}
-	console.Successf("Created %s", deploymentWorkflowPath)
+	console.Successf("Created %s", path)
 	if c.On == "success" {
 		console.Infof("Deploy after %q succeeds on a push to %s", c.Workflow, c.Branch)
 	}
@@ -96,20 +100,35 @@ func (c *DeployCICmd) Run(context.Context) error {
 	} else {
 		console.Infof("For public TCP or UDP ports, set FORJ_PUBLISH to the complete comma-separated list")
 	}
-	console.Infof("Review and commit %s to enable deployments", deploymentWorkflowPath)
+	console.Infof("Review and commit %s to enable deployments", path)
 	return nil
 }
 
+// deploymentWorkflowLocation keeps Actions files at the Git worktree root and deployment in the Project.
+func deploymentWorkflowLocation(ctx context.Context) (string, string, error) {
+	prefix, err := deploymentGitPrefix(ctx)
+	if err != nil || prefix == "" {
+		// Projects can generate workflows before Git is initialized or installed.
+		return filepath.FromSlash(deploymentWorkflowPath), "", nil
+	}
+	project := strings.TrimSuffix(prefix, "/")
+	if !filepath.IsLocal(project) || strings.ContainsAny(project, "$`\r\n") {
+		return "", "", errors.New("Project path must be inside the Git worktree and contain no Actions expressions or shell substitutions")
+	}
+	path, err := filepath.Rel(filepath.FromSlash(project), filepath.FromSlash(deploymentWorkflowPath))
+	return path, project, err
+}
+
 // checkWorkflow catches a missing build gate before creating a file that would never run.
-func (c DeployCICmd) checkWorkflow() error {
-	dir := filepath.Dir(deploymentWorkflowPath)
+func (c DeployCICmd) checkWorkflow(path string) error {
+	dir := filepath.Dir(path)
 	entries, err := os.ReadDir(dir)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	example := "Tests"
 	for _, entry := range entries {
-		if filepath.Join(dir, entry.Name()) == filepath.FromSlash(deploymentWorkflowPath) {
+		if filepath.Join(dir, entry.Name()) == path {
 			// Let the exclusive create report the existing file, even on a changed trigger.
 			return nil
 		}
@@ -174,7 +193,7 @@ func workflowPush(on any, branch string) bool {
 }
 
 // workflow binds checkout and deployment to the same revision, excluding builds from pull requests.
-func (c *DeployCICmd) workflow() ([]byte, error) {
+func (c *DeployCICmd) workflow(project string) ([]byte, error) {
 	trigger := map[string]any{}
 	revision := "${{ github.sha }}"
 	condition := ""
@@ -201,19 +220,26 @@ func (c *DeployCICmd) workflow() ([]byte, error) {
 	if c.On == "release" {
 		checkout = revision
 	}
+	deploy := map[string]any{
+		"name": "Deploy production", "shell": "bash", "run": deploymentWorkflowScript,
+		"env": map[string]string{
+			"FORJ_REVISION":       revision,
+			"FORJ_HOST":           "${{ vars.FORJ_HOST }}",
+			"FORJ_DOMAIN":         "${{ vars.FORJ_DOMAIN }}",
+			"FORJ_INGRESS":        "${{ vars.FORJ_INGRESS }}",
+			"FORJ_PUBLISH":        "${{ vars.FORJ_PUBLISH }}",
+			"FORJ_PRODUCTION_ENV": "${{ secrets.FORJ_PRODUCTION_ENV }}",
+		},
+	}
+	if project != "" {
+		deploy["working-directory"] = project
+	}
 	job := map[string]any{
 		"environment": "production",
 		"runs-on":     []string{"self-hosted", "forj-deploy"},
 		"steps": []any{
 			map[string]any{"uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "with": map[string]any{"ref": checkout, "persist-credentials": false}},
-			map[string]any{"name": "Deploy production", "shell": "bash", "env": map[string]string{
-				"FORJ_REVISION":       revision,
-				"FORJ_HOST":           "${{ vars.FORJ_HOST }}",
-				"FORJ_DOMAIN":         "${{ vars.FORJ_DOMAIN }}",
-				"FORJ_INGRESS":        "${{ vars.FORJ_INGRESS }}",
-				"FORJ_PUBLISH":        "${{ vars.FORJ_PUBLISH }}",
-				"FORJ_PRODUCTION_ENV": "${{ secrets.FORJ_PRODUCTION_ENV }}",
-			}, "run": deploymentWorkflowScript},
+			deploy,
 		},
 	}
 	if condition != "" {

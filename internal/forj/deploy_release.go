@@ -49,6 +49,7 @@ type deploymentHistory struct {
 type releaseManifest struct {
 	Services map[string]struct {
 		Build       string
+		Labels      map[string]string
 		Environment map[string]string
 	}
 }
@@ -474,10 +475,11 @@ func (c *DeployRollbackCmd) Run(ctx context.Context) (runErr error) {
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, releaseLock()) }()
-	id, state, err := history.Active.inspectRelease(ctx, dockerArgs)
+	services, err := inspectDeploymentServices(ctx, dockerArgs, target.Project, history.Active.runtimeServices())
 	if err != nil {
 		return err
 	}
+	id, state := history.Active.identifyRelease(services)
 	pending, err := history.Previous.verifyRollbackRoute(ctx, dockerArgs, id)
 	if err != nil {
 		return err
@@ -487,7 +489,7 @@ func (c *DeployRollbackCmd) Run(ctx context.Context) (runErr error) {
 			return err
 		}
 	}
-	if err := history.verifyLiveRollback(id, state, pending.candidate != ""); err != nil {
+	if err := history.verifyLiveRollback(id, state, pending.candidate != "", services); err != nil {
 		return err
 	}
 	console.Actionf("Restoring %s", target.Project)

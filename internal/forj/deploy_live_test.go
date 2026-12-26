@@ -115,9 +115,104 @@ func TestDeploymentLiveSnapshot(t *testing.T) {
 		{id, "", false, true}, {other, "", false, false}, {other, "", true, true}, {build, "", true, false},
 		{"", "missing", true, true}, {"", "unverified", true, false}, {"", "mixed", false, false},
 	} {
-		if err := h.verifyLiveRollback(tc.id, tc.state, tc.pending); (err == nil) != tc.allow {
+		if err := h.verifyLiveRollback(tc.id, tc.state, tc.pending, nil); (err == nil) != tc.allow {
 			t.Errorf("%+v: %v", tc, err)
 		}
+	}
+}
+
+// TestDeploymentRetiredApps keeps a removed or renamed scheduler from quietly
+// running alongside its replacement, without claiming unrelated Compose services.
+func TestDeploymentRetiredApps(t *testing.T) {
+	build := strings.Repeat("a", 64)
+	planned := []string{"app", "new-worker"}
+	original := []string{"app", "scheduler"}
+	stack := newDeploymentStack("shop")
+	stack.addApp(ProjectDescribeApp{Name: "scheduler"}, project.Components{Scheduler: true})
+	portable := stack.Services["scheduler"]["labels"].(map[string]string)[deploymentBuildLabel]
+	for _, tc := range []struct {
+		name, service, state, label string
+		previous                    []string
+		refuse                      bool
+	}{
+		{"removed from a clean checkout", "scheduler", "running", build, nil, true},
+		{"renamed", "old-worker", "restarting", build, original, true},
+		{"changed to CLI only", "scheduler", "paused", portable, nil, true},
+		{"legacy release", "scheduler", "running", "", original, true},
+		{"explicitly stopped", "scheduler", "exited", build, original, false},
+		{"still planned", "app", "running", build, original, false},
+		{"custom service", "sidecar", "running", "", original, false},
+		{"database", "database_app", "running", "", original, false},
+		{"ports handled separately", portProxyService, "running", build, original, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := serviceStatus{Service: tc.service, State: tc.state, ID: "abc123", build: tc.label}
+			err := checkRetiredApps([]serviceStatus{svc}, planned, tc.previous)
+			if (err != nil) != tc.refuse || err != nil && (!strings.Contains(err.Error(), tc.service) || !strings.Contains(err.Error(), "docker stop abc123")) {
+				t.Fatalf("retirement decision: %v", err)
+			}
+		})
+	}
+	app := serviceStatus{Service: "app", State: "running", build: build}
+	worker := serviceStatus{Service: "scheduler", State: "running", build: strings.Repeat("b", 64)}
+	replicas := []serviceStatus{
+		{Service: "scheduler", ID: "aaa", State: "running", build: build},
+		{Service: "scheduler", ID: "bbb", State: "running", build: build},
+		{Service: "old-worker", ID: "ccc", State: "running", build: build},
+	}
+	if err := checkRetiredApps(replicas, planned, original); err == nil || !strings.Contains(err.Error(), "docker stop aaa bbb ccc") || strings.Count(err.Error(), "scheduler") != 1 {
+		t.Fatalf("missing combined retirement command: %v", err)
+	}
+	for _, state := range []string{"running", "exited"} {
+		worker.State = state
+		id, reason := liveRelease([]serviceStatus{app, worker}, []string{"app"})
+		if reason != "" || (id == buildSetID(map[string]string{"app": build})) != (state == "exited") {
+			t.Fatalf("unexpected live release with %s worker: %q %q", state, id, reason)
+		}
+	}
+}
+
+// TestDeploymentPartialRollback permits only a known handoff whose remaining
+// replicas match the specific services in the two saved manifests.
+func TestDeploymentPartialRollback(t *testing.T) {
+	release := func(app, worker string) deploymentRelease {
+		return deploymentRelease{
+			ID:       buildSetID(map[string]string{"app": app, "worker": worker}),
+			Apps:     []string{"app", "worker"},
+			Manifest: "services:\n  app:\n    labels:\n      dev.goforj.build: " + app + "\n  worker:\n    labels:\n      dev.goforj.build: " + worker + "\n",
+		}
+	}
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	c, d := strings.Repeat("c", 64), strings.Repeat("d", 64)
+	h := deploymentHistory{Active: release(a, b), Previous: release(c, d)}
+	app := serviceStatus{Service: "app", State: "running", build: c}
+	worker := serviceStatus{Service: "worker", State: "running", build: b}
+	for _, tc := range []struct {
+		name     string
+		services []serviceStatus
+		allow    bool
+	}{
+		{"one replaced", []serviceStatus{app, worker}, true},
+		{"missing worker", []serviceStatus{app, {Service: "worker", State: "missing"}}, true},
+		{"replicas mid-switch", []serviceStatus{app, worker, {Service: "worker", State: "running", build: d}}, true},
+		{"custom service", []serviceStatus{app, worker, {Service: "cache", State: "running"}}, true},
+		{"wrong App label", []serviceStatus{app, {Service: "worker", State: "running", build: a}}, false},
+		{"third release", []serviceStatus{app, {Service: "worker", State: "running", build: strings.Repeat("e", 64)}}, false},
+		{"unknown replica", []serviceStatus{app, worker, {Service: "app", State: "running"}}, false},
+		{"extra managed App", []serviceStatus{app, worker, {Service: "cron", State: "running", build: a}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id, state := liveRelease(tc.services, h.Active.Apps)
+			for _, pending := range []bool{false, true} {
+				if err := h.verifyLiveRollback(id, state, pending, tc.services); (err == nil) != (pending && tc.allow) {
+					t.Fatalf("pending=%t, state=%q: %v", pending, state, err)
+				}
+			}
+		})
+	}
+	h.Previous.Manifest = "services: ["
+	if h.matchesRollbackServices([]serviceStatus{app, worker}) {
+		t.Fatal("accepted unreadable release")
 	}
 }
 
@@ -225,12 +320,15 @@ esac`)
 				t.Fatalf("unexpected mutation %s: %v", path, err)
 			}
 		}
-		current, err := h.forUpdate(t.Context(), engine, "shop")
+		current, err := h.forUpdate(t.Context(), engine, "shop", []string{"app"})
 		if (err != nil) != (value == "failed") || current.Active.Project != "" || current.Previous.Project != "" {
 			t.Fatalf("stale automatic recovery %v: %v", current, err)
 		}
 	}
 	t.Setenv("BUILD", build)
+	if _, err := (deploymentHistory{}).forUpdate(t.Context(), engine, "shop", []string{"admin"}); err == nil || !strings.Contains(err.Error(), "docker stop abc") {
+		t.Fatalf("fresh checkout left the old App running: %v", err)
+	}
 	legacy := h
 	legacy.Active.ID = ""
 	if err := legacy.record(legacy.Active); err != nil {
@@ -251,7 +349,7 @@ esac`)
 	}
 	t.Setenv("BUILD", build)
 	h.Active.ID = live
-	current, err := h.forUpdate(t.Context(), engine, "shop")
+	current, err := h.forUpdate(t.Context(), engine, "shop", []string{"app"})
 	if err != nil || current.Active.ID != live || current.Previous.ID != a.ID {
 		t.Fatalf("lost matching history: %v", err)
 	}

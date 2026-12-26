@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -23,7 +24,7 @@ func TestDeploymentWorkflow(t *testing.T) {
 			if _, err := commandtest.Parse(t.Context(), []string{"deploy:ci", "--on", tc.on}, root.CommandList()...); err != nil {
 				t.Fatal(err)
 			}
-			data, err := root.DeployCICmd.workflow()
+			data, err := root.DeployCICmd.workflow("")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -208,8 +209,124 @@ func TestDeploymentWorkflowOwnership(t *testing.T) {
 		t.Fatal("workflow changed")
 	}
 	for _, invalid := range []DeployCICmd{{On: "push", Branch: "*"}, {On: "success", Branch: "main"}, {On: "unsupported", Branch: "main"}} {
-		if _, err := invalid.workflow(); err == nil {
+		if _, err := invalid.workflow(""); err == nil {
 			t.Fatalf("accepted %+v", invalid)
 		}
+	}
+}
+
+// TestDeploymentWorkflowGitLocation keeps nested Projects' workflows discoverable by GitHub.
+func TestDeploymentWorkflowGitLocation(t *testing.T) {
+	for _, project := range []string{".", "services/shop", "services/shop front"} {
+		for _, trigger := range []string{"success", "push", "release"} {
+			t.Run(project+"/"+trigger, func(t *testing.T) {
+				root := t.TempDir()
+				t.Chdir(root)
+				if out, err := exec.Command("git", "init", "--quiet").CombinedOutput(); err != nil {
+					t.Fatalf("initialize Git: %v: %s", err, out)
+				}
+				if err := os.MkdirAll(project, 0755); err != nil {
+					t.Fatal(err)
+				}
+				t.Chdir(filepath.Join(root, project))
+				if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+				workflowPath := filepath.Join(root, deploymentWorkflowPath)
+				if err := os.MkdirAll(filepath.Dir(workflowPath), 0755); err != nil {
+					t.Fatal(err)
+				}
+				cmd := DeployCICmd{On: trigger, Branch: "main", Workflow: "CI"}
+				if trigger == "success" {
+					if project != "." {
+						if err := os.MkdirAll(".github/workflows", 0755); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.WriteFile(".github/workflows/ci.yml", []byte("name: CI\non: push\n"), 0644); err != nil {
+							t.Fatal(err)
+						}
+					}
+					gateDir, err := filepath.Rel(filepath.Join(root, project), filepath.Dir(workflowPath))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), gateDir) {
+						t.Fatalf("missing repository workflow guidance: %v", err)
+					}
+					if err := os.WriteFile(filepath.Join(filepath.Dir(workflowPath), "ci.yml"), []byte("name: CI\non: push\n"), 0644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := cmd.Run(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				data, err := os.ReadFile(workflowPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var workflow struct {
+					Jobs map[string]struct {
+						Defaults any
+						Steps    []struct {
+							Directory string `yaml:"working-directory"`
+						}
+					}
+				}
+				if err := yaml.Unmarshal(data, &workflow); err != nil {
+					t.Fatal(err)
+				}
+				job := workflow.Jobs["deploy"]
+				want := project
+				if want == "." {
+					want = ""
+				}
+				if len(job.Steps) != 2 || job.Steps[0].Directory != "" || job.Steps[1].Directory != want || job.Defaults != nil {
+					t.Fatalf("incorrect deployment directory: %+v", job)
+				}
+				cmd.On, cmd.Workflow = "success", "missing"
+				if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "already exists") {
+					t.Fatalf("lost existing workflow protection: %v", err)
+				}
+				after, err := os.ReadFile(workflowPath)
+				if err != nil || string(after) != string(data) {
+					t.Fatal("existing workflow changed")
+				}
+				if project != "." {
+					if _, err := os.Stat(deploymentWorkflowPath); !os.IsNotExist(err) {
+						t.Fatalf("created a Project-local workflow: %v", err)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestDeploymentWorkflowUnsafeProject rejects paths interpreted as expressions or substitutions by Actions.
+func TestDeploymentWorkflowUnsafeProject(t *testing.T) {
+	for _, project := range []string{"${{ github.repository }}", "$SHOP", "$(echo shop)", "`echo shop`", "shop\nfront", "shop\rfront"} {
+		t.Run(project, func(t *testing.T) {
+			if runtime.GOOS == "windows" && strings.ContainsAny(project, "\r\n") {
+				t.Skip("Windows filenames cannot contain control characters")
+			}
+			root := t.TempDir()
+			t.Chdir(root)
+			if out, err := exec.Command("git", "init", "--quiet").CombinedOutput(); err != nil {
+				t.Fatalf("initialize Git: %v: %s", err, out)
+			}
+			if err := os.Mkdir(project, 0755); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(filepath.Join(root, project))
+			if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := DeployCICmd{On: "push", Branch: "main"}
+			if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "Project path") {
+				t.Fatalf("accepted unsafe directory: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(root, deploymentWorkflowPath)); !os.IsNotExist(err) {
+				t.Fatalf("created a workflow: %v", err)
+			}
+		})
 	}
 }

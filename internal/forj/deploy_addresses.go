@@ -19,7 +19,7 @@ func (s deploymentStack) addresses(ctx context.Context, args []string) (map[stri
 	cmd := compose.Docker(ctx, args, "compose", "--project-name", s.Name, "ps", "--format", "json")
 	cmd.Dir = deploymentDir
 	if len(s.Migrations) > 0 {
-		env, err := compose.FileEnvironment(filepath.Join(deploymentDir, "compose.yaml"), len(args) > 0)
+		env, err := compose.FileEnvironment(filepath.Join(deploymentDir, "compose.yaml"), filepath.Join(deploymentDir, ".env"), len(args) > 0)
 		if err != nil {
 			return nil, nil, err
 		}

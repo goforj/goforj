@@ -1,8 +1,12 @@
 package compose
 
 import (
+	"encoding/json"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -14,8 +18,11 @@ func TestFileEnvironment(t *testing.T) {
 	t.Setenv("FORJ_APP_APP_DB_PASSWORD", "test-value")
 	t.Setenv("COMPOSE_PROJECT_NAME", "dev")
 	t.Setenv("DOCKER_CONTEXT", "dev")
-	if _, err := FileEnvironment("missing", false); !os.IsNotExist(err) {
+	if _, err := FileEnvironment("missing", ".env", false); !os.IsNotExist(err) {
 		t.Fatalf("expected missing manifest: %v", err)
+	}
+	if err := os.WriteFile(".env", []byte("ADMIN_DB_HOST=production-db\nFORJ_APP_APP_DB_PASSWORD=file-value\n"), 0600); err != nil {
+		t.Fatal(err)
 	}
 	const values = "DB_HOST: ${ADMIN_DB_HOST:?missing ADMIN_DB_HOST}\nDB_PASSWORD: ${FORJ_APP_APP_DB_PASSWORD:?missing FORJ_APP_APP_DB_PASSWORD}\n"
 	for _, tc := range []struct {
@@ -30,9 +37,12 @@ func TestFileEnvironment(t *testing.T) {
 			if err := os.WriteFile("compose.yaml", []byte(tc.manifest), 0600); err != nil {
 				t.Fatal(err)
 			}
-			env, err := FileEnvironment("compose.yaml", true)
+			env, err := FileEnvironment("compose.yaml", ".env", true)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if slices.Contains(env, "ADMIN_DB_HOST=production-db") == tc.shell {
+				t.Fatal("unexpected file precedence")
 			}
 			for key, want := range map[string]bool{"ADMIN_DB_HOST=shell": tc.shell, "FORJ_APP_APP_DB_PASSWORD=test-value": tc.shell, "COMPOSE_PROJECT_NAME=dev": false, "DOCKER_CONTEXT=dev": false, "ADMIN_DB_HOST_ALIAS=keep": true} {
 				if slices.Contains(env, key) != want {
@@ -108,6 +118,155 @@ func TestContainers(t *testing.T) {
 	for _, raw := range []string{row + "\n{", "[" + row, "[null]junk"} {
 		if _, err := Containers([]byte(raw)); err == nil {
 			t.Fatalf("accepted %q", raw)
+		}
+	}
+}
+
+// TestManifestEnvironment resolves protected settings with the same file-only semantics as validation.
+func TestManifestEnvironment(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("ADMIN_DB_HOST", "shell-db")
+	t.Setenv("DB_SERVER", "workstation-db")
+	t.Setenv("DOCKER_HOST", "original-host")
+	t.Setenv("DOCKER_CONTEXT", "original-context")
+	t.Setenv("CUSTOM_SETTING", "shell-custom")
+	t.Setenv("ABSENT_DEPLOY_TEST_VARIABLE", "shell-dependency")
+	manifest := []byte(GeneratedHeader + "DB_HOST: " + FileValue("ADMIN_DB_HOST"))
+	for _, tc := range []struct {
+		name, document, want string
+		present              bool
+	}{
+		{"indirect", "DB_SERVER=production-db\nADMIN_DB_HOST=${DB_SERVER}\n", "production-db", true},
+		{"nested", "DB_SERVER=production-db\nDB_ALIAS=${DB_SERVER}\nADMIN_DB_HOST=${DB_ALIAS}\n", "production-db", true},
+		{"quoted", "ADMIN_DB_HOST='production $DB_SERVER # literal'\n", "production $DB_SERVER # literal", true},
+		{"unset dependency", "ADMIN_DB_HOST=db-${ABSENT_DEPLOY_TEST_VARIABLE}\n", "db-", true},
+		{"blank", "ADMIN_DB_HOST=\n", "", true},
+		{"missing", "DB_SERVER=production-db\n", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(".env", []byte(tc.document+"DOCKER_HOST=file-host\nDOCKER_CONTEXT=file-context\nCUSTOM_SETTING=file-custom\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, remote := range []bool{false, true} {
+				env, err := ManifestEnvironment(manifest, ".env", remote)
+				if err != nil {
+					t.Fatal(err)
+				}
+				values := make(map[string]string)
+				for _, entry := range env {
+					key, value, _ := strings.Cut(entry, "=")
+					values[key] = value
+				}
+				value, present := values["ADMIN_DB_HOST"]
+				if present != tc.present || value != tc.want {
+					t.Fatal("protected setting differs from file-only value")
+				}
+				if values["CUSTOM_SETTING"] != "shell-custom" || values["DB_SERVER"] != "workstation-db" {
+					t.Fatal("unrelated interpolation inputs changed")
+				}
+				for _, key := range []string{"DOCKER_HOST", "DOCKER_CONTEXT"} {
+					value, present := values[key]
+					if present == remote || !remote && value != os.Getenv(key) {
+						t.Fatal("Docker destination changed")
+					}
+				}
+			}
+		})
+	}
+	if _, err := ManifestEnvironment(manifest, "missing", false); !os.IsNotExist(err) {
+		t.Fatalf("expected missing environment file: %v", err)
+	}
+}
+
+// TestProtectedEnvironmentComposeConfig verifies Docker consumes pinned values for files and saved manifests.
+func TestProtectedEnvironmentComposeConfig(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("Docker CLI unavailable")
+	}
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("Docker Compose unavailable")
+	}
+	dir := t.TempDir()
+	t.Setenv("ADMIN_DB_HOST", "shell-db")
+	t.Setenv("DB_SERVER", "workstation-db")
+	t.Setenv("CUSTOM_SETTING", "shell-custom")
+	envPath := filepath.Join(dir, ".env")
+	if err := os.WriteFile(envPath, []byte("DB_SERVER=production-db\nDB_ALIAS=${DB_SERVER}\nADMIN_DB_HOST=${DB_ALIAS}\nADMIN_DB_PASSWORD='literal $DB_SERVER # value'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	manifest := []byte(GeneratedHeader + `services:
+  migration:
+    image: alpine:latest
+    env_file: [.env]
+    environment:
+      DB_HOST: ` + FileValue("ADMIN_DB_HOST") + `
+      ADMIN_DB_HOST: ` + FileValue("ADMIN_DB_HOST") + `
+      DB_PASSWORD: ` + FileValue("ADMIN_DB_PASSWORD") + `
+      ADMIN_DB_PASSWORD: ` + FileValue("ADMIN_DB_PASSWORD") + `
+      CUSTOM_SETTING: ${CUSTOM_SETTING}
+`)
+	path := filepath.Join(dir, "compose.yaml")
+	if err := os.WriteFile(path, manifest, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, saved := range []bool{false, true} {
+		file := path
+		env, err := FileEnvironment(path, envPath, true)
+		if saved {
+			file = "-"
+			env, err = ManifestEnvironment(manifest, envPath, true)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("docker", "compose", "--project-name", "file-precedence-test", "--env-file", envPath, "--file", file, "config", "--format", "json")
+		cmd.Dir, cmd.Env = dir, env
+		if saved {
+			cmd.Stdin = strings.NewReader(string(manifest))
+		}
+		output, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("compose config failed: %v", err)
+		}
+		var config struct {
+			Services map[string]struct{ Environment map[string]string }
+		}
+		if err := json.Unmarshal(output, &config); err != nil {
+			t.Fatal(err)
+		}
+		values := config.Services["migration"].Environment
+		// Compose escapes literal dollars when serializing a reusable configuration.
+		if values["DB_HOST"] != "production-db" || values["DB_PASSWORD"] != "literal $$DB_SERVER # value" || values["CUSTOM_SETTING"] != "shell-custom" {
+			t.Fatal("Compose resolved unexpected protected or custom values")
+		}
+		if values["ADMIN_DB_HOST"] != values["DB_HOST"] || values["ADMIN_DB_PASSWORD"] != values["DB_PASSWORD"] {
+			t.Fatal("the App environment overlay would replace the protected connection")
+		}
+	}
+}
+
+// TestProtectedEnvironmentRejectsEmpty ensures shell assignments cannot fill blank or missing file values.
+func TestProtectedEnvironmentRejectsEmpty(t *testing.T) {
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("Docker Compose unavailable")
+	}
+	dir := t.TempDir()
+	t.Setenv("ADMIN_DB_HOST", "shell-db")
+	envPath := filepath.Join(dir, ".env")
+	manifest := []byte(GeneratedHeader + "services:\n  migration:\n    image: alpine:latest\n    environment:\n      DB_HOST: " + FileValue("ADMIN_DB_HOST") + "\n")
+	for _, document := range []string{"ADMIN_DB_HOST=\n", ""} {
+		if err := os.WriteFile(envPath, []byte(document), 0600); err != nil {
+			t.Fatal(err)
+		}
+		env, err := ManifestEnvironment(manifest, envPath, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("docker", "compose", "--project-name", "file-precedence-test", "--env-file", envPath, "--file", "-", "config")
+		cmd.Dir, cmd.Env = dir, env
+		cmd.Stdin = strings.NewReader(string(manifest))
+		if err := cmd.Run(); err == nil {
+			t.Fatal("Compose accepted an empty protected file setting")
 		}
 	}
 }

@@ -182,6 +182,23 @@ func TestDeploymentStatusHistory(t *testing.T) {
 	}
 }
 
+// TestDeploymentRecoveryAcrossCheckouts avoids suggesting startup when the live guard will refuse it.
+func TestDeploymentRecoveryAcrossCheckouts(t *testing.T) {
+	for _, tc := range []struct{ state, hint string }{
+		{"different", "checkout that deployed the live release"},
+		{"incomplete", "Repair   forj deploy"},
+		{"mixed", "Repair   forj deploy"},
+		{"missing", "Start    forj --env production up"},
+	} {
+		status := deploymentStatus{LiveState: tc.state, Services: []serviceStatus{{Service: "app", State: "missing"}}}
+		var out strings.Builder
+		status.printRecovery(&out, []string{"app"})
+		if !strings.Contains(out.String(), tc.hint) {
+			t.Errorf("%s: %s", tc.state, out.String())
+		}
+	}
+}
+
 // TestDeploymentRecoveryHints distinguishes stopped Apps from completed migrations and healthy replicas.
 func TestDeploymentRecoveryHints(t *testing.T) {
 	up := serviceStatus{Service: "app", ID: "ok", State: "running"}

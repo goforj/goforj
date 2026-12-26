@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"goforj.dev/internal/commandtest"
+	"goforj.dev/internal/compose"
 	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
@@ -257,8 +258,13 @@ func TestDeploymentExternalDatabase(t *testing.T) {
 		if err != nil || bytes.Contains(data, []byte("synthetic-secret")) || bytes.Contains(data, []byte("private.test")) {
 			t.Fatal("embedded private settings")
 		}
-		if name == "admin" && !bytes.Contains(data, []byte("ADMIN_DB_HOST")) {
-			t.Fatal("lost named App settings")
+		for _, service := range []string{name, "migrate_" + name} {
+			env := stack.Services[service]["environment"].(map[string]string)
+			for _, key := range []string{"DB_HOST", "DB_PORT", "DB_DATABASE", "DB_USERNAME", "DB_PASSWORD"} {
+				if env[key] != compose.FileValue(prefix+key) || env[prefix+key] != env[key] {
+					t.Fatalf("%s lost production reference for %s", service, key)
+				}
+			}
 		}
 	}
 }

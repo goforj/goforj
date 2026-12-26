@@ -65,6 +65,8 @@ Check the destination, services, databases, HTTP exposure and migration order. T
 
 GoForj uses the Project configuration to generate production Compose. To carry a custom development service into production, add it to `deploy/production/compose.override.yaml` or [use existing Compose files](#use-existing-compose-files). The preview flags the override for review. Compose applies it during deployment.
 
+If you rename an App, remove it or leave it with only a CLI, its old container can still run jobs. GoForj stops the deployment when it finds such an active App. Check the listed containers on the Docker host. If the change is intentional, run the printed `docker stop` command there and retry. This preserves the containers and their data. For an older deployment without build labels, use the original checkout to identify the Apps before switching to CI.
+
 When switching SSH hosts, choose the new host's routing explicitly. Use `--domain shop.example.com` for HTTPS or `--ingress loopback` for private HTTP. Supply any port mappings again or use `--publish none`. On the same host, `--ingress loopback` keeps a saved public route. Use [`forj deploy:unroute`](#withdraw-a-public-route) to withdraw it.
 
 The preview skips questions, builds, file creation and network access, even with `--provision`. To check Docker on the actual host, use `forj host:provision deploy@shop.example.com --dry-run`. Remove `--dry-run` from the deployment command when you are ready to deploy.
@@ -119,6 +121,8 @@ Run `forj --env production --help` to see the stack commands and App names offli
 ## Deploy from GitHub Actions
 
 Run `forj deploy:ci` once in your Project. It looks for a push workflow named `CI` in `.github/workflows` and writes `.github/workflows/forj-deploy.yml` for review. By default the deploy job waits for a successful push build on `main`. Pull requests, forks and unsuccessful builds cannot trigger that job.
+
+For a Project in a Git subdirectory, run the command there. GoForj creates the workflow at the repository root and runs the deployment step in the Project directory. Review the path before committing. The command preserves an existing deployment workflow.
 
 If your build has another name, use its exact `name` with `--workflow`. Check that branch patterns and path filters allow your production pushes. If no matching workflow exists, GoForj stops before writing the file. Choose `--on push` only if each push should deploy without waiting for a build. GoForj preserves any existing deployment workflow.
 
@@ -292,7 +296,7 @@ The generator preserves `.env` and reads `compose.override.yaml` on each render.
 
 For PostgreSQL or MariaDB, set `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD` in `deploy/production/.env` before deploying. Use an address reachable from the container. For the `admin` App, use `ADMIN_DB_HOST`, `ADMIN_DB_PORT` and the same prefix for the other three settings. A host setting selects the existing database for that App and removes its local database service from the generated definition. An incomplete connection stops deployment.
 
-With a generated binding, `forj` uses the production file for database values referenced by the generated stack. This keeps an exported `ADMIN_DB_HOST` on your workstation from redirecting a migration. Your override file can still reference other shell variables. When running `docker compose` directly, unset conflicting variables first. [Compose gives shell values precedence during interpolation](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
+GoForj resolves the database connection from the production file for each App and its migration. If `ADMIN_DB_HOST=${DB_SERVER}`, define `DB_SERVER` earlier in that file. An exported `DB_SERVER` on your workstation cannot redirect the migration. Your override file can still reference other shell variables. When running `docker compose` directly, unset conflicting variables first. [Compose gives shell values precedence during interpolation](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
 
 Before deploying a schema change, check that the running version can use the new schema. Add columns first and remove obsolete columns in a later release. Back up the database before destructive changes.
 
@@ -374,6 +378,8 @@ forj logs --tail 20
 ```
 
 `up` runs Compose detached and waits for running or healthy services. `deploy` also requests a build. `start`, `stop`, `restart`, `logs`, and `ps` use Compose service names. `down` removes the stack and preserves named volumes. Use an explicit App prefix for App commands that share a lifecycle command name.
+
+When the **App name** itself matches a command, put `--` before it. For an App named `logs`, run `forj -- logs about` in the bundle or `forj --env production -- logs about` in the source checkout. Plain `forj logs` in the bundle still reads service logs.
 
 ## Stop and restart an App
 

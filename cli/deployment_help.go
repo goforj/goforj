@@ -78,7 +78,11 @@ func (d composeDeployment) help(out io.Writer, prefix, operation string) error {
 			fmt.Fprintf(&b, "  %s about\n", prefix)
 		}
 		for _, name := range slices.Sorted(maps.Keys(d.Apps)) {
-			fmt.Fprintf(&b, "  %s %s --help\n", prefix, name)
+			appPrefix := prefix
+			if isDeploymentOperation(name) {
+				appPrefix += " --"
+			}
+			fmt.Fprintf(&b, "  %s %s --help\n", appPrefix, name)
 		}
 		fmt.Fprintf(&b, "\nFollow logs with %s logs -f\n", prefix)
 	}
@@ -169,6 +173,15 @@ func deploymentCompletions(args []string, prefix string) ([]string, bool) {
 		return nil, err != nil
 	}
 	args = d.args
+	if len(args) > 0 && args[0] == "--" {
+		if len(args) == 1 {
+			return slices.Sorted(maps.Keys(d.Apps)), true
+		}
+		if _, ok := d.Apps[args[1]]; ok && len(args) == 2 {
+			return []string{"--help", "about"}, true
+		}
+		return nil, true
+	}
 	if len(args) == 0 || len(args) == 1 && args[0] == "help" {
 		names := []string{"--help"}
 		for _, op := range deploymentOperations {

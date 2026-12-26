@@ -143,6 +143,9 @@ esac`
 				t.Setenv("BUILDS", "app forj-ports")
 				t.Setenv("RUNTIME", "app database_app forj-ports")
 			}
+			if err := os.WriteFile(deploymentDir+"/.env", nil, 0600); err != nil {
+				t.Fatal(err)
+			}
 			next := previous
 			next.Manifest = deploymentHeader + compose.FileValue("DB_INPUT")
 			next.Binding = deploymentHeader + "new"

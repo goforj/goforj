@@ -249,14 +249,14 @@ func (c DeployCmd) apply(ctx context.Context, plan *deploymentPlan, engine deplo
 			return err
 		}
 	}
+	history, err = history.forUpdate(ctx, engine, stack.Name, plan.apps)
+	if err != nil {
+		return err
+	}
 	if c.Domain != "" {
 		deploymentProgress.Actionf("Preparing shared HTTPS for %s on ports 80 and 443", c.Domain)
 	}
 	if err := stack.prepareProxy(ctx, engine.args, engine.arch); err != nil {
-		return err
-	}
-	history, err = history.forUpdate(ctx, engine, stack.Name)
-	if err != nil {
 		return err
 	}
 	if err := stack.stampBuilds(history.Active); err != nil {
@@ -689,6 +689,8 @@ func (s *deploymentStack) addApp(app ProjectDescribeApp, c project.Components) {
 	env := map[string]string{"APP_NAME": app.Name, "APP_ENV": "production", "APP_DEBUG": "0", "LIGHTHOUSE_ENABLED": "false"}
 	spec := map[string]any{
 		"restart": "unless-stopped",
+		// Source deployments replace this ownership marker with a verified build ID.
+		"labels": map[string]string{deploymentBuildLabel: "portable"},
 		// Allow the default 30-second App shutdown budget plus process exit time.
 		"stop_grace_period": "35s",
 		"environment":       env,

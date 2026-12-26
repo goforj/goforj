@@ -295,10 +295,11 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 		}
 	}
 	if len(history.Active.Apps) > 0 {
-		id, state, err := history.Active.inspectRelease(ctx, args)
+		services, err := inspectDeploymentServices(ctx, args, binding.Project, history.Active.runtimeServices())
 		if err != nil {
 			return "", err
 		}
+		id, state := history.Active.identifyRelease(services)
 		// Keep pre-label bundles usable with their original unlabeled containers.
 		// They must never replace a release stamped by a newer controller.
 		if state != "missing" && state != "legacy" {

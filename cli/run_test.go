@@ -257,6 +257,43 @@ func TestResolveAppPrefixUsesConventionalSourceApp(t *testing.T) {
 	}
 }
 
+// TestResolveAppPrefixEscape keeps native-named Apps reachable in source and binary checkouts.
+func TestResolveAppPrefixEscape(t *testing.T) {
+	t.Chdir(t.TempDir())
+	previousNativeNames := cliNativeCommandNames
+	t.Cleanup(func() { cliNativeCommandNames = previousNativeNames })
+	cliNativeCommandNames = []string{"deploy", "up"}
+	for _, name := range cliNativeCommandNames {
+		writeSourceApp(t, name)
+		if env := withAppEnv(nil, name); !strings.Contains(strings.Join(env, "\n"), "FORJ_COMMAND_PREFIX=forj -- "+name) {
+			t.Errorf("delegated App help omits escape: %v", env)
+		}
+		for _, generated := range []bool{true, false} {
+			if !generated {
+				if err := os.MkdirAll("bin", 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join("bin", name), []byte("binary"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := []string{"--", name, "about", "two words"}
+			app, rest, ok := resolveAppPrefix(args, generated)
+			if !ok || app != name || !reflect.DeepEqual(rest, args[2:]) {
+				t.Errorf("resolve %v: %q, %v, %v", args, app, rest, ok)
+			}
+			if _, _, ok := resolveAppPrefix(args[1:], generated); ok {
+				t.Errorf("bare %s lost native command precedence", name)
+			}
+		}
+	}
+	for _, args := range [][]string{{"--"}, {"--", "missing", "about"}, {"--", "../deploy", "about"}} {
+		if _, rest, ok := resolveAppPrefix(args, true); ok || !reflect.DeepEqual(rest, args) {
+			t.Errorf("invalid prefix %v: %v, %v", args, rest, ok)
+		}
+	}
+}
+
 func TestAppPrefixedNativeCommandStaysInSourceMode(t *testing.T) {
 	restore := chdirTemp(t)
 	defer restore()

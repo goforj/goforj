@@ -96,7 +96,10 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 			candidate = newHandoffTag()
 			defer removeHandoffTag(ctx, args, candidate)
 			if len(s.Migrations) > 0 {
-				s.handoffEnv = compose.ManifestEnvironment([]byte(next.Manifest), len(args) > 0)
+				s.handoffEnv, err = compose.ManifestEnvironment([]byte(next.Manifest), filepath.Join(deploymentDir, ".env"), len(args) > 0)
+				if err != nil {
+					return err
+				}
 				migrated, err = s.prepareMigratedHandoff(ctx, args, candidate, next.runtimeServices(), verbose)
 				if err != nil {
 					return err

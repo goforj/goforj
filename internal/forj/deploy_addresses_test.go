@@ -27,7 +27,7 @@ test -z "$COMPOSE_PROJECT_NAME$DOCKER_CONTEXT" || exit 3
 case "$MODE" in
 bad) echo broken; exit 0;;
 fail) exit 4;;
-database) test -z "${ADMIN_DB_HOST+x}" || exit 5;;
+database) test "$ADMIN_DB_HOST" = production-db || exit 5;;
 esac
 echo warning >&2
 echo '{"Project":"other","Service":"app","State":"running","Publishers":[{"URL":"wrong","Protocol":"tcp","PublishedPort":1,"TargetPort":3000}]}'
@@ -76,6 +76,10 @@ echo '{"Project":"shop","Service":"admin","State":"running","Publishers":[{"Prot
 	if err := os.WriteFile(deploymentDir+"/compose.yaml", []byte(deploymentHeader+"DB_HOST: ${ADMIN_DB_HOST:?missing ADMIN_DB_HOST}"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(deploymentDir+"/.env", []byte("DB_SERVER=production-db\nADMIN_DB_HOST=${DB_SERVER}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DB_SERVER", "workstation-db")
 	if _, _, err := s.addresses(t.Context(), args); err != nil {
 		t.Fatal(err)
 	}

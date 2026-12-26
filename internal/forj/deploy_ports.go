@@ -275,6 +275,17 @@ func StartDeploymentBundle(ctx context.Context, binding compose.Binding, withdra
 	if err := checkPrivateRoute(ctx, nil, projectName); err != nil {
 		return err
 	}
+	services, err := inspectDeploymentServices(ctx, nil, projectName, nil)
+	if err != nil {
+		return err
+	}
+	var planned []string
+	for _, app := range binding.Apps {
+		planned = append(planned, app.Service)
+	}
+	if err := checkRetiredApps(services, planned, nil); err != nil {
+		return err
+	}
 	if binding.EnvFile != "" {
 		if err := checkBundleVolumes(ctx, nil, projectName, "."); err != nil {
 			return err
