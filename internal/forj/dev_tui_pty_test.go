@@ -15,37 +15,68 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/creack/pty"
 	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/devwatch"
 	"goforj.dev/project"
 )
 
-type devPTYTransitionCapture struct {
-	mu     sync.Mutex
-	output bytes.Buffer
-	needle string
-	seen   chan struct{}
-	once   sync.Once
+// devPTYTranscript supplies the terminal replies that a bare pseudo-terminal lacks.
+type devPTYTranscript struct {
+	mu       sync.Mutex
+	output   bytes.Buffer
+	terminal io.Writer
+	answered bool
+	seen     chan struct{}
+	once     sync.Once
 }
 
-// Write records PTY output and releases the watcher only after Bubble Tea renders terminal progress.
-func (c *devPTYTransitionCapture) Write(value []byte) (int, error) {
+// Write answers Lip Gloss's initial color query even if the PTY splits it across reads.
+func (c *devPTYTranscript) Write(value []byte) (int, error) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	written, err := c.output.Write(value)
-	found := strings.Contains(c.output.String(), c.needle)
-	c.mu.Unlock()
-	if found {
+	const query = ansi.RequestBackgroundColor + ansi.RequestPrimaryDeviceAttributes
+	if !c.answered && bytes.Contains(c.output.Bytes(), []byte(query)) {
+		c.answered = true
+		_, err = io.WriteString(c.terminal, ansi.SetBackgroundColor("rgb:0000/0000/0000")+ansi.PrimaryDeviceAttributes(1, 2))
+	}
+	if c.seen != nil && bytes.Contains(c.output.Bytes(), []byte(devTerminalProgressBusy)) {
 		c.once.Do(func() { close(c.seen) })
 	}
 	return written, err
 }
 
-// String returns a stable PTY transcript after the reader has completed.
-func (c *devPTYTransitionCapture) String() string {
+// String allows the timeout path to inspect the transcript while the reader is still running.
+func (c *devPTYTranscript) String() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.output.String()
+}
+
+// TestDevPTYTranscript keeps query replies separate from the observed watcher output.
+func TestDevPTYTranscript(t *testing.T) {
+	var replies bytes.Buffer
+	capture := &devPTYTranscript{terminal: &replies}
+	for _, fragment := range []string{ansi.RequestBackgroundColor, ansi.RequestPrimaryDeviceAttributes, "ready"} {
+		if _, err := io.WriteString(capture, fragment); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := replies.String(), "\x1b]11;rgb:0000/0000/0000\x07\x1b[?1;2c"; got != want {
+		t.Fatalf("terminal replied %q, want %q", got, want)
+	}
+	if capture.String() != ansi.RequestBackgroundColor+ansi.RequestPrimaryDeviceAttributes+"ready" {
+		t.Fatalf("unexpected transcript: %q", capture.String())
+	}
+	reader, writer := io.Pipe()
+	reader.Close()
+	defer writer.Close()
+	closed := &devPTYTranscript{terminal: writer}
+	if _, err := io.WriteString(closed, ansi.RequestBackgroundColor+ansi.RequestPrimaryDeviceAttributes); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("terminal write failed without reporting a closed pipe: %v", err)
+	}
 }
 
 // TestDevTUIStartupTranscriptPTYHelper completes one startup transaction before restoring its pseudo-terminal.
@@ -79,8 +110,8 @@ func TestDevTUIStartupTranscriptSurvivesAlternateScreen(t *testing.T) {
 	}
 	defer terminal.Close()
 
-	var transcript bytes.Buffer
-	_, readErr := io.Copy(&transcript, terminal)
+	transcript := &devPTYTranscript{terminal: terminal}
+	_, readErr := io.Copy(transcript, terminal)
 	waitErr := command.Wait()
 	if ctx.Err() != nil {
 		t.Fatalf("startup transcript TUI timed out: %v\n%s", ctx.Err(), transcript.String())
@@ -134,8 +165,8 @@ func TestDevTUIRecoveryPreservesRealTerminalChrome(t *testing.T) {
 	}
 	defer terminal.Close()
 
-	var transcript bytes.Buffer
-	_, readErr := io.Copy(&transcript, terminal)
+	transcript := &devPTYTranscript{terminal: terminal}
+	_, readErr := io.Copy(transcript, terminal)
 	waitErr := command.Wait()
 	if ctx.Err() != nil {
 		t.Fatalf("development TUI helper timed out: %v\n%s", ctx.Err(), transcript.String())
@@ -217,10 +248,7 @@ func TestDevTUIWatcherTransitionIsVisibleInRealTerminal(t *testing.T) {
 	}
 	defer terminal.Close()
 
-	transcript := &devPTYTransitionCapture{
-		needle: devTerminalProgressBusy,
-		seen:   make(chan struct{}),
-	}
+	transcript := &devPTYTranscript{terminal: terminal, seen: make(chan struct{})}
 	readDone := make(chan error, 1)
 	go func() {
 		_, readErr := io.Copy(transcript, terminal)
