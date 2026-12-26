@@ -206,7 +206,7 @@ Omit `--publish` to reuse the saved list on the next deploy from this checkout. 
 
 Without a Compose override, GoForj checks for other Docker containers using the requested host ports before building. If a port is taken, change the host side of the mapping. For example, `--publish 9001:7000/udp` keeps the App's port at 7000. Docker can still reject a binding at startup if a host process or a concurrent deployment takes the port.
 
-GoForj builds a [pinned native Go ingress preview](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3) alongside the App. Compose runs it as `forj-ports` on a private network with the selected Apps. It has no Docker socket, certificates or App environment file. Changes to the published set can interrupt that Project's raw connections. They leave the shared HTTPS proxy and other Projects running.
+GoForj builds a [pinned native Go ingress preview](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3) alongside the App. Keep BuildKit enabled for the port proxy image. Compose runs it as `forj-ports` on a private network with the selected Apps. It has no Docker socket, certificates or App environment file. Changes to the published set can interrupt that Project's raw connections. They leave the shared HTTPS proxy and other Projects running.
 
 For a portable bundle, pass the full list to `forj deploy:render`. This command never copies a checkout's saved public ports into a new bundle automatically. Before replacing a standalone bundle that published ports with one that omits them, run `docker compose rm --stop --force forj-ports` in the old bundle. Compose keeps removed services running by default.
 
@@ -225,6 +225,8 @@ docker compose up -d --build --wait
 ```
 
 For a separate host, transfer the entire directory privately, including `.env` and the image directories. Keep secrets out of version control. The offline `deploy:render` command cannot check the host's volumes. Restore the original `deploy/production/.env` before rendering an existing stack from a fresh checkout.
+
+Each `image-*` directory holds a Dockerfile and a Linux executable. If either file is missing, rerun `forj deploy:render` with the same inputs. GoForj restores missing files when the build matches. If a file has changed, move that directory aside and retry.
 
 If this checkout also manages HTTPS, the portable bundle leaves out the original host's ingress network. After a render, `forj --env production up` can restart the saved release with its network intact. The production `.env` and Compose override must still match. GoForj leaves the portable file untouched. Use `forj deploy` from the Project root to publish changes. When the two definitions differ, `forj --env production deploy` stops before rebuilding.
 
@@ -333,7 +335,7 @@ If the client is killed or loses its connection, a lock can remain. Check runnin
 
 ## Recover a release
 
-Run `forj deploy:status` from the checkout that deployed the App. When it lists a previous release, the rollback line shows the command or explains what prevents recovery. For a generated stack without overrides, GoForj checks that each saved image directory still contains the binary and Dockerfile. Restore missing image directories from backup before retrying.
+Run `forj deploy:status` from the checkout that deployed the App. When it lists a previous release, the rollback line shows the command or explains what prevents recovery. Without a Compose override, GoForj checks each saved Dockerfile and executable against the digest in its image directory name. If a file is missing or has changed, restore the directory named in the report from backup before retrying.
 
 ```sh
 forj deploy:rollback

@@ -186,6 +186,9 @@ func (r deploymentRelease) writeDescriptors() error {
 
 // restore uses the saved build contexts so a broken checkout cannot prevent recovery.
 func (r deploymentRelease) restore(ctx context.Context, host string, verbose bool) error {
+	if err := r.checkBuildFiles(); err != nil {
+		return err
+	}
 	if err := r.writeDescriptors(); err != nil {
 		return err
 	}
@@ -264,7 +267,7 @@ func (h deploymentHistory) checkRollback(target deploymentTarget) error {
 	return h.Previous.checkBuildFiles()
 }
 
-// checkBuildFiles catches missing local artifacts before replacing live descriptors or contacting Docker.
+// checkBuildFiles verifies saved artifacts before offering rollback or replacing live descriptors.
 func (r deploymentRelease) checkBuildFiles() error {
 	// An override can supply its own images and build paths. Compose resolves those at activation.
 	if _, err := os.Stat(filepath.Join(deploymentDir, "compose.override.yaml")); !os.IsNotExist(err) {
@@ -279,11 +282,13 @@ func (r deploymentRelease) checkBuildFiles() error {
 		if !strings.HasPrefix(build, "./image-") || !filepath.IsLocal(build) {
 			continue
 		}
-		for _, name := range []string{"Dockerfile", "app"} {
-			path := filepath.Join(deploymentDir, build, name)
-			if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-				return fmt.Errorf("saved build for %s is incomplete. Restore the image directory containing %s", app, filepath.ToSlash(path))
-			}
+		dir := filepath.Join(deploymentDir, build)
+		image, _, err := deploymentImageName(dir, "")
+		if err != nil {
+			return fmt.Errorf("saved build for %s is incomplete. Restore %s from backup: %w", app, filepath.ToSlash(dir), err)
+		}
+		if image != filepath.Base(dir) {
+			return fmt.Errorf("saved build for %s has changed. Restore %s from backup", app, filepath.ToSlash(dir))
 		}
 	}
 	return nil

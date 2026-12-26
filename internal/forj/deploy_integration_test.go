@@ -52,12 +52,21 @@ func TestDeploymentRenderFromSource(t *testing.T) {
 		return manifest
 	}
 	first := render()
-	if !bytes.Contains(first, []byte("name: "+report.Project)) || !bytes.Contains(first, []byte("linux/amd64")) || !bytes.Equal(first, render()) {
-		t.Fatal("expected stable Linux build contexts")
+	if !bytes.Contains(first, []byte("name: "+report.Project)) || !bytes.Contains(first, []byte("linux/amd64")) {
+		t.Fatal("expected a Linux build for the previewed Project")
 	}
 	files, err := filepath.Glob(filepath.Join(dir, deploymentDir, "image-*", "*"))
 	if err != nil || len(files) != 2 || filepath.Base(files[0]) != "Dockerfile" || filepath.Base(files[1]) != "app" {
 		t.Fatalf("unexpected build contents %v: %v", files, err)
+	}
+	if err := os.Remove(files[1]); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, render()) {
+		t.Fatal("repairing a missing executable changed the Compose manifest")
+	}
+	if info, err := os.Stat(files[1]); err != nil || info.Size() == 0 {
+		t.Fatalf("render reported success without restoring the executable: %v", err)
 	}
 	dockerfile, err := os.ReadFile(files[0])
 	if err != nil {

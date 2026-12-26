@@ -1,6 +1,9 @@
 package forj
 
 import (
+	"context"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -58,10 +61,15 @@ func TestDeploymentRejectedCandidate(t *testing.T) {
 	}
 }
 
-// TestDeploymentRollbackBuilds verifies that status and rollback both identify a missing saved App.
+// rollbackFixtureImage matches the content-addressed directory produced by a portable render.
+func rollbackFixtureImage() string {
+	return fmt.Sprintf("image-%x", sha256.Sum256([]byte("FROM scratch"+"binary")))
+}
+
+// TestDeploymentRollbackBuilds verifies that status and rollback both identify a missing or altered App.
 func TestDeploymentRollbackBuilds(t *testing.T) {
 	t.Chdir(t.TempDir())
-	build := "image-" + strings.Repeat("a", 64)
+	build := rollbackFixtureImage()
 	dir := filepath.Join(deploymentDir, build)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -90,7 +98,7 @@ func TestDeploymentRollbackBuilds(t *testing.T) {
 			if err != nil || hint != "forj deploy:rollback" {
 				t.Fatalf("rollback unavailable: %s, %v", hint, err)
 			}
-		} else if err == nil || hint != err.Error() || !strings.Contains(hint, "admin") || !strings.Contains(hint, missing) {
+		} else if err == nil || hint != err.Error() || !strings.Contains(hint, "admin") || !strings.Contains(filepath.ToSlash(hint), missing) {
 			t.Fatalf("expected recovery step for %s: %s, %v", missing, hint, err)
 		}
 	}
@@ -101,6 +109,19 @@ func TestDeploymentRollbackBuilds(t *testing.T) {
 	check(build + "/app")
 	write(build+"/app", "binary")
 	check("")
+	write(build+"/app", "edited")
+	check("has changed")
+	write(build+"/app", "binary")
+	write(build+"/Dockerfile", "FROM alpine")
+	check("has changed")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := r.restore(ctx, "", false); err == nil || !strings.Contains(err.Error(), "has changed") {
+		t.Fatalf("automatic recovery accepted a changed build: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(deploymentDir, "compose.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("replaced the Compose file before checking the build: %v", err)
+	}
 	h.Previous.Manifest = deploymentHeader + "services: ["
 	if err := h.checkRollback(target); err == nil || !strings.Contains(err.Error(), "read saved Compose manifest") {
 		t.Fatalf("expected invalid saved manifest: %v", err)
@@ -123,7 +144,8 @@ func TestDeploymentRoutedManifest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	release := deploymentRelease{Domain: "shop.example.com", Apps: []string{"app"}, Manifest: deploymentHeader + "services: {app: {build: ./image-release}}\n"}
+	build := rollbackFixtureImage()
+	release := deploymentRelease{Domain: "shop.example.com", Apps: []string{"app"}, Manifest: deploymentHeader + "services: {app: {build: ./" + build + "}}\n"}
 	check := func(action, want, problem string) {
 		t.Helper()
 		manifest, err := release.routedManifest("shop.example.com", action)
@@ -155,11 +177,11 @@ func TestDeploymentRoutedManifest(t *testing.T) {
 	}
 	release.Inputs = inputs
 	check("up", "", "saved build for app is incomplete")
-	if err := os.Mkdir(deploymentDir+"/image-release", 0700); err != nil {
+	if err := os.Mkdir(filepath.Join(deploymentDir, build), 0700); err != nil {
 		t.Fatal(err)
 	}
-	write("image-release/app", "binary")
-	write("image-release/Dockerfile", "FROM scratch")
+	write(build+"/app", "binary")
+	write(build+"/Dockerfile", "FROM scratch")
 	check("up", release.Manifest, "")
 	if err := os.Remove(deploymentDir + "/compose.yaml"); err != nil {
 		t.Fatal(err)

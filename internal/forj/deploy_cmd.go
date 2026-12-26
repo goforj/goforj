@@ -2,11 +2,9 @@ package forj
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net"
 	"os"
@@ -551,77 +549,6 @@ func (s *deploymentStack) setImage(name, image, arch string) {
 			spec["platform"] = "linux/" + arch
 		}
 	}
-}
-
-// packageDeploymentApp stages a complete image context before changing the active Compose file.
-func packageDeploymentApp(ctx context.Context, dir, name, arch, source, buildPath string) (string, error) {
-	stage, err := os.MkdirTemp(dir, ".build-")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(stage)
-	executable, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	contextDir := filepath.Join(stage, "context")
-	if err := os.Mkdir(contextDir, 0700); err != nil {
-		return "", err
-	}
-	binary, err := filepath.Abs(filepath.Join(stage, "app"))
-	if err != nil {
-		return "", err
-	}
-	cmd := exec.CommandContext(ctx, executable, name, "build", "-o", binary, "-trimpath", "-buildvcs=false", "-tags=timetzdata")
-	cmd.Dir = source
-	cmd.Env = append(cmd.Environ(), "PATH="+buildPath, "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0")
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("build %s: %w", name, err)
-	}
-	// Keep the chmod layer out of the final image without requiring BuildKit's COPY --chmod.
-	const dockerfile = `FROM alpine:3.23 AS runtime
-RUN mkdir -p /data/_data/sqlite /data/storage && chown -R 65532:65532 /data
-WORKDIR /data
-
-FROM runtime AS executable
-COPY app /app
-RUN chmod 0555 /app
-
-FROM runtime
-COPY --from=executable /app /app
-USER 65532:65532
-ENTRYPOINT ["/app"]
-`
-	return stageDeploymentImage(dir, contextDir, binary, dockerfile)
-}
-
-// stageDeploymentImage identifies a portable context by both the binary and its runtime instructions.
-func stageDeploymentImage(dir, contextDir, binary, dockerfile string) (string, error) {
-	if err := os.Rename(binary, filepath.Join(contextDir, "app")); err != nil {
-		return "", err
-	}
-	binary = filepath.Join(contextDir, "app")
-	if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte(dockerfile), 0644); err != nil {
-		return "", err
-	}
-	file, err := os.Open(binary)
-	if err != nil {
-		return "", err
-	}
-	digest := sha256.New()
-	io.WriteString(digest, dockerfile)
-	_, err = io.Copy(digest, file)
-	file.Close()
-	if err != nil {
-		return "", err
-	}
-	image := fmt.Sprintf("image-%x", digest.Sum(nil))
-	dest := filepath.Join(dir, image)
-	if err := os.Rename(contextDir, dest); err != nil && !os.IsExist(err) {
-		return "", err
-	}
-	return "./" + image, nil
 }
 
 // deploymentStack keeps GoForj command routing and Compose services in sync.
