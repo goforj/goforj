@@ -378,3 +378,13 @@ The [replacement procedure](../context/compose-deployment.md#restore-on-a-replac
 The test also restored a private SQLite volume by name without Compose labels. At `a0964e09`, the CLI generated new keys and started the app against the restored database when the checkout lacked `deploy/production/.env`. The corrected CLI stopped before writing the production file or changing containers. It also rejected a PostgreSQL 16 restore with a missing database password. Restoring the original credentials preserved 2,500 verified rows in each database. The PostgreSQL test used a separate volume on the replacement guest. The SQLite check included the host reboot.
 
 The `--sqlite` variant of the [Compose test](../../scripts/test-compose-deployment.sh) checks both a volume created without Compose labels and a labeled volume left by `down`. It uses a private issuer and needs no public DNS.
+
+### Switching between a checkout and CI
+
+On December 26, 2026, the [Compose test](../../scripts/test-compose-deployment.sh) ran two Projects behind native GoForj Ingress at `55c7aad`. An SSH deployment to Linux amd64 verified 1,111 HTTPS responses per Project during updates and recovery. A local Linux arm64 run with SQLite verified 1,431 per Project. A private ACME issuer supplied the certificates. These runs exercised the Bash step from the generated Actions workflow in a fresh checkout, outside GitHub Actions.
+
+Omitting `FORJ_DOMAIN` left the original App container and HTTPS responses intact. Disconnecting ingress from the Project network made status report the failed connection while the certificate remained valid. The SSH test interrupted the drain after each rollback switch in turn. Retrying finished both rollbacks without recreating the restored App.
+
+After a second checkout deployed a third release, the original checkout detected the live release and refused rollback, startup and a scoped rebuild. A separate private deployment with two HTTP Apps verified the same refusals against unchanged container IDs and a distinct HTTP response. An intentional source deployment started fresh history in that checkout.
+
+With SQLite, both the source and the copied bundle refused credentials from a new offline render against existing volumes, including a volume without Compose labels. Restoring the original production environment let the new checkout adopt the stack. A separate restore kept the original `dev.goforj.volume` identifier without Compose labels. Both the bundle and the source checkout started successfully.

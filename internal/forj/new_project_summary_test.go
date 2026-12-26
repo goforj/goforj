@@ -73,6 +73,27 @@ func TestStartupInstructions(t *testing.T) {
 	}
 }
 
+// TestDeploymentReadme shows source commands only when a generated Project can run a service.
+func TestDeploymentReadme(t *testing.T) {
+	for _, components := range []project.Components{{CLI: true}, {CLI: true, WebAPI: true}, {CLI: true, Jobs: true}, {CLI: true, Scheduler: true}} {
+		t.Chdir(t.TempDir())
+		renderer := &ProjectRenderer{workspace: currentProjectRenderWorkspace(t), stats: &renderStats{}, config: &project.Config{Render: project.RenderConfig{Components: components}}}
+		initializeDefaultResourceStateForTest(t, renderer)
+		if err := renderer.writeTemplatesOnce([]string{"README.md.tmpl"}); err != nil {
+			t.Fatal(err)
+		}
+		readme, err := os.ReadFile("README.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, hint := range []string{"forj deploy --dry-run", "forj deploy:status", "forj --env production about", "deploy/production/.env"} {
+			if strings.Contains(string(readme), hint) != components.HasRuntime() {
+				t.Fatalf("unexpected deployment instructions for %q: %s", hint, readme)
+			}
+		}
+	}
+}
+
 // TestWizardSummaryEmphasis keeps the handoff distinct from routine labeled messages.
 func TestWizardSummaryEmphasis(t *testing.T) {
 	old := console.Default()

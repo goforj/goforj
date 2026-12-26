@@ -87,6 +87,22 @@ Review the authorization migration before running `forj migrate`. Use the role s
 {{- end }}
 
 {{ end -}}
+{{ if .Render.Components.HasRuntime -}}
+## Deploy with Docker Compose
+
+From the Project root, preview the services and ports offline. Then choose a Docker host on the first deploy.
+
+```sh
+forj deploy --dry-run
+forj deploy
+forj deploy:status
+```
+
+Run `forj deploy` again to ship edits to the saved host. Use `forj --env production about` to inspect the running App and `forj --env production logs -f` to follow its logs.
+
+Back up `deploy/production/.env` privately. Restore it before deploying the same stack from another checkout.
+
+{{ end -}}
 ## Upgrading GoForj
 
 Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) to inspect changes before updating the Project. If you work with a coding agent, ask it to use the [Project's upgrade skill](.ai/skills/upgrading-goforj/SKILL.md).
@@ -99,4 +115,4 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 ## Project Notes
 
-Replace this section with the architecture, deployment, and contribution details your team needs.
+Replace this section with the architecture and contribution details your team needs.
