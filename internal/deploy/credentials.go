@@ -127,21 +127,28 @@ func (p deploymentPlan) labelVolumes() {
 }
 
 // checkBundleVolumes applies the same host check when a generated bundle is started directly.
-func checkBundleVolumes(ctx context.Context, args []string, project, dir string) error {
+func checkBundleVolumes(ctx context.Context, args []string, project, dir, saved string) error {
 	ids, err := readVolumeIDs(dir)
-	if err != nil || len(ids) == 0 {
-		return err
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, "compose.yaml"))
 	if err != nil {
 		return err
 	}
+	raw := []byte(saved)
+	if saved == "" {
+		raw, err = os.ReadFile(filepath.Join(dir, "compose.yaml"))
+		if err != nil {
+			return err
+		}
+	}
 	stack := newDeploymentStack(project)
-	var manifest struct{ Volumes map[string]deploymentVolume }
+	var manifest struct {
+		Volumes  map[string]deploymentVolume
+		Services map[string]map[string]any
+	}
 	if err := yaml.Unmarshal(raw, &manifest); err != nil {
 		return fmt.Errorf("read bundle volumes: %w", err)
 	}
 	stack.Volumes = manifest.Volumes
+	stack.Services = manifest.Services
 	plan := deploymentPlan{deploymentStack: &stack, volumeIDs: ids}
 	for name, volume := range stack.Volumes {
 		if id := plan.volumeID(name); id != "" && id != volume.Labels[volumeOwnerLabel] {

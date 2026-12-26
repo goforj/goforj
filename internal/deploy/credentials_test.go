@@ -174,7 +174,7 @@ esac`
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("LABELED", tc.labels)
 			t.Setenv("NAMES", tc.names)
-			for _, err := range []error{plan.checkExistingVolumes(t.Context(), nil), checkBundleVolumes(t.Context(), nil, plan.Name, deploymentDir)} {
+			for _, err := range []error{plan.checkExistingVolumes(t.Context(), nil), checkBundleVolumes(t.Context(), nil, plan.Name, deploymentDir, "")} {
 				if (err != nil) != tc.refuse || err != nil && !strings.Contains(err.Error(), "Restore deploy/production/.env") {
 					t.Fatalf("volume check: %v", err)
 				}
@@ -185,14 +185,14 @@ esac`
 		if err := os.WriteFile(deploymentDir+"/compose.yaml", []byte(tc.manifest), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := checkBundleVolumes(t.Context(), nil, plan.Name, deploymentDir); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if err := checkBundleVolumes(t.Context(), nil, plan.Name, deploymentDir, ""); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("unexpected manifest outcome: %v", err)
 		}
 	}
 	if err := os.Remove(deploymentDir + "/compose.yaml"); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkBundleVolumes(t.Context(), nil, plan.Name, deploymentDir); !os.IsNotExist(err) {
+	if err := checkBundleVolumes(t.Context(), nil, plan.Name, deploymentDir, ""); !os.IsNotExist(err) {
 		t.Fatalf("missing manifest: %v", err)
 	}
 }

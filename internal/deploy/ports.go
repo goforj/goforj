@@ -287,7 +287,7 @@ func startBundle(ctx context.Context, binding compose.Binding, withdraw bool, ac
 		return err
 	}
 	if binding.EnvFile != "" {
-		if err := checkBundleVolumes(ctx, nil, projectName, "."); err != nil {
+		if err := checkBundleVolumes(ctx, nil, projectName, ".", ""); err != nil {
 			return err
 		}
 	}

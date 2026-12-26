@@ -29,10 +29,12 @@ func TestDeploymentWorkflow(t *testing.T) {
 				t.Fatal(err)
 			}
 			var workflow struct {
-				On   map[string]any
-				Jobs map[string]struct {
-					If    string
-					Steps []struct {
+				On          map[string]any
+				Concurrency any
+				Jobs        map[string]struct {
+					Concurrency map[string]any
+					If          string
+					Steps       []struct {
 						With map[string]any
 						Env  map[string]string
 						Run  string
@@ -43,6 +45,9 @@ func TestDeploymentWorkflow(t *testing.T) {
 				t.Fatal(err)
 			}
 			job := workflow.Jobs["deploy"]
+			if workflow.Concurrency != nil || job.Concurrency["group"] != "forj-production" || job.Concurrency["queue"] != "max" || job.Concurrency["cancel-in-progress"] != false {
+				t.Fatal("deployment jobs must queue without evicting pending or running deployments")
+			}
 			if workflow.On[tc.event] == nil || len(job.Steps) != 2 {
 				t.Fatal("missing event or steps")
 			}
@@ -79,6 +84,7 @@ func TestDeploymentWorkflowArguments(t *testing.T) {
 	const fixture = `#!/bin/bash
 set -eu
 test -z "${FORJ_PRODUCTION_ENV+x}"
+test "${_FORJ_DEPLOY_EPHEMERAL_ENV:-}" = "1"
 test "$(cat deploy/production/.env)" = "APP_ENV=production"
 printf '%s\n' "$@"
 exit "$RESULT"`

@@ -108,6 +108,12 @@ func TestDeploymentDatabase(t *testing.T) {
 			if env["DB_PORT"] == "" || db["ports"] != nil || db["profiles"] != nil || db["healthcheck"] == nil || db["image"] == nil {
 				t.Fatal("incomplete or publicly exposed database")
 			}
+			if driver == "postgres" {
+				test := db["healthcheck"].(map[string]any)["test"].([]string)
+				if !strings.Contains(strings.Join(test, " "), "pg_isready -h 127.0.0.1") {
+					t.Fatal("the socket-only initialization server cannot accept App connections")
+				}
+			}
 			if err := stack.publish(dir); err != nil {
 				t.Fatal(err)
 			}

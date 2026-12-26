@@ -43,6 +43,9 @@ FORJ_INGRESS for the proxy mode or FORJ_PUBLISH for a list of TCP and UDP mappin
 
 const deploymentWorkflowPath = ".github/workflows/forj-deploy.yml"
 
+// ephemeralDeploymentEnvironment prevents credentials from being generated into a disposable runner file.
+const ephemeralDeploymentEnvironment = "_FORJ_DEPLOY_EPHEMERAL_ENV"
+
 // Run creates a single workflow and leaves existing customizations untouched.
 func (c *CICmd) Run(ctx context.Context) error {
 	if _, err := os.Stat(".goforj.yml"); err != nil {
@@ -238,6 +241,7 @@ func (c *CICmd) workflow(project string) ([]byte, error) {
 	job := map[string]any{
 		"environment": "production",
 		"runs-on":     []string{"self-hosted", "forj-deploy"},
+		"concurrency": map[string]any{"group": "forj-production", "queue": "max", "cancel-in-progress": false},
 		"steps": []any{
 			map[string]any{"uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "with": map[string]any{"ref": checkout, "persist-credentials": false}},
 			deploy,
@@ -248,8 +252,7 @@ func (c *CICmd) workflow(project string) ([]byte, error) {
 	}
 	return yaml.Marshal(map[string]any{
 		"name": "Deploy production", "on": trigger, "permissions": map[string]string{"contents": "read"},
-		"concurrency": map[string]any{"group": "forj-production", "cancel-in-progress": false},
-		"jobs":        map[string]any{"deploy": job},
+		"jobs": map[string]any{"deploy": job},
 	})
 }
 
@@ -270,5 +273,5 @@ args=(--host "$FORJ_HOST" --revision "$FORJ_REVISION" --json)
 if [ -n "${FORJ_DOMAIN:-}" ]; then args+=(--domain "$FORJ_DOMAIN"); fi
 if [ -n "${FORJ_INGRESS:-}" ]; then args+=("--ingress=$FORJ_INGRESS"); fi
 if [ -n "${FORJ_PUBLISH:-}" ]; then args+=("--publish=$FORJ_PUBLISH"); fi
-forj deploy "${args[@]}"
+_FORJ_DEPLOY_EPHEMERAL_ENV=1 forj deploy "${args[@]}"
 `

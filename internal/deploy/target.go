@@ -154,13 +154,13 @@ func (c Cmd) inspectDocker(ctx context.Context) (deploymentEngine, error) {
 // checkExistingVolumes runs under the host lock so a second checkout cannot silently rotate
 // credentials for a stack that already has data, even after Compose has removed its containers.
 func (p deploymentPlan) checkExistingVolumes(ctx context.Context, args []string) error {
-	if !p.createEnv && len(p.newPasswordKeys) == 0 && len(p.volumeIDs) == 0 {
+	if !p.createEnv && len(p.newPasswordKeys) == 0 && len(p.volumeIDs) == 0 && !p.hasDatabaseVolumes() {
 		return nil
 	}
 	cmd := compose.Docker(ctx, args, "volume", "ls", "--format", `{{.Name}} {{.Label "com.docker.compose.volume"}}|{{.Label "dev.goforj.volume"}}`, "--filter", "label=com.docker.compose.project="+p.Name)
 	volumes, err := cmd.Output()
 	if err != nil {
-		return fmt.Errorf("check existing Docker volumes for %s before creating credentials: %w", p.Name, err)
+		return fmt.Errorf("check existing Docker volumes for %s: %w", p.Name, err)
 	}
 	prefix := p.Name + "_"
 	checked := make(map[string]bool)
@@ -173,6 +173,9 @@ func (p deploymentPlan) checkExistingVolumes(ctx context.Context, args []string)
 		if err := p.checkVolumeCredentials(volume, owner); err != nil {
 			return err
 		}
+		if err := p.checkDatabaseVolume(ctx, args, name, volume); err != nil {
+			return err
+		}
 		checked[name] = true
 	}
 
@@ -180,7 +183,7 @@ func (p deploymentPlan) checkExistingVolumes(ctx context.Context, args []string)
 	// Docker's name filter also matches substrings, so require an exact generated name.
 	names, err := compose.Docker(ctx, args, "volume", "ls", "--filter", "name="+prefix, "--format", `{{.Name}}|{{.Label "dev.goforj.volume"}}`).Output()
 	if err != nil {
-		return fmt.Errorf("check existing Docker volumes for %s before creating credentials: %w", p.Name, err)
+		return fmt.Errorf("check existing Docker volumes for %s: %w", p.Name, err)
 	}
 	for row := range strings.Lines(string(names)) {
 		name, owner, _ := strings.Cut(strings.TrimSpace(row), "|")
@@ -189,6 +192,9 @@ func (p deploymentPlan) checkExistingVolumes(ctx context.Context, args []string)
 			continue
 		}
 		if err := p.checkVolumeCredentials(volume, owner); err != nil {
+			return err
+		}
+		if err := p.checkDatabaseVolume(ctx, args, name, volume); err != nil {
 			return err
 		}
 	}
@@ -309,7 +315,7 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 		}
 	}
 	if binding.EnvFile == deploymentDir+"/.env" {
-		if err := checkBundleVolumes(ctx, args, binding.Project, deploymentDir); err != nil {
+		if err := checkBundleVolumes(ctx, args, binding.Project, deploymentDir, manifest); err != nil {
 			return "", err
 		}
 	}

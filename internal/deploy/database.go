@@ -126,7 +126,8 @@ func databaseService(driver, volume, password string) (map[string]any, error) {
 		result["image"] = base["image"]
 		result["environment"] = map[string]string{"POSTGRES_DB": "app", "POSTGRES_USER": "app", "POSTGRES_PASSWORD": password}
 		result["volumes"] = []string{volume + ":/var/lib/postgresql/data"}
-		result["healthcheck"] = map[string]any{"test": []string{"CMD", "pg_isready", "-U", "app", "-d", "app"}, "interval": "3s", "retries": 20}
+		// PostgreSQL's temporary initialization server accepts socket connections before migrations can use TCP.
+		result["healthcheck"] = map[string]any{"test": []string{"CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "app"}, "interval": "3s", "retries": 20}
 	} else {
 		source, err := templates.FS.ReadFile("containers/mariadb/Dockerfile")
 		if err != nil {
@@ -171,6 +172,9 @@ func (p *deploymentPlan) checkDatabasePasswords(manifest string) error {
 	if err != nil || len(missing) == 0 {
 		return err
 	}
+	if err := checkEphemeralDatabasePasswords(missing); err != nil {
+		return err
+	}
 	history, err := readDeploymentHistory()
 	if err != nil {
 		return err
@@ -190,10 +194,22 @@ func restoreDatabasePassword(key string) error {
 	return fmt.Errorf("an existing database requires its original password. Restore %s in %s/.env from backup before retrying", key, deploymentDir)
 }
 
+// checkEphemeralDatabasePasswords keeps runner cleanup from discarding newly generated credentials.
+func checkEphemeralDatabasePasswords(missing map[string]string) error {
+	if len(missing) == 0 || os.Getenv(ephemeralDeploymentEnvironment) != "1" {
+		return nil
+	}
+	keys := strings.Join(slices.Sorted(maps.Values(missing)), ", ")
+	return fmt.Errorf("set %s in the FORJ_PRODUCTION_ENV secret before deploying. Restore the original passwords for existing databases. The runner cannot retain generated passwords", keys)
+}
+
 // ensureCredentials generates a database password only when a new service needs one.
 func (s deploymentStack) ensureCredentials(dir string) error {
 	missing, err := s.missingDatabasePasswords(dir)
 	if err != nil {
+		return err
+	}
+	if err := checkEphemeralDatabasePasswords(missing); err != nil {
 		return err
 	}
 	for _, key := range slices.Sorted(maps.Values(missing)) {
