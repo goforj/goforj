@@ -494,7 +494,8 @@ esac`)
 		})
 	}
 	output := run(false)
-	if !strings.Contains(output, live[:12]) || !strings.Contains(output, "different") || strings.Contains(output, "Rollback forj deploy:rollback") {
+	if strings.Count(output, live[:12]) != 1 || strings.Count(output, "checkout that deployed") != 1 ||
+		!strings.Contains(output, "Rollback unavailable for a different live release") || strings.Contains(output, "Rollback forj deploy:rollback") {
 		t.Fatal(output)
 	}
 	var status deploymentStatus
@@ -563,5 +564,116 @@ esac`)
 	}
 	if err := json.Unmarshal([]byte(run(true)), &status); err != nil || status.LiveState != "current" || !status.RollbackAvailable {
 		t.Fatal("matching rollback unavailable", err)
+	}
+	if text := run(false); strings.Count(text, live[:12]) != 1 || !strings.Contains(text, "Previous") {
+		t.Fatalf("expected one live release and its predecessor: %s", text)
+	}
+
+	t.Run("history failure after a standalone rollback", func(t *testing.T) {
+		testRollbackAfterHistoryFailure(t, h)
+	})
+}
+
+// TestRestoredLocally requires healthy replicas and both generated files from the restored release.
+func TestRestoredLocally(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	previous := deploymentRelease{ID: strings.Repeat("a", 64), Apps: []string{"app"}, Binding: "old binding", Manifest: "old manifest"}
+	h := deploymentHistory{Active: deploymentRelease{ID: strings.Repeat("b", 64), Manifest: "new manifest"}, Previous: previous}
+	services := []serviceStatus{{Service: "app", State: "running", Health: "healthy"}}
+	if h.restoredLocally(previous.ID, services) {
+		t.Fatal("missing descriptors accepted")
+	}
+	if err := previous.writeDescriptors(); err != nil {
+		t.Fatal(err)
+	}
+	if !h.restoredLocally(previous.ID, services) || h.restoredLocally(previous.ID, nil) || h.restoredLocally(h.Active.ID, services) {
+		t.Fatal("expected a complete live predecessor")
+	}
+	for _, replica := range []serviceStatus{
+		{Service: "app", State: "running", Health: "unhealthy"},
+		{Service: "app", State: "running", Health: "starting"},
+		{Service: "app", State: "exited"},
+		{Service: "app", State: "missing"},
+	} {
+		if h.restoredLocally(previous.ID, append(services, replica)) {
+			t.Fatalf("accepted an unready replica: %+v", replica)
+		}
+	}
+	for _, change := range []func(*deploymentHistory){
+		func(h *deploymentHistory) { h.Active.ID = "" },
+		func(h *deploymentHistory) { h.Previous.ID = "" },
+		func(h *deploymentHistory) { h.Previous.ID = h.Active.ID },
+		func(h *deploymentHistory) { h.Active.Manifest = previous.Manifest },
+		func(h *deploymentHistory) { h.Previous.Binding = "other binding" },
+		func(h *deploymentHistory) { h.Previous.Manifest = "other manifest" },
+	} {
+		changed := h
+		change(&changed)
+		if changed.restoredLocally(changed.Previous.ID, services) {
+			t.Fatalf("accepted an unverified release: %+v", changed)
+		}
+	}
+}
+
+// testRollbackAfterHistoryFailure reuses the live checkout and its fake Docker host.
+func testRollbackAfterHistoryFailure(t *testing.T, h deploymentHistory) {
+	t.Helper()
+	live := h.Active.ID
+	// The daemon still reports the original release. Simulate its replacement
+	// and restoration, with only the final history write interrupted.
+	next := h.Active
+	next.Manifest += "# second build\n"
+	next.ID = strings.Repeat("e", 64)
+	if err := h.record(next); err != nil {
+		t.Fatal(err)
+	}
+	recorded, err := readDeploymentHistory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := next.writeDescriptors(); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&RollbackCmd{}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), live[:12]) {
+		t.Fatalf("adopted a live predecessor without local proof: %v", err)
+	}
+	if err := recorded.Previous.writeDescriptors(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(releaseHistoryPath, "last-history"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(releaseHistoryPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := recorded.recordRollback(); err == nil || !strings.Contains(err.Error(), "retry forj deploy:rollback") {
+		t.Fatalf("expected a resumable history failure: %v", err)
+	}
+	if err := os.Remove(releaseHistoryPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename("last-history", releaseHistoryPath); err != nil {
+		t.Fatal(err)
+	}
+	text := testkit.CaptureStdout(t, func() {
+		if err := (&StatusCmd{}).Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(text, "finish the interrupted rollback") || strings.Contains(text, "Manage ") {
+		t.Fatalf("wrong recovery command: %s", text)
+	}
+	if err := (&RollbackCmd{}).Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := readDeploymentHistory()
+	if err != nil || saved.Active.ID != live || saved.Previous.ID != next.ID {
+		t.Fatalf("unexpected release history: %+v, %v", saved, err)
+	}
+	if _, err := os.Stat("unexpected"); !os.IsNotExist(err) {
+		t.Fatal("recovery tried to change the running service")
 	}
 }

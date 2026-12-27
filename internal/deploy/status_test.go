@@ -403,8 +403,21 @@ esac`
 		t.Fatal(err)
 	}
 	t.Setenv("MODE", "lookup-failed")
-	check(StatusCmd{}, "check the temporary rollback App")
-	check(StatusCmd{JSON: true}, "")
+	for _, logs := range []bool{false, true} {
+		output := testkit.CaptureStdout(t, func() {
+			check(StatusCmd{Logs: logs}, "check the temporary rollback App")
+		})
+		if !strings.Contains(output, "Up (healthy)") || !strings.Contains(output, "could not verify the temporary rollback App") ||
+			strings.Contains(output, "Repair ") || strings.Contains(output, "app logs · abc") != logs {
+			t.Fatalf("lost service diagnostics after rollback lookup failure: %s", output)
+		}
+	}
+	rawFailure := testkit.CaptureStdout(t, func() { check(StatusCmd{JSON: true}, "") })
+	var failure deploymentStatus
+	if err := json.Unmarshal([]byte(rawFailure), &failure); err != nil || failure.RollbackAvailable ||
+		!strings.Contains(failure.RollbackReason, "could not verify the temporary rollback App") || len(failure.Services) != 1 {
+		t.Fatalf("expected the failed check in JSON, got %s, %v", rawFailure, err)
+	}
 	t.Setenv("MODE", "rollback")
 	for _, id := range []string{"", strings.Repeat("a", 64)} {
 		t.Setenv("ROLLBACK_ID", id)

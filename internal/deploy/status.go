@@ -35,7 +35,8 @@ func (c *StatusCmd) Define(cmd *command.Command) {
   forj deploy:status --json
 
 The report combines live Docker state with this checkout's release history.
-Check each service's health in JSON. The command can inspect a stopped App.
+In JSON, check service health even when the command succeeds. Read
+rollback_available and rollback_reason before attempting recovery.
 Logs can contain private data and cannot be combined with --json.`)
 	cmd.Flag(&c.JSON).Help("Print the deployment status as JSON")
 	cmd.Flag(&c.Logs).Help("Include the last 20 log lines per container")
@@ -50,6 +51,7 @@ type deploymentStatus struct {
 	Listeners         deploymentListeners `json:"listeners,omitempty"`
 	liveID            string
 	rollingBack       bool
+	rollbackCheckErr  error
 	noHTTP            bool
 	SchemaVersion     int                    `json:"schema_version"`
 	Project           string                 `json:"project"`
@@ -159,10 +161,8 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 	if status.Previous != nil {
 		if status.needsRouteRepair() || status.liveID != "" && status.liveID == h.Previous.ID {
 			pending, err := h.Previous.pendingRollback(ctx, args, status.Upstream, status.liveID)
-			if err != nil && !c.JSON {
-				return err
-			}
-			status.rollingBack = pending.candidate != ""
+			status.rollbackCheckErr = err
+			status.rollingBack = pending.candidate != "" || !status.needsRouteRepair() && h.restoredLocally(status.liveID, status.Services)
 		}
 		status.RollbackReason = status.rollbackReason(h, target)
 		status.RollbackAvailable = status.RollbackReason == ""
@@ -186,7 +186,9 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 			}
 		}
 	}
-	return nil
+	// Preserve the text command's failure signal after printing the available
+	// service diagnostics. JSON carries the failed check in rollback_reason.
+	return status.rollbackCheckErr
 }
 
 // inspect overlaps the independent container and route queries after verifying the Docker host.
@@ -371,11 +373,17 @@ func (s deploymentStatus) needsRouteRepair() bool {
 
 // rollbackReason avoids reading saved binaries when the live release already rules out rollback.
 func (s deploymentStatus) rollbackReason(h deploymentHistory, target deploymentTarget) string {
+	if s.rollbackCheckErr != nil {
+		return "could not verify the temporary rollback App. Retry forj deploy:status before changing services"
+	}
 	if s.Domain != target.Domain {
 		return "the live HTTPS domain differs from the saved destination"
 	}
 	if s.needsRouteRepair() && !s.rollingBack {
 		return "reconcile the HTTPS route first"
+	}
+	if s.LiveState == "different" && !s.rollingBack {
+		return "unavailable for a different live release"
 	}
 	state := s.LiveState
 	if s.liveID != "" {
@@ -392,7 +400,7 @@ func (s deploymentStatus) rollbackReason(h deploymentHistory, target deploymentT
 
 // print distinguishes observed container state from checkout-local release records.
 func (s deploymentStatus) print(out io.Writer, apps []string) {
-	fmt.Fprintf(out, "%s · production · %s\n", s.Project, s.Host)
+	fmt.Fprintf(out, "%s · %s\n", s.Project, s.Host)
 	for _, svc := range s.Services {
 		state := svc.Status
 		if state == "" {
@@ -418,16 +426,21 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 		fmt.Fprintln(out, "Configured ports")
 		s.Listeners.print(out)
 	}
-	if s.LiveState != "" {
-		fmt.Fprintln(out, "Live    ", strings.TrimSpace(s.LiveRelease+"  "+s.LiveState))
-	}
-	fmt.Fprintln(out, "Release history in this checkout")
-	for i, r := range []*releaseStatus{&s.Current, s.Previous} {
-		if r != nil {
-			fmt.Fprintln(out, strings.TrimRight(fmt.Sprintf("  %-9s %s  %s  %s", []string{"Current", "Previous"}[i], r.ID, r.DeployedAt, r.Revision), " "))
+	if s.LiveState == "current" {
+		s.Current.print(out, "Live")
+	} else {
+		if s.LiveState != "" {
+			fmt.Fprintln(out, "Live    ", strings.TrimSpace(s.LiveRelease+"  "+s.LiveState))
 		}
+		fmt.Fprintln(out, "Release history in this checkout")
+		s.Current.print(out, "Current")
 	}
-	if s.RollbackAvailable {
+	if s.Previous != nil {
+		s.Previous.print(out, "Previous")
+	}
+	if s.RollbackAvailable && s.rollingBack {
+		fmt.Fprintln(out, "Rollback forj deploy:rollback  (finish the interrupted rollback)")
+	} else if s.RollbackAvailable {
 		fmt.Fprintln(out, "Rollback forj deploy:rollback")
 	} else if s.Previous != nil && s.RollbackReason != "" {
 		fmt.Fprintln(out, "Rollback", s.RollbackReason)
@@ -444,9 +457,14 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 	}
 }
 
+// print keeps the release ID in the same column whether the checkout matches the host or not.
+func (r releaseStatus) print(out io.Writer, label string) {
+	fmt.Fprintln(out, strings.TrimRight(fmt.Sprintf("%-8s %s  %s  %s", label, r.ID, r.DeployedAt, r.Revision), " "))
+}
+
 // printRecovery prioritizes repairing ingress when restarting an App would leave HTTPS unavailable.
 func (s deploymentStatus) printRecovery(out io.Writer, apps []string) {
-	if s.rollingBack {
+	if s.rollingBack || s.rollbackCheckErr != nil {
 		return
 	}
 	if s.needsRouteRepair() || s.LiveState == "incomplete" || s.LiveState == "mixed" {

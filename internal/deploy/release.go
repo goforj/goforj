@@ -189,14 +189,41 @@ func (r deploymentRelease) routedManifest(domain, operation string) (string, err
 	return r.Manifest, nil
 }
 
+// descriptors limits rollback and retry checks to the generated files that identify this release.
+func (r deploymentRelease) descriptors() map[string]string {
+	return map[string]string{"compose.yaml": r.Manifest, "forj.deploy.yml": r.Binding}
+}
+
 // writeDescriptors restores only generated files, leaving operator credentials and overrides alone.
 func (r deploymentRelease) writeDescriptors() error {
-	for name, body := range map[string]string{"compose.yaml": r.Manifest, "forj.deploy.yml": r.Binding} {
+	for name, body := range r.descriptors() {
 		if err := atomicfile.Write(filepath.Join(deploymentDir, name), []byte(body), 0644); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// restoredLocally recognizes a completed replacement whose final history write failed.
+// A previous build on the host alone cannot distinguish a retry from a stale checkout.
+func (h deploymentHistory) restoredLocally(liveID string, services []serviceStatus) bool {
+	if liveID != h.Previous.ID || liveID == h.Active.ID || !validDockerID(liveID) || !validDockerID(h.Active.ID) ||
+		h.Active.Manifest == h.Previous.Manifest || len(services) == 0 {
+		return false
+	}
+	expected := h.Previous.runtimeServices()
+	for _, service := range services {
+		if slices.Contains(expected, service.Service) && (service.State != "running" || service.Health != "" && service.Health != "healthy") {
+			return false
+		}
+	}
+	for name, want := range h.Previous.descriptors() {
+		got, err := os.ReadFile(filepath.Join(deploymentDir, name))
+		if err != nil || string(got) != want {
+			return false
+		}
+	}
+	return true
 }
 
 // restore uses the saved build contexts so a broken checkout cannot prevent recovery.
@@ -416,15 +443,23 @@ func (h deploymentHistory) rollback(ctx context.Context, host string, args []str
 	}
 
 	// Keep the stopped candidate as proof of this switch until history is durable.
+	if err := h.recordRollback(); err != nil {
+		return err
+	}
 	if stack == nil || stack.rollbackState == nil || stack.rollbackState.candidate == "" {
-		return h.record(h.Previous)
+		return nil
 	}
 	id := stack.rollbackState.candidate
-	if err := h.record(h.Previous); err != nil {
-		return fmt.Errorf("record restored release, retry forj deploy:rollback: %w", err)
-	}
 	if err := removeStoppedHandoff(ctx, args, id); err != nil {
 		return fmt.Errorf("rollback is complete and recorded. Remove the stopped temporary App with docker rm %s on the saved Docker host. Do not retry forj deploy:rollback: %w", id, err)
+	}
+	return nil
+}
+
+// recordRollback distinguishes a local bookkeeping failure from a failed service replacement.
+func (h deploymentHistory) recordRollback() error {
+	if err := h.record(h.Previous); err != nil {
+		return fmt.Errorf("the previous release is running, but this checkout could not save its history. Fix write access to %s and retry forj deploy:rollback: %w", releaseHistoryPath, err)
 	}
 	return nil
 }
@@ -474,6 +509,8 @@ Rollback restores App code from the saved build, even if the checkout no longer
 compiles. Releases with migrations require a separate recovery plan.
 If active requests delay the HTTPS switch, leave both containers running
 and retry forj deploy:rollback after the requests finish.
+If the previous release is running but saving history failed, fix the write
+error and retry from the same checkout.
 
 After rollback, run forj deploy:status again to check the current ports.`)
 }
@@ -518,6 +555,13 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 		if err := checkPrivateRoute(ctx, dockerArgs, target.Project); err != nil {
 			return err
 		}
+	}
+	if pending.candidate == "" && history.restoredLocally(id, services) {
+		if err := history.recordRollback(); err != nil {
+			return err
+		}
+		console.Successf("Saved the restored release of %s without restarting services", target.Project)
+		return nil
 	}
 	if err := history.verifyLiveRollback(id, state, pending.candidate != "", services); err != nil {
 		return err
