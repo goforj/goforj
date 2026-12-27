@@ -72,7 +72,8 @@ func packageDeploymentApp(ctx context.Context, dir, name, arch, source, buildPat
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, executable, name, "build", "-o", binary, "-trimpath", "-buildvcs=false", "-tags=timetzdata")
+	// Explicit selection also works for Apps named after CLI commands such as deploy.
+	cmd := exec.CommandContext(ctx, executable, "--", name, "build", "-o", binary, "-trimpath", "-buildvcs=false", "-tags=timetzdata")
 	cmd.Dir = source
 	cmd.Env = append(cmd.Environ(), "PATH="+buildPath, "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0")
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr

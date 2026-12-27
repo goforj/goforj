@@ -4,6 +4,7 @@ package deploy
 
 import (
 	"bytes"
+	"debug/buildinfo"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
+	"gopkg.in/yaml.v3"
 )
 
 // TestMain releases the CLI binary and tools shared by deployment integration tests.
@@ -45,7 +47,7 @@ func TestDeploymentRenderFromSource(t *testing.T) {
 			t.Fatalf("preview created %s: %v", path, err)
 		}
 	}
-	render := func() []byte {
+	render := func(t *testing.T) []byte {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), bin, "deploy:render", "--arch", "amd64")
 		cmd.Dir, cmd.Env = dir, env
@@ -60,7 +62,7 @@ func TestDeploymentRenderFromSource(t *testing.T) {
 		}
 		return manifest
 	}
-	first := render()
+	first := render(t)
 	if !bytes.Contains(first, []byte("name: "+report.Project)) || !bytes.Contains(first, []byte("linux/amd64")) {
 		t.Fatal("expected a Linux build for the previewed Project")
 	}
@@ -71,7 +73,7 @@ func TestDeploymentRenderFromSource(t *testing.T) {
 	if err := os.Remove(files[1]); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(first, render()) {
+	if !bytes.Equal(first, render(t)) {
 		t.Fatal("repairing a missing executable changed the Compose manifest")
 	}
 	if info, err := os.Stat(files[1]); err != nil || info.Size() == 0 {
@@ -113,6 +115,28 @@ func TestDeploymentRenderFromSource(t *testing.T) {
 	if got := git("ls-files", "--others", "--exclude-standard", "deploy"); got != "deploy/production/compose.override.yaml\n" {
 		t.Fatalf("missing operator override: %s", got)
 	}
+
+	t.Run("AppNamedDeploy", func(t *testing.T) {
+		add := exec.CommandContext(t.Context(), bin, "make:app", "deploy", "--components", "cli,web-api")
+		add.Dir, add.Env = dir, env
+		if out, err := add.CombinedOutput(); err != nil {
+			t.Fatalf("create deploy App: %v\n%s", err, out)
+		}
+		var manifest releaseManifest
+		if err := yaml.Unmarshal(render(t), &manifest); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"app", "deploy"} {
+			binary := filepath.Join(dir, deploymentDir, manifest.Services[name].Build, "app")
+			info, err := buildinfo.ReadFile(binary)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Path != "example.com/portable/cmd/"+name {
+				t.Errorf("%s packaged %s", name, info.Path)
+			}
+		}
+	})
 }
 
 // testPackagedAbout exercises the generated binary outside its checkout, as it runs in a deployment.
