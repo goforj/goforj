@@ -9,7 +9,94 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"goforj.dev/command"
+	"goforj.dev/console"
+	"goforj.dev/internal/commandtest"
 )
+
+// TestDeploymentHookHelp gives clean clones a revision-bound first deployment and preserves existing credentials.
+func TestDeploymentHookHelp(t *testing.T) {
+	var out strings.Builder
+	app := command.New("forj")
+	app.Add(&ListenCmd{})
+	app.Streams(nil, &out, &out)
+	if err := app.Run(t.Context(), []string{"deploy:listen", "--help"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`forj deploy --host USER@HOST --revision "$(git rev-parse HEAD)"`, "clean dedicated clone", "original deploy/production/.env", "--workflow Tests", "--on push"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in %s", want, out.String())
+		}
+	}
+}
+
+// TestDeploymentHookFeedback keeps local workflow checks advisory and the configured trigger visible.
+func TestDeploymentHookFeedback(t *testing.T) {
+	for _, tc := range []struct {
+		name, on, branch, workflow, local string
+		want, absent                      []string
+	}{
+		{"missing", "success", "main", "CI", "", []string{`after "CI" succeeds on a push to main`, "No local workflow", "Check the workflow name"}, []string{"--workflow Tests"}},
+		{"nonliteral", "success", "main", "CI", "name: '${{ github.ref }}'\non: push\n", []string{"Check the workflow name"}, []string{"--workflow"}},
+		{"blank", "success", "main", "CI", "name: '   '\non: push\n", []string{"Check the workflow name"}, []string{"--workflow"}},
+		{"custom branch", "success", "stable", "CI", "name: Tests\non: push\n", []string{"--workflow 'Tests' --branch 'stable'"}, nil},
+		{"mismatch", "success", "main", "CI", "name: Tests\non: push\n", []string{"No local workflow", "--workflow 'Tests'"}, nil},
+		{"matched", "success", "stable", "Tests", "name: Tests\non: {push: {branches: [stable]}}\n", []string{`after "Tests" succeeds on a push to stable`}, []string{"No local workflow"}},
+		{"wrong branch", "success", "stable", "CI", "name: CI\non: {push: {branches: [main]}}\n", []string{"No local workflow", `pushes to "stable"`, "Check the workflow name"}, []string{"--workflow Tests"}},
+		{"branch pattern", "success", "release/stable", "Tests", "name: Tests\non: {push: {branches: ['release/*']}}\n", []string{`after "Tests" succeeds on a push to release/stable`}, []string{"No local workflow"}},
+		{"push", "push", "stable", "CI", "", []string{"Deploy on pushes to stable"}, []string{"workflow", "CI"}},
+		{"unreadable", "success", "main", "CI", "unreadable", []string{"Could not inspect local workflows", `Verify that "CI" listens for pushes to main`}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			var out strings.Builder
+			original := deploymentProgress
+			t.Cleanup(func() { deploymentProgress = original })
+			deploymentProgress = console.New(console.Config{Stdout: &out, Stderr: &out})
+			if tc.local != "" {
+				if err := os.MkdirAll(".github", 0755); err != nil {
+					t.Fatal(err)
+				}
+				if tc.local == "unreadable" {
+					if err := os.WriteFile(".github/workflows", nil, 0644); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					if err := os.MkdirAll(".github/workflows", 0755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(".github/workflows/tests.yml", []byte(tc.local), 0644); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			cmd := ListenCmd{}
+			if _, err := commandtest.Parse(t.Context(), []string{"deploy:listen", "owner/shop", "--on", tc.on, "--branch", tc.branch, "--workflow", tc.workflow}, &cmd); err != nil {
+				t.Fatal(err)
+			}
+			cmd.startupFeedback(t.Context())
+			if tc.name == "mismatch" {
+				out.Reset()
+				cmd.Port = 9420
+				cmd.startupFeedback(t.Context())
+				if !strings.Contains(out.String(), "--workflow 'Tests' --port 9420") {
+					t.Errorf("lost the configured listener port: %s", out.String())
+				}
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("missing %q in %s", want, out.String())
+				}
+			}
+			for _, absent := range tc.absent {
+				if strings.Contains(out.String(), absent) {
+					t.Errorf("unexpected %q in %s", absent, out.String())
+				}
+			}
+		})
+	}
+}
 
 // TestDeploymentWebhook checks the raw body signature before accepting or deduplicating a release.
 func TestDeploymentWebhook(t *testing.T) {

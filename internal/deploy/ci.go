@@ -69,7 +69,7 @@ func (c *CICmd) Run(ctx context.Context) error {
 	}
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("%s already exists, review it before generating a replacement", path)
+		return fmt.Errorf("%s already exists. To regenerate, move it aside first.\n  mv -i %s forj-deploy.yml.backup\nThen rerun the same forj deploy:ci command and reapply your customizations before committing", path, clioutput.ShellQuote(filepath.ToSlash(path)))
 	}
 	if err != nil {
 		return err
@@ -125,16 +125,36 @@ func deploymentWorkflowLocation(ctx context.Context) (string, string, error) {
 
 // checkWorkflow catches a missing build gate before creating a file that would never run.
 func (c CICmd) checkWorkflow(path string) error {
+	if _, err := os.Lstat(path); err == nil {
+		// Let the exclusive create report the existing file, even on a changed trigger.
+		return nil
+	}
+	matched, example, err := discoverPushWorkflow(path, c.Branch, c.Workflow)
+	if err != nil || matched {
+		return err
+	}
+	suffix := ""
+	if c.Branch != "main" {
+		suffix = " --branch " + clioutput.ShellQuote(c.Branch)
+	}
+	hint := "Add a push build workflow with that name first."
+	if example != "" {
+		hint = "To use the existing build, run\n  forj deploy:ci --workflow " + example + suffix
+	}
+	return fmt.Errorf("no workflow named %q in %s listens for pushes to %q. %s\nTo deploy on every push without waiting for a build, run\n  forj deploy:ci --on push%s", c.Workflow, filepath.Dir(path), c.Branch, hint, suffix)
+}
+
+// discoverPushWorkflow shares local build discovery between CI generation and listener setup.
+func discoverPushWorkflow(path, branch, name string) (bool, string, error) {
 	dir := filepath.Dir(path)
 	entries, err := os.ReadDir(dir)
 	if err != nil && !os.IsNotExist(err) {
-		return err
+		return false, "", err
 	}
-	example := "Tests"
+	var example string
 	for _, entry := range entries {
 		if filepath.Join(dir, entry.Name()) == path {
-			// Let the exclusive create report the existing file, even on a changed trigger.
-			return nil
+			continue
 		}
 		ext := filepath.Ext(entry.Name())
 		if !entry.Type().IsRegular() || (ext != ".yaml" && ext != ".yml") {
@@ -143,27 +163,23 @@ func (c CICmd) checkWorkflow(path string) error {
 		path := filepath.Join(dir, entry.Name())
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return err
+			return false, "", err
 		}
 		var workflow struct {
 			Name string
 			On   any
 		}
-		if yaml.Unmarshal(data, &workflow) != nil || !workflowPush(workflow.On, c.Branch) {
+		if yaml.Unmarshal(data, &workflow) != nil || !workflowPush(workflow.On, branch) {
 			continue
 		}
-		if workflow.Name == c.Workflow {
-			return nil
+		if workflow.Name == name {
+			return true, "", nil
 		}
-		if name := workflow.Name; name != "" && !strings.ContainsAny(name, "\r\n") {
+		if name := workflow.Name; strings.TrimSpace(name) != "" && !strings.ContainsAny(name, "\r\n") && !strings.Contains(name, "${{") {
 			example = clioutput.ShellQuote(name)
 		}
 	}
-	suffix := ""
-	if c.Branch != "main" {
-		suffix = " --branch " + clioutput.ShellQuote(c.Branch)
-	}
-	return fmt.Errorf("no workflow named %q in %s listens for pushes to %q. Add the build workflow first, select one with forj deploy:ci --workflow %s%s, or deploy on each push with forj deploy:ci --on push%s", c.Workflow, dir, c.Branch, example, suffix, suffix)
+	return false, example, nil
 }
 
 // workflowPush recognizes GitHub's short and long forms. Leave pattern matching to Actions.

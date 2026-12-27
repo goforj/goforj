@@ -20,6 +20,7 @@ import (
 	"github.com/rogpeppe/go-internal/lockedfile"
 	"goforj.dev/command"
 	"goforj.dev/internal/atomicfile"
+	"goforj.dev/internal/clioutput"
 )
 
 // ListenCmd handles signed GitHub events in a dedicated production checkout.
@@ -34,14 +35,21 @@ type ListenCmd struct {
 // Define exposes only a loopback listener so operators can use an existing TLS endpoint.
 func (c *ListenCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy:listen").Summary("Receive signed GitHub events and fast-forward a dedicated deployment checkout")
-	cmd.Description(`Deploy once from a dedicated clone on main. Set FORJ_WEBHOOK_SECRET to the same
-random secret of at least 32 bytes used by the GitHub webhook.
+	cmd.Description(`Start in a clean dedicated clone on the production branch (main by default).
+For an existing stack, restore the original deploy/production/.env from backup.
+Deploy the current commit once to keep generated files out of the clone.
+
+  forj deploy --host USER@HOST --revision "$(git rev-parse HEAD)"
+
+Set FORJ_WEBHOOK_SECRET to the same random secret of at least 32 bytes used by
+the GitHub webhook.
 
   forj deploy:listen owner/shop
+  forj deploy:listen owner/shop --workflow Tests
   forj deploy:listen owner/shop --on push
 
 Forward HTTPS POST requests to http://127.0.0.1:9417/deploy. Send JSON for
-Workflow runs (default, after CI succeeds) or Pushes (with --on push).`)
+Workflow runs (after CI succeeds by default) or Pushes (with --on push).`)
 	cmd.Arg(&c.Repository).Help("GitHub repository in owner/name form")
 	cmd.Flag(&c.Branch).Default("main").Help("Local and origin production branch")
 	cmd.Flag(&c.On).Default("success").In("push", "success").Help("Deploy on push or after a successful workflow")
@@ -157,6 +165,7 @@ func (c *ListenCmd) Run(ctx context.Context) error {
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	deploymentProgress.Infof("Listening on http://%s/deploy for %s", listener.Addr(), c.Repository)
+	c.startupFeedback(ctx)
 	for {
 		var revision string
 		select {
@@ -171,6 +180,40 @@ func (c *ListenCmd) Run(ctx context.Context) error {
 			deploymentProgress.Errorf("Deployment queue: %v", err)
 		}
 	}
+}
+
+// startupFeedback makes the active gate visible without requiring local workflow files.
+func (c *ListenCmd) startupFeedback(ctx context.Context) {
+	if c.On == "push" {
+		deploymentProgress.Infof("Deploy on pushes to %s", c.Branch)
+		return
+	}
+	deploymentProgress.Infof("Deploy after %q succeeds on a push to %s", c.Workflow, c.Branch)
+	path, _, err := deploymentWorkflowLocation(ctx)
+	var matched bool
+	var example string
+	if err == nil {
+		matched, example, err = discoverPushWorkflow(path, c.Branch, c.Workflow)
+	}
+	if err != nil {
+		deploymentProgress.Warnf("Could not inspect local workflows: %v. Verify that %q listens for pushes to %s", err, c.Workflow, c.Branch)
+		return
+	}
+	if matched {
+		return
+	}
+	if example == "" {
+		deploymentProgress.Warnf("No local workflow named %q in %s listens for pushes to %q. Check the workflow name and branch in GitHub", c.Workflow, filepath.Dir(path), c.Branch)
+		return
+	}
+	suffix := ""
+	if c.Branch != "main" {
+		suffix = " --branch " + clioutput.ShellQuote(c.Branch)
+	}
+	if c.Port != 9417 {
+		suffix += fmt.Sprintf(" --port %d", c.Port)
+	}
+	deploymentProgress.Warnf("No local workflow named %q in %s listens for pushes to %q. To use the existing build, restart the listener with\n  forj deploy:listen %s --workflow %s%s", c.Workflow, filepath.Dir(path), c.Branch, clioutput.ShellQuote(c.Repository), example, suffix)
 }
 
 // deploymentQueue uses the durable markers as its fallback when bursts outpace the worker.

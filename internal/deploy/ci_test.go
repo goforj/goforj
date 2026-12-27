@@ -164,7 +164,7 @@ func TestDeploymentWorkflowSetup(t *testing.T) {
 	writePreviewFixture(t, "cli, web_api")
 	cmd := CICmd{On: "success", Workflow: "CI", Branch: "main"}
 	err := cmd.Run(t.Context())
-	if err == nil || !strings.Contains(err.Error(), "--workflow Tests") || !strings.Contains(err.Error(), "--on push") {
+	if err == nil || !strings.Contains(err.Error(), "Add a push build workflow") || strings.Contains(err.Error(), "--workflow Tests") || !strings.Contains(err.Error(), "--on push") {
 		t.Fatalf("missing setup hint: %v", err)
 	}
 	dir := filepath.Dir(deploymentWorkflowPath)
@@ -188,7 +188,7 @@ func TestDeploymentWorkflowSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd.Workflow = "no longer here"
-	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "already exists") {
+	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "already exists") || !strings.Contains(err.Error(), "mv -i '.github/workflows/forj-deploy.yml' forj-deploy.yml.backup") || !strings.Contains(err.Error(), "rerun the same forj deploy:ci command") || !strings.Contains(err.Error(), "reapply your customizations") {
 		t.Fatalf("lost the existing file warning: %v", err)
 	}
 }
@@ -207,8 +207,8 @@ func TestDeploymentWorkflowOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd.On = "release"
-	if err := cmd.Run(t.Context()); err == nil {
-		t.Fatal("overwrote existing workflow")
+	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj-deploy.yml.backup") {
+		t.Fatalf("missing safe regeneration instructions: %v", err)
 	}
 	data, err := os.ReadFile(deploymentWorkflowPath)
 	if err != nil || !strings.Contains(string(data), "push:") {
