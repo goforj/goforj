@@ -2765,6 +2765,12 @@ func (c *NewProjectCmd) createProject(m model) error {
 			clioutput.Result("Installed Atlas agent support" + sessionHint)
 		}
 	}
+	if c.renderer.config.Render.Components.Docker {
+		if volumes := existingProjectVolumes(targetPath); len(volumes) > 0 {
+			console.Warnf("Docker Compose will reuse existing data volumes (%s).", strings.Join(volumes, ", "))
+			console.Warnf("For fresh project volumes, set a unique COMPOSE_PROJECT_NAME in .env before starting services.")
+		}
+	}
 	if c.NoInteraction {
 		clioutput.Result("Project initialized at " + targetPath)
 		c.renderer.printNextSteps()
