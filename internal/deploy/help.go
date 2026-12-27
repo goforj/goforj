@@ -101,6 +101,9 @@ func (d composeDeployment) help(out io.Writer, prefix, operation string) error {
 	source := d.sourceProject(prefix)
 	if source && (operation == "" || operation == "deploy" || operation == "up") {
 		fmt.Fprintln(&b, "Run forj deploy from the Project root to ship source changes.")
+		if operation != "up" {
+			fmt.Fprintf(&b, "%s up uses the saved release.\n", prefix)
+		}
 	}
 	if operation != "" {
 		for _, op := range deploymentOperations {
