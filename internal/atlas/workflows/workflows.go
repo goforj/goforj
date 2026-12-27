@@ -196,6 +196,14 @@ func frontendTask(task string) bool {
 	return hasTaskWord(task, "frontend", "ui", "view", "views", "page", "pages", "screen", "screens", "dashboard", "shadcn", "react", "vue", "templ", "htmx")
 }
 
+// databaseAppTask distinguishes building a whole App from adding a feature to an existing API.
+func databaseAppTask(task string) bool {
+	return hasTaskWord(task, "build", "create", "implement") &&
+		!containsAny(task, "existing api", "existing app", "existing database") &&
+		hasTaskWord(task, "database", "sqlite", "mysql", "postgres", "postgresql") &&
+		hasTaskWord(task, "api") && frontendTask(task)
+}
+
 // ClassifyAll returns every independently useful workflow present in a broad task.
 func ClassifyAll(task string) []string {
 	lower := strings.ToLower(task)
@@ -205,6 +213,11 @@ func ClassifyAll(task string) []string {
 	}
 	ids := applicationWorkflows(lower)
 	focused := len(ids) != 0
+	wholeApp := databaseAppTask(lower)
+	if wholeApp {
+		// A delivery or rollout workflow can match just one part of a full App brief.
+		ids = appendUniqueStrings([]string{"goforj-add-data-resource", "goforj-add-http-route"}, ids...)
+	}
 	add := func(id string, matched bool) {
 		if matched && !slices.Contains(ids, id) {
 			ids = append(ids, id)
@@ -221,6 +234,11 @@ func ClassifyAll(task string) []string {
 		add("goforj-add-app-command", appCommandTask(lower))
 		add("goforj-debug-runtime", containsAny(lower, "debug", "diagnose", "runtime failure", "investigate logs", "troubleshoot"))
 		add("goforj-multi-app-change", containsAny(lower, "named app", "multi-app", "additional app"))
+	}
+	if wholeApp {
+		add("goforj-add-job", hasTaskWord(lower, "background", "worker", "jobs"))
+		add("goforj-add-schedule", hasTaskWord(lower, "periodically", "recurring", "scheduled"))
+		add("goforj-add-app-command", appCommandTask(lower))
 	}
 	add("goforj-frontend-change", frontendTask(lower))
 	add("goforj-catalog-search", catalogSearchTask(lower))
@@ -254,6 +272,9 @@ func Classify(task string) string {
 		}
 	}
 	if ids := applicationWorkflowIDs(lower, true); len(ids) != 0 {
+		if databaseAppTask(lower) {
+			return "goforj-add-data-resource"
+		}
 		return ids[0]
 	}
 	if isNotificationTask(lower) {
@@ -413,7 +434,7 @@ func ValidationPlan(ctx Context, req PlanRequest) ValidationResult {
 		warnings = append(warnings, skills.HTTPValidationReview)
 	}
 	if slices.Contains(workflowIDs, "goforj-add-data-resource") {
-		warnings = append(warnings, "Verify forj make:model preserves custom query methods on rerun. Test transaction rollback using the callback session.")
+		warnings = append(warnings, skills.DataAccessReview, "Verify forj make:model preserves custom query methods on rerun. Test transaction rollback using the callback session.")
 	}
 	if slices.Contains(workflowIDs, "goforj-add-migration") || (slices.Contains(workflowIDs, "goforj-add-data-resource") && migrationTopic(strings.ToLower(req.Task))) {
 		warnings = append(warnings, "Check Up and Down against goforj-migrations and go doc goforj.dev/schema.Editor. Use the DSL for every supported step. Explain the missing capability above each s.SQL call. Test rollback with existing rows on an isolated database."+migrationAdvice(strings.ToLower(req.Task)))
@@ -717,6 +738,7 @@ func workflowWarnings(workflowID string) []string {
 		return []string{
 			skills.DatabaseSelection,
 			skills.QueryLayout,
+			skills.DataAccessReview,
 			"Use the schema DSL for supported operations. Reserve s.SQL for unsupported changes. Scope migration previews and writes to the intended development database.",
 			"Generate persisted models and typed queries with make:model. If the table does not exist, create and apply its migration first.",
 			"Use domain-native table names. Do not add a project-name prefix unless an existing schema or explicit requirement requires it.",
@@ -925,6 +947,7 @@ func workflowSteps(workflowID string, scope appScope) []PlanStep {
 		}
 		return append(steps,
 			PlanStep{WorkflowID: workflowID, Action: scope.modelCommand(), Purpose: "derive typed queries from the default database and its foreign keys"},
+			PlanStep{WorkflowID: workflowID, Action: skills.ModelPreparation, Purpose: "confirm the generated API before implementing services"},
 			PlanStep{WorkflowID: workflowID, Action: "extend PostQuery in post.go and inject orm.DB into the service", Purpose: "compose db.Query[blog.Post]() in application services"})
 	}
 	commands := workflowCommands(workflowID, scope)

@@ -19,6 +19,8 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 	})
 	for _, expected := range []string{
 		"Inspect `.goforj.yml`",
+		"Before writing or delegating persistence code",
+		"Reserve direct database/sql calls",
 		"The `forj` binary you invoke runs the command.",
 		"The App uses the dependencies in `go.mod`.",
 		"Keep the App's configured database",

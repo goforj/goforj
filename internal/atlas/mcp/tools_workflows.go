@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 	"goforj.dev/internal/atlas/config"
@@ -44,10 +45,14 @@ func (s Server) validationPlan(ctx context.Context, request mcpgo.CallToolReques
 	if _, ok := p.AppByName(appName(request)); !ok {
 		return toolError(fmt.Errorf("app not found: %s", appName(request)))
 	}
-	return jsonResult(workflows.ValidationPlan(s.workflowContext(ctx), workflows.PlanRequest{
+	result := workflows.ValidationPlan(s.workflowContext(ctx), workflows.PlanRequest{
 		Task: task,
 		App:  appName(request),
-	}))
+	})
+	if p.Root != "" && slices.Contains(workflows.ClassifyAll(task), "goforj-add-data-resource") {
+		result.Warnings = append(result.Warnings, dataAccessWarnings(p.Root)...)
+	}
+	return jsonResult(result)
 }
 
 // wireDiagnostics classifies Wire output without running any build command.

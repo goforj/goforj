@@ -33,7 +33,7 @@ func Catalog() []Skill {
 		skill("goforj-migrations", "Go schema DSL for migrations, columns, foreign keys, constraints, indexes, backfills and rollback.", migrations),
 		skill("goforj-runtime-workflows", "Build, run, dev, app prefixes, and binaries.", runtimeWorkflows),
 		skill("goforj-database-and-data-access", "Inject ORM sessions, generate models and compose typed queries and relationships.", databaseDataAccess),
-		skill("goforj-orm", "Generate thin models, declare JSON, compression and encryption rules, inject orm.DB, and write typed queries, relationships, reports, SQL and transactions.", DatabaseSelection+"\n\n"+ormGuide),
+		skill("goforj-orm", "Generate thin models, declare JSON, compression and encryption rules, inject orm.DB, and write typed queries, relationships, reports, SQL and transactions.", DatabaseSelection+"\n\n"+ModelPreparation+"\n\n"+DataAccessReview+"\n\n"+ormGuide),
 		skill("goforj-observability", "Logs, metrics, app/runtime identity, and Lighthouse boundaries.", observability),
 		skill("goforj-vue-starter-kit", "Build Vue screens with the existing shadcn-vue components, router, theme and authentication.", vueStarterKit),
 		skill("goforj-react-starter-kit", "Build React screens with the existing shadcn/ui components, router, theme and authentication.", reactStarterKit),
@@ -398,8 +398,14 @@ Built binaries map to app entrypoints:
 //go:embed orm.md
 var ormGuide string
 
+// ModelPreparation establishes the shared API before anyone implements database access.
+const ModelPreparation = "Before writing or delegating persistence code, map each application table to its existing or planned model. After applying migrations, generate missing models together in the owning package. Inspect queries_gen.go for typed columns, relationships and query methods. Share those APIs and the orm.DB transaction boundary with anyone implementing the feature."
+
+// DataAccessReview gives implementation and validation the same criteria for SQL exceptions.
+const DataAccessReview = "Review each changed database operation against the pinned ORM. Use generated queries for reads and writes, relationships for related rows and typed reports for aggregates. For unsupported shapes, prefer named SQL or RawAs when available. Reserve direct database/sql calls for a specific capability the ORM lacks. Explain that limitation beside the call and test its access scope and transaction behavior. Check for unused generated models and duplicate *sql.DB injection."
+
 // NativeModels keeps the model ownership and transaction rules consistent across Atlas surfaces.
-const NativeModels = "Read goforj-orm for models, field storage, transactions, reports and custom SQL. Run 'forj make:model posts --package posts' against the applied table on the default database. Keep Post and reusable PostQuery methods in internal/posts/post.go. Generate related models in the same package so ormgen can infer relationship fields from foreign keys. Let ormgen own queries_gen.go and the marked relationship blocks. Maintain scalar fields in the Go model before regenerating. Inject orm.DB from database.NewORM once into the service. Call db.Query[posts.Post]().All(ctx) or compose typed filters with posts.Posts(). Pass the callback session tx to every helper in db.Transaction(ctx, func(tx orm.DB) error { ... }). Skip per-model repository providers."
+const NativeModels = ModelPreparation + " Read goforj-orm for models, field storage, transactions, reports and custom SQL. Run 'forj make:model posts --package posts' against the applied table on the default database. Keep Post and reusable PostQuery methods in internal/posts/post.go. Generate related models in the same package so ormgen can infer relationship fields from foreign keys. Let ormgen own queries_gen.go and the marked relationship blocks. Maintain scalar fields in the Go model before regenerating. Inject orm.DB from database.NewORM once into the service. Call db.Query[posts.Post]().All(ctx) or compose typed filters with posts.Posts(). Pass the callback session tx to every helper in db.Transaction(ctx, func(tx orm.DB) error { ... }). Skip per-model repository providers. " + DataAccessReview
 
 const databaseDataAccess = `
 # GoForj Database And Data Access
@@ -523,6 +529,8 @@ const testingValidation = `
 # GoForj Testing And Validation
 
 ` + GoReadabilityReview + `
+
+` + DataAccessReview + `
 
 ` + HTTPValidationReview + `
 
@@ -857,6 +865,8 @@ const validateChange = `
 Use this skill before marking GoForj work complete.
 
 ` + GoReadabilityReview + `
+
+` + DataAccessReview + `
 
 ` + HTTPValidationReview + `
 
