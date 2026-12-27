@@ -105,7 +105,7 @@ func (c *Cmd) askDestination(ctx context.Context, name string, web bool, in io.R
 			if err == nil {
 				break
 			}
-			fmt.Fprintln(out, "Enter a domain such as shop.example.com without a scheme, port or path.")
+			fmt.Fprintln(out, err)
 		}
 	}
 	if c.Host == "" {

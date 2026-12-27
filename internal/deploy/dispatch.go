@@ -228,6 +228,7 @@ func (d composeDeployment) validate() error {
 
 // command separates stack operations from application arguments before selecting a replica.
 func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, error) {
+	args = d.normalizeAppHelp(args)
 	appOnly := len(args) > 0 && args[0] == "--"
 	if appOnly {
 		args = args[1:]
@@ -280,13 +281,10 @@ func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, err
 	}
 	app, ok := d.Apps[name]
 	if !ok {
-		return nil, errors.New("deployment has no default App, specify an App name")
+		return nil, fmt.Errorf("deployment has no default App. Specify an App name, for example %s", deploymentAbout(prefix, d.Apps))
 	}
 	if len(args) == 0 {
-		if isDeploymentOperation(name) {
-			prefix += " --"
-		}
-		return nil, fmt.Errorf("expected a command for App %q. Try %s %s --help", name, prefix, name)
+		return nil, fmt.Errorf("expected a command for App %q. Try %s --help", name, deploymentAppPrefix(prefix, name))
 	}
 	return d.execApp(base, app.Service, app.Binary, args, prefix)
 }

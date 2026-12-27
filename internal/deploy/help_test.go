@@ -31,7 +31,8 @@ func TestDeploymentOfflineHelp(t *testing.T) {
 		{nil, []string{"ops@host", "shop-prod", "forj about", "forj app --help", "forj admin --help", "forj logs -f", "forj deploy to run migrations"}},
 		{[]string{"--help"}, []string{"ops@host", "forj COMMAND", "ps", "down"}},
 		{[]string{"--env=production"}, []string{"forj --env production about", "forj --env production admin --help"}},
-		{[]string{"--env", "production", "-h"}, []string{"forj --env production logs -f", "Run forj deploy from the Project root"}},
+		{[]string{"--env", "production", "-h"}, []string{"forj --env production logs -f", "Run forj deploy from the Project root", "forj deploy:status"}},
+		{[]string{"--env", "production", "up", "--help"}, []string{"After a portable render", "uses the saved release"}},
 		{[]string{"--env", "production", "deploy", "--help"}, []string{"rebuilds the saved bundle", "ship source changes"}},
 		{[]string{"help", "ps"}, []string{"forj ps [--all]", "--format json"}},
 		{[]string{"--env", "production", "logs", "--help"}, []string{"forj --env production logs", "--tail", "--since"}},
@@ -48,8 +49,8 @@ func TestDeploymentOfflineHelp(t *testing.T) {
 				t.Errorf("%v missing %q in %s", tc.args, want, out.String())
 			}
 		}
-		if len(tc.args) == 3 && tc.args[2] == "-h" && strings.Contains(out.String(), "  deploy ") {
-			t.Fatalf("scoped help recommends a second way to deploy source: %s", out.String())
+		if len(tc.args) == 3 && tc.args[2] == "-h" && (strings.Contains(out.String(), "  deploy ") || strings.Contains(out.String(), "portable render")) {
+			t.Fatalf("scoped help mixes the saved bundle with source deployment: %s", out.String())
 		}
 	}
 	if err := os.WriteFile("compose.yml", []byte(compose.GeneratedHeader+"services: {}\n"), 0600); err != nil {
@@ -90,6 +91,10 @@ func TestDeploymentHints(t *testing.T) {
 		{"deploy:logs", true, "Run forj logs -f"},
 		{"--env staging deploy:logs", true, "Run forj --env staging logs -f"},
 		{"--env=production deploy:status", true, "Run forj deploy:status from the Project root."},
+		{"--env production deploy:rollback", true, "Run forj deploy:rollback from the Project root in the checkout that deployed this release."},
+		{"deploy:unroute", true, "Run forj deploy:unroute from the Project root in the checkout that deployed this release."},
+		{"deploy:ci", true, "Run forj deploy:ci --help from the Project root."},
+		{"--env=production deploy:listen", true, "Run forj deploy:listen --help from the Project root."},
 		{"deploy:status", true, "Run forj ps here. Release history lives in the deploying checkout."},
 		{"--env production migrate:status", true, "Preview pending migrations with forj --env production migrate --dry-run"},
 		{"--env production admin custom", true, ""},
@@ -155,6 +160,76 @@ func TestDeploymentHelpSelection(t *testing.T) {
 	}
 	if _, handled, err := Dispatch([]string{"deploy", "--dry-run"}, io.Discard); !handled || err == nil || !strings.Contains(err.Error(), "Project root") {
 		t.Errorf("bundle preview: %v", err)
+	}
+}
+
+// TestDeploymentCompletionAppHelp keeps collision recovery executable without Docker.
+func TestDeploymentCompletionAppHelp(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	fixture := deploymentFixture + "  completion: {service: complete, binary: /completion}\n  logs: {service: app-logs, binary: /logs}\n  help: {service: app-help, binary: /help}\n"
+	for _, path := range []string{"forj.deploy.yml", "deploy/production.yml"} {
+		if err := os.WriteFile(path, []byte(fixture), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, selection := range [][]string{nil, {"--env", "production"}, {"--env=production"}} {
+		prefix := "forj"
+		if len(selection) > 0 {
+			prefix += " --env production"
+		}
+		var out strings.Builder
+		args := append(append([]string{}, selection...), "--help")
+		if cmd, handled, err := Dispatch(args, &out); cmd != nil || !handled || err != nil {
+			t.Fatalf("offline help: %v, %v, %v", cmd, handled, err)
+		}
+		want := prefix + " completion --help"
+		if len(selection) == 0 {
+			want = "forj -- completion --help"
+		}
+		if !strings.Contains(out.String(), want) || !strings.Contains(out.String(), prefix+" -- logs --help") || !strings.Contains(out.String(), prefix+" -- help --help") {
+			t.Fatalf("unusable App help examples: %s", out.String())
+		}
+		names, handled := Completions(selection, "")
+		if !handled || slices.Contains(names, "completion") != (len(selection) > 0) || len(selection) == 0 && !slices.Contains(names, "--") {
+			t.Errorf("root App suggestions for %v: %v", selection, names)
+		}
+		helpArgs := append(slices.Clone(selection), "help")
+		names, handled = Completions(helpArgs, "")
+		if !handled || !slices.Contains(names, "admin") || slices.Contains(names, "help") || slices.Contains(names, "--") {
+			t.Errorf("App help suggestions for %v: %v", selection, names)
+		}
+		for _, tc := range []struct{ args, want []string }{
+			{[]string{"--"}, []string{"admin", "app", "completion", "help", "logs"}},
+			{[]string{"--", "completion"}, []string{"--help", "about"}},
+		} {
+			names, handled := Completions(append(append([]string{}, selection...), tc.args...), "")
+			if !handled || !slices.Equal(names, tc.want) {
+				t.Errorf("escaped App suggestions for %v: %v", selection, names)
+			}
+		}
+		if len(selection) > 0 {
+			names, handled := Completions(append(append([]string{}, selection...), "completion"), "")
+			if !handled || !slices.Equal(names, []string{"--help", "about"}) {
+				t.Errorf("explicit completion App suggestions: %v", names)
+			}
+		}
+		for _, spelling := range [][]string{{"help", "logs"}, {"logs", "--help"}} {
+			out.Reset()
+			cmd, handled, err := Dispatch(append(append([]string{}, selection...), spelling...), &out)
+			if cmd != nil || !handled || err != nil || !strings.Contains(out.String(), "Read or follow service logs") {
+				t.Fatalf("operation help precedence: %v, %v, %v", cmd, handled, err)
+			}
+		}
+	}
+	if _, _, err := Dispatch([]string{"--", "completion"}, io.Discard); err == nil || !strings.Contains(err.Error(), "Try forj -- completion --help") {
+		t.Fatalf("completion App recovery: %v", err)
+	}
+	if _, _, err := Dispatch([]string{"--env", "production", "completion"}, io.Discard); err == nil || !strings.Contains(err.Error(), "Try forj --env production completion --help") {
+		t.Fatalf("explicit completion App recovery: %v", err)
 	}
 }
 

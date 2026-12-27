@@ -20,8 +20,8 @@ import (
 // TestDeploymentDomain excludes Caddyfile syntax and address literals from the routing input.
 func TestDeploymentDomain(t *testing.T) {
 	for _, value := range []string{"localhost", "foo..example", ".example", "-foo.example", "api.example:443", "https://api.example", "127.0.0.1", "*.example", "example.com\n}", strings.Repeat("a", 64) + ".com", strings.Repeat("abc.", 64) + "com"} {
-		if _, err := deploymentDomain(value); err == nil {
-			t.Errorf("accepted %q", value)
+		if _, err := deploymentDomain(value); !errors.Is(err, errDomain) || !strings.Contains(err.Error(), "without a scheme, port or path") {
+			t.Errorf("expected safe hostname guidance for %q, got %v", value, err)
 		}
 	}
 	for raw, want := range map[string]string{"": "", "Billing-API.example.COM.": "billing-api.example.com"} {

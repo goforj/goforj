@@ -137,14 +137,6 @@ func (p deploymentPlan) reportExcluded() {
 	}
 }
 
-// aboutCommand selects a deployed App even when the default App is a CLI tool.
-func (p deploymentPlan) aboutCommand() string {
-	if _, ok := p.Apps[project.DefaultAppName]; !ok && len(p.apps) > 0 {
-		return "forj --env production " + p.apps[0] + " about"
-	}
-	return "forj --env production about"
-}
-
 // needsDeploymentEnvironment distinguishes a new Project from a bundle that lost its secrets.
 func needsDeploymentEnvironment() (bool, error) {
 	path := filepath.Join(deploymentDir, ".env")
@@ -231,8 +223,35 @@ func (p deploymentPlan) previewApp(name string) deploymentPreviewApp {
 	return app
 }
 
+// deployCommand repeats only validated CLI options. Saved settings stay implicit
+// so a repeat deployment can still use the checkout's usual one-command path.
+func (c Cmd) deployCommand() string {
+	args := []string{"forj", "deploy"}
+	for _, option := range []struct{ flag, value string }{
+		{"--host", c.Host}, {"--domain", c.Domain}, {"--ingress", c.Ingress},
+		{"--publish", strings.Join(c.Publish, ",")}, {"--revision", c.Revision},
+	} {
+		if option.value != "" {
+			args = append(args, option.flag, option.value)
+		}
+	}
+	if c.Provision {
+		args = append(args, "--provision")
+	}
+	if c.GrantDockerAccess {
+		args = append(args, "--grant-docker-access")
+	}
+	if c.NoInteraction {
+		args = append(args, "--no-interaction")
+	}
+	if c.Verbose {
+		args = append(args, "--verbose")
+	}
+	return strings.Join(args, " ")
+}
+
 // preview keeps offline checks independent of Docker, SSH, Wire and production secrets.
-func (p deploymentPlan) preview(out io.Writer, cmd Cmd) error {
+func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string) error {
 	report := deploymentPreview{
 		Excluded: p.excluded, SavedTarget: p.savedHost,
 		SchemaVersion: 1, DryRun: true, Project: p.Name, Environment: "production",
@@ -292,7 +311,7 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd) error {
 		fmt.Fprintf(&b, "\n  Skipped    %s (CLI only)\n", strings.Join(p.excluded, ", "))
 	}
 	if hasDefaults {
-		fmt.Fprintf(&b, "\nProduction settings can override defaults. Check with %s after deployment.\n", p.aboutCommand())
+		fmt.Fprintf(&b, "\nProduction settings can override defaults. Check with %s after deployment.\n", deploymentAbout("forj --env production", p.Apps))
 	}
 	if p.Domain != "" && !goIngress(p.Ingress) {
 		fmt.Fprintln(&b, "GoForj reuses the host's managed proxy. A new host uses native GoForj Ingress by default.")
@@ -311,14 +330,14 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd) error {
 		fmt.Fprintf(&b, "\n  Override   %s/compose.override.yaml may change these settings.\n", deploymentDir)
 	}
 	if p.createEnv {
-		fmt.Fprintf(&b, "\n  Secrets    Create %s/.env for a new stack. Restore the original for an existing stack.\n", deploymentDir)
+		fmt.Fprintf(&b, "\n  Secrets    GoForj creates %s/.env for a new stack. Restore the original for an existing stack.\n", deploymentDir)
 	} else if len(p.newPasswordKeys) > 0 {
 		fmt.Fprintf(&b, "\n  Secrets    Add passwords for new databases to %s/.env. Restore original passwords for existing databases.\n", deploymentDir)
 	} else if len(p.volumeIDs) > 0 {
 		fmt.Fprintln(&b, "\n  Secrets    Generated offline. Deployment checks existing volumes before starting services.")
 	}
 	fmt.Fprintln(&b, "\nOffline preview. No files changed or hosts contacted.")
-	fmt.Fprintln(&b, "Remove --dry-run to deploy. Add --no-interaction to skip first-run prompts.")
+	fmt.Fprintf(&b, "To deploy, run\n  %s\n", next)
 	_, err := io.WriteString(out, b.String())
 	return err
 }

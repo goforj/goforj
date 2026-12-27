@@ -34,6 +34,50 @@ func isDeploymentOperation(name string) bool {
 	return false
 }
 
+// reservedAppName keeps help and completion consistent when the CLI owns the same name.
+func reservedAppName(prefix, name string) bool {
+	return isDeploymentOperation(name) || name == "help" || prefix == "forj" && name == "completion"
+}
+
+// deploymentAppPrefix adds the App selector only when the command would otherwise be ambiguous.
+func deploymentAppPrefix(prefix, name string) string {
+	if reservedAppName(prefix, name) {
+		return prefix + " -- " + name
+	}
+	return prefix + " " + name
+}
+
+// deploymentAbout picks an executable example even when a Project has only named Apps
+// or an App name takes precedence over the default App's about command.
+func deploymentAbout[T any](prefix string, apps map[string]T) string {
+	_, hasDefault := apps[project.DefaultAppName]
+	_, namedAbout := apps["about"]
+	if !hasDefault && len(apps) > 0 {
+		prefix = deploymentAppPrefix(prefix, slices.Sorted(maps.Keys(apps))[0])
+	} else if namedAbout {
+		prefix = deploymentAppPrefix(prefix, project.DefaultAppName)
+	}
+	return prefix + " about"
+}
+
+// normalizeAppHelp matches source-mode help for named Apps. The default binary
+// still controls its own help syntax for commands unknown to this binding.
+func (d composeDeployment) normalizeAppHelp(args []string) []string {
+	if len(args) < 2 || (args[0] != "help" && args[1] != "help") || slices.Contains(args, "--") {
+		return args
+	}
+	if args[0] == "help" {
+		if _, ok := d.Apps[args[1]]; ok && !isDeploymentOperation(args[1]) {
+			return append(slices.Clone(args[1:]), "--help")
+		}
+		return args
+	}
+	if _, ok := d.Apps[args[0]]; ok && len(args) > 2 && args[1] == "help" {
+		return append(append([]string{args[0]}, args[2:]...), "--help")
+	}
+	return args
+}
+
 // deploymentHelpRequest leaves App help to the deployed binary so it reflects the running version.
 func deploymentHelpRequest(args []string) (string, bool) {
 	if clioutput.IsRootHelp(args) {
@@ -73,16 +117,10 @@ func (d composeDeployment) help(out io.Writer, prefix, operation string) error {
 			}
 			fmt.Fprintf(&b, "  %-9s %s\n", op.name, op.summary)
 		}
-		fmt.Fprintln(&b, "\nRun a command in a running App")
-		if _, ok := d.Apps[project.DefaultAppName]; ok {
-			fmt.Fprintf(&b, "  %s about\n", prefix)
-		}
+		fmt.Fprintln(&b, "\nApp commands")
+		fmt.Fprintf(&b, "  %s\n", deploymentAbout(prefix, d.Apps))
 		for _, name := range slices.Sorted(maps.Keys(d.Apps)) {
-			appPrefix := prefix
-			if isDeploymentOperation(name) {
-				appPrefix += " --"
-			}
-			fmt.Fprintf(&b, "  %s %s --help\n", appPrefix, name)
+			fmt.Fprintf(&b, "  %s --help\n", deploymentAppPrefix(prefix, name))
 		}
 		fmt.Fprintf(&b, "\nFollow logs with %s logs -f\n", prefix)
 	}
@@ -97,9 +135,11 @@ func (d composeDeployment) help(out io.Writer, prefix, operation string) error {
 		if d.generated && d.Publish != "" {
 			fmt.Fprintln(&b, "Use forj deploy --publish from the Project root to replace the public ports. Use --publish none to remove them.")
 		}
-		if source {
+		if source && operation == "up" {
 			fmt.Fprintf(&b, "After a portable render, %s up uses the saved release if production settings still match.\n", prefix)
-		} else if len(d.Migrations) > 0 {
+		} else if source && operation == "" {
+			fmt.Fprintln(&b, "Check service health and release history with forj deploy:status")
+		} else if !source && len(d.Migrations) > 0 {
 			fmt.Fprintf(&b, "Use %s deploy to run migrations before replacing Apps.\n", prefix)
 		}
 	}
@@ -130,6 +170,14 @@ func Hint(args []string, bound bool) string {
 			return "Run forj deploy:status from the Project root."
 		}
 		return "Run " + prefix + " ps here. Release history lives in the deploying checkout."
+	}
+	if bound {
+		switch args[0] {
+		case "deploy:rollback", "deploy:unroute":
+			return "Run forj " + args[0] + " from the Project root in the checkout that deployed this release."
+		case "deploy:render", "deploy:ci", "deploy:listen":
+			return "Run forj " + args[0] + " --help from the Project root."
+		}
 	}
 	if !bound && len(args) > 1 && args[0] == "deploy" {
 		switch args[1] {
@@ -190,12 +238,21 @@ func Completions(args []string, prefix string) ([]string, bool) {
 			}
 			names = append(names, op.name)
 		}
-		if len(args) == 0 {
-			names = append(names, "help")
-			for name := range d.Apps {
+		escaped := false
+		for name := range d.Apps {
+			if reservedAppName(d.prefix, name) {
+				escaped = true
+			} else {
 				names = append(names, name)
 			}
-			if _, ok := d.Apps[project.DefaultAppName]; ok {
+		}
+		if len(args) == 0 {
+			names = append(names, "help")
+			if escaped {
+				names = append(names, "--")
+			}
+			_, namedAbout := d.Apps["about"]
+			if _, ok := d.Apps[project.DefaultAppName]; ok && !namedAbout {
 				names = append(names, "about")
 			}
 		}

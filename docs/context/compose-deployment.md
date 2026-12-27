@@ -61,7 +61,9 @@ From the Project root, use the same flags you intend to deploy with. For example
 forj deploy --dry-run --host deploy@shop.example.com
 ```
 
-Check the destination, services, databases, HTTP exposure and migration order. The preview identifies saved settings, shows local defaults such as an in-memory cache and lists CLI-only Apps it will skip. A Project needs at least one HTTP, worker or scheduler role. Run `forj --env production about` after deployment to check the effective drivers.
+Check the destination, services, databases, HTTP exposure and migration order. The preview identifies saved settings, shows local defaults such as an in-memory cache and lists CLI-only Apps it will skip. A Project needs at least one HTTP, worker or scheduler role.
+
+The last line shows the command to run when the plan looks right. In this example, it reads `forj deploy --host deploy@shop.example.com`. Once GoForj saves the destination, you can deploy changes with `forj deploy`.
 
 GoForj uses the Project configuration to generate production Compose. To carry a custom development service into production, add it to `deploy/production/compose.override.yaml` or [use existing Compose files](#use-existing-compose-files). The preview flags the override for review. Compose applies it during deployment.
 
@@ -118,7 +120,7 @@ Use the checkout or bundle that deployed the current release to start, stop, res
 
 The offline preview and deployment help show a named `DOCKER_CONTEXT` or identify a `DOCKER_HOST` override without printing its URL. If both variables are set, unset the one you do not intend to use and check `docker info`. An explicit SSH destination takes precedence over both.
 
-Run `forj --env production --help` to see the stack commands and App names offline. Run `forj --env production app --help` to see commands from the running App. For an App with database migrations, `forj --env production migrate --dry-run` shows pending work.
+Run `forj --env production --help` to see the stack commands and App names offline. Run `forj --env production app --help` to see commands from the running App. For help with a specific command in an App named `admin`, run `forj --env production help admin about`. For an App with database migrations, `forj --env production migrate --dry-run` shows pending work.
 
 ## Deploy from GitHub Actions
 
@@ -157,6 +159,8 @@ Configure a dedicated random secret of at least 32 bytes as `FORJ_WEBHOOK_SECRET
 ```sh
 forj deploy:listen owner/repo
 ```
+
+Check the workflow and branch in the startup message. If your build is named `Tests`, restart with `forj deploy:listen owner/repo --workflow Tests`. A warning about a missing local workflow leaves the listener running with the original filters.
 
 Forward an HTTPS endpoint to `http://127.0.0.1:9417/deploy` and configure GitHub to send JSON **Workflow runs** events. Preserve the request body and the `X-Hub-Signature-256` and `X-GitHub-Event` headers. See [GitHub webhook validation](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries). The default accepts completed, successful `CI` runs for pushes to `main` from the named repository. Set `--workflow` and `--branch` to match your build. For immediate deployment on each push, use `--on push` and subscribe to **Pushes** instead.
 
@@ -229,6 +233,8 @@ If requests outlast the drain period, leave both containers running. Run `forj d
 | --- | --- |
 | Update | Run `forj deploy` again with the same settings. |
 | Rollback | Run `forj deploy:rollback` again. It recognizes the temporary App for the saved release and can finish even if the current source fails to build. |
+
+If the previous release is running but GoForj could not save its history, fix the write error in `_data/forj/`. Run `forj deploy:status` from the same checkout. When it offers to finish the interrupted rollback, run `forj deploy:rollback` again. GoForj verifies the restored release before recording it.
 
 If the CLI says rollback is complete and recorded but cleanup failed, run the displayed `docker rm` command on the saved host. Running `forj deploy:rollback` again would switch releases a second time.
 

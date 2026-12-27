@@ -121,11 +121,17 @@ func (c *Cmd) Define(cmd *command.Command) {
   forj deploy --dry-run  Preview Apps, routing and migrations offline
   forj deploy:status     Check services, addresses and the live release
   forj deploy --host deploy@server.example.com --domain shop.example.com
+
+After deployment
+  forj --env production --help
   forj --env production about
   forj --env production logs -f
+  forj deploy:rollback   Restore the previous compatible release
+  forj deploy:unroute    Remove HTTPS and keep services running
 
 Other deployment options
-  forj --env production --help
+  forj deploy:ci         Generate a GitHub Actions workflow
+  forj deploy:listen owner/shop
   forj deploy:render --arch amd64
   forj deploy --publish 9000:7000/tcp --publish 9000:7000/udp
   forj deploy --domain shop.example.com --ingress native
@@ -168,6 +174,7 @@ func (c *Cmd) Run(ctx context.Context) error {
 	}
 	guided := c.firstRun(target) && deploymentTerminal()
 	savedHost := c.Host == "" && target.Project != ""
+	requested := *c
 	if err := c.resolveTarget(target); err != nil {
 		return err
 	}
@@ -191,7 +198,7 @@ func (c *Cmd) Run(ctx context.Context) error {
 		return err
 	}
 	if c.DryRun {
-		return plan.preview(os.Stdout, *c)
+		return plan.preview(os.Stdout, *c, requested.deployCommand())
 	}
 	plan.reportExcluded()
 	if err := checkDeploymentCompose(ctx); err != nil {
@@ -308,14 +315,14 @@ func (c Cmd) report(ctx context.Context, plan *deploymentPlan, engine deployment
 		}
 		stack.Roles[name] = app
 	}
-	if len(stack.HTTPApps) == len(stack.Apps) && !plan.override {
-		deploymentProgress.Successf("Services ready · %s", stack.Name)
-	} else {
-		deploymentProgress.Successf("Services started · %s", stack.Name)
-	}
 	report := deploymentReport{Revision: c.Revision, SchemaVersion: 1, Project: stack.Name, Environment: "production", Host: c.Host, Domain: stack.Domain, Architecture: engine.arch, Apps: stack.Roles}
 	report.Excluded = plan.excluded
 	report.Release = fmt.Sprintf("%.12s", stack.releaseID)
+	if len(stack.HTTPApps) == len(stack.Apps) && !plan.override {
+		deploymentProgress.Successf("Services ready · %s · release %s", stack.Name, report.Release)
+	} else {
+		deploymentProgress.Successf("Services started · %s · release %s", stack.Name, report.Release)
+	}
 	report.Proxy = stack.proxyEngine
 	report.Listeners = stack.Listeners
 	var checks sync.WaitGroup
@@ -392,7 +399,7 @@ func (c Cmd) report(ctx context.Context, plan *deploymentPlan, engine deployment
 		console.Infof("Open locally with %s", report.Tunnel)
 	}
 	console.Infof("Inspect with forj deploy:status")
-	console.Infof("Check the running App with %s", plan.aboutCommand())
+	console.Infof("Check the running App with %s", deploymentAbout("forj --env production", plan.Apps))
 	return nil
 }
 
@@ -570,8 +577,8 @@ func (p deploymentPlan) build(ctx context.Context, arch, revision string) (runEr
 		return err
 	}
 	defer removeTool()
+	deploymentProgress.Actionf("Packaging %s for linux/%s", p.Name, arch)
 	for _, name := range p.apps {
-		deploymentProgress.Actionf("Building %s for linux/%s", name, arch)
 		image, err := packageDeploymentApp(ctx, dir, name, arch, source, buildPath)
 		if err != nil {
 			return err
@@ -624,7 +631,9 @@ func (p deploymentPlan) render() error {
 	if err := p.publish(dir); err != nil {
 		return err
 	}
-	deploymentProgress.Successf("Rendered %s", dir)
+	if p.offline {
+		deploymentProgress.Successf("Rendered %s", dir)
+	}
 	if p.createEnv || len(p.newPasswordKeys) > 0 {
 		deploymentProgress.Infof("Back up %s/.env privately. You need it to deploy from another checkout.", deploymentDir)
 	}

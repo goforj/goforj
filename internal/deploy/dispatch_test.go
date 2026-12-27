@@ -248,6 +248,68 @@ printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "
 	}
 }
 
+// TestDeploymentAppHelpDispatch keeps supported help spellings on the selected App binary.
+func TestDeploymentAppHelpDispatch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"forj.deploy.yml", "deploy/production.yml"} {
+		if err := os.WriteFile(path, []byte(deploymentFixture+"  completion: {service: complete, binary: /completion}\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const docker = `#!/bin/sh
+for service do :; done
+printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "$service"
+`
+	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, selection := range [][]string{nil, {"--env", "production"}, {"--env=production"}} {
+		for _, tc := range []struct {
+			args, want []string
+		}{
+			{[]string{"help", "admin", "about"}, []string{"/admin", "about", "--help"}},
+			{[]string{"admin", "help", "about"}, []string{"/admin", "about", "--help"}},
+			{[]string{"help", "admin"}, []string{"/admin", "--help"}},
+			{[]string{"admin", "about", "--help"}, []string{"/admin", "about", "--help"}},
+			{[]string{"help", "app", "about"}, []string{"/app", "about", "--help"}},
+			{[]string{"app", "help", "about"}, []string{"/app", "about", "--help"}},
+			{[]string{"help", "about"}, []string{"/app", "help", "about"}},
+			{[]string{"help", "unknown"}, []string{"/app", "help", "unknown"}},
+			{[]string{"unknown", "help", "about"}, []string{"/app", "unknown", "help", "about"}},
+			{[]string{"about", "help"}, []string{"/app", "about", "help"}},
+			{[]string{"admin", "help", "about", "--", "two words"}, []string{"/admin", "help", "about", "--", "two words"}},
+			{[]string{"help", "admin", "--", "about"}, []string{"/app", "help", "admin", "--", "about"}},
+			{[]string{"--", "admin", "help", "about"}, []string{"/admin", "help", "about"}},
+			{[]string{"--", "completion", "--help"}, []string{"/completion", "--help"}},
+		} {
+			args := append(append([]string{}, selection...), tc.args...)
+			cmd, handled, err := Dispatch(args, io.Discard)
+			if err != nil || !handled || cmd == nil {
+				t.Fatalf("%v: command=%v, handled=%v, error=%v", args, cmd, handled, err)
+			}
+			want := append([]string{"exec", "-i", "one"}, tc.want...)
+			if !reflect.DeepEqual(cmd.Args[1:], want) {
+				t.Errorf("%v: got %q, want %q", args, cmd.Args[1:], want)
+			}
+		}
+	}
+	if cmd, handled, err := Dispatch([]string{"completion", "--help"}, io.Discard); cmd != nil || handled || err != nil {
+		t.Fatalf("framework completion captured: %v, %v, %v", cmd, handled, err)
+	}
+	cmd, handled, err := Dispatch([]string{"--env", "production", "completion", "--help"}, io.Discard)
+	if err != nil || !handled || cmd == nil || !reflect.DeepEqual(cmd.Args[1:], []string{"exec", "-i", "one", "/completion", "--help"}) {
+		t.Fatalf("explicit environment completion App: %v, %v, %v", cmd, handled, err)
+	}
+}
+
 // TestProvisionRunsOutsideDeployment ensures host setup works before an App is deployed.
 func TestProvisionRunsOutsideDeployment(t *testing.T) {
 	t.Chdir(t.TempDir())

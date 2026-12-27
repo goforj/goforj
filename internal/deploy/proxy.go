@@ -22,6 +22,7 @@ const sharedProxyFormat = `{{if eq .State "running"}}running {{end}}{{.Names}} {
 const proxyOwner = "dev.goforj.proxy"
 
 var dnsLabel = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+var errDomain = errors.New("expected a DNS name such as shop.example.com without a scheme, port or path")
 
 // deploymentDomain restricts managed routes to one DNS name for the certificate and HTTP host.
 func deploymentDomain(value string) (string, error) {
@@ -30,11 +31,11 @@ func deploymentDomain(value string) (string, error) {
 		return "", nil
 	}
 	if !strings.Contains(name, ".") || len(name) > 253 || net.ParseIP(name) != nil {
-		return "", fmt.Errorf("expected a DNS name such as shop.example.com")
+		return "", errDomain
 	}
 	for _, label := range strings.Split(name, ".") {
 		if !dnsLabel.MatchString(label) {
-			return "", fmt.Errorf("invalid deployment domain %q", value)
+			return "", errDomain
 		}
 	}
 	return name, nil

@@ -66,6 +66,59 @@ func TestDeploymentPreview(t *testing.T) {
 	}
 }
 
+// TestDeploymentPreviewCommand keeps the suggested command copyable without making saved settings explicit.
+func TestDeploymentPreviewCommand(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api")
+	check := func(want string, flags ...string) {
+		t.Helper()
+		got := deploymentPreviewOutput(t, flags...)
+		if !strings.HasSuffix(got, "\n  "+want+"\n") || strings.Contains(got, "first-run prompts") {
+			t.Errorf("expected %q as the last line:\n%s", want, got)
+		}
+	}
+	check("forj deploy")
+	check("forj deploy --host ops@shop:2222 --domain shop.example.com --ingress native --publish 9000:7000/tcp,9000:7000/udp --provision --grant-docker-access",
+		"--host", "ops@shop:2222", "--provision", "--grant-docker-access", "--domain", "shop.example.com", "--ingress", "native",
+		"--publish", "9000:7000/tcp", "--publish", "9000:7000/udp")
+	check("forj deploy --publish none --no-interaction --verbose", "--no-interaction", "--verbose", "--publish", "none")
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	saved := newDeploymentStack("shop-production")
+	saved.Domain = "shop.example.com"
+	if err := saved.bindSource("ops@host"); err != nil {
+		t.Fatal(err)
+	}
+	check("forj deploy")
+	check("forj deploy --publish 8000:3000", "--publish", "8000:3000")
+	revision := strings.Repeat("b", 40)
+	if got := (Cmd{Revision: revision, DryRun: true}).deployCommand(); got != "forj deploy --revision "+revision {
+		t.Fatal(got)
+	}
+}
+
+// TestDeploymentAboutGuidance keeps examples usable when an App name is also a command.
+func TestDeploymentAboutGuidance(t *testing.T) {
+	for _, tc := range []struct {
+		apps []string
+		want string
+	}{
+		{[]string{"app", "admin"}, "forj --env production about"},
+		{[]string{"app", "about"}, "forj --env production app about"},
+		{[]string{"logs", "worker"}, "forj --env production -- logs about"},
+		{[]string{"about"}, "forj --env production about about"},
+		{[]string{"help"}, "forj --env production -- help about"},
+	} {
+		apps := make(map[string]struct{})
+		for _, name := range tc.apps {
+			apps[name] = struct{}{}
+		}
+		if got := deploymentAbout("forj --env production", apps); got != tc.want {
+			t.Errorf("%v: got %q, want %q", tc.apps, got, tc.want)
+		}
+	}
+}
+
 // TestDeploymentNativePreview keeps a managed preview offline and reusable from the next checkout command.
 func TestDeploymentNativePreview(t *testing.T) {
 	t.Setenv("FORJ_INGRESS_IMAGE", "")
@@ -186,7 +239,7 @@ func TestDeploymentAuxiliaryCommands(t *testing.T) {
 	}
 	write("cli", "cli, jobs")
 	p, err := planDeployment()
-	if err != nil || p.aboutCommand() != "forj --env production importer about" || strings.Join(p.excluded, ",") != "app" {
+	if err != nil || deploymentAbout("forj --env production", p.Apps) != "forj --env production importer about" || strings.Join(p.excluded, ",") != "app" {
 		t.Fatalf("named runtime: %+v, %v", p, err)
 	}
 	write("cli", "cli")
@@ -380,7 +433,7 @@ func TestDeploymentEnvironmentChanges(t *testing.T) {
 	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if output := deploymentPreviewOutput(t); !strings.Contains(output, "Create deploy/production/.env") {
+	if output := deploymentPreviewOutput(t); !strings.Contains(output, "GoForj creates deploy/production/.env") {
 		t.Fatal(output)
 	}
 	first, err := planDeployment()
