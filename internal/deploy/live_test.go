@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"goforj.dev/console"
 	"goforj.dev/internal/compose"
 	"goforj.dev/internal/descriptor"
 	"goforj.dev/internal/testkit"
@@ -38,8 +39,10 @@ case "$1 $2" in
   "volume create") test "${BUSY:-}" != yes || exit 9; echo "${4#*=}" >owner;;
   "volume inspect") read -r value <owner; echo "$value";;
   "volume rm") /bin/rm owner;;
+  "ps -aq") test -f owner;;
   "ps -a")
     test -f owner || exit 10
+    case "$4" in name=*) exit 0;; esac
     test "$BUILD" != failed || exit 11
     printf '{"service":"app","id":"abc","state":"exited","build":"%s"}\n' "$BUILD"
     if [ -n "$WORKER" ]; then printf '{"service":"worker","id":"def","state":"running","build":"%s"}\n' "$WORKER"; fi;;
@@ -138,7 +141,59 @@ func TestSavedLifecycleChecksLiveRelease(t *testing.T) {
 	if err := run("restart"); err == nil || !strings.Contains(err.Error(), "no matching release") {
 		t.Fatalf("missing release history: %v", err)
 	}
+}
 
+// TestPrivateStartWithoutHistory keeps a copied binding from replacing a newer build.
+func TestPrivateStartWithoutHistory(t *testing.T) {
+	lifecycleFixture(t)
+	stack := handoffStack()
+	stack.Domain = ""
+	if err := stack.labelBuilds("old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := stack.publish(deploymentDir); err != nil {
+		t.Fatal(err)
+	}
+	build := stack.Services["app"]["labels"].(map[string]string)[deploymentBuildLabel]
+	binding := compose.Binding{Project: stack.Name, Files: []string{deploymentDir + "/compose.yaml"}}
+	if err := os.Rename(binding.Files[0], "stack.yml"); err != nil {
+		t.Fatal(err)
+	}
+	binding.Files[0] = "stack.yml"
+	binding.EnvFile = deploymentDir + "/.env"
+	if err := os.WriteFile(binding.EnvFile, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"up", "deploy"} {
+		for _, tc := range []struct{ live, want string }{
+			{strings.Repeat("f", 64), "live app service differs"},
+			{"failed", "proxy ps"},
+			{build, ""},
+		} {
+			t.Setenv("BUILD", tc.live)
+			started := false
+			err := operateSaved(t.Context(), binding, op, func(string) error {
+				started = true
+				return nil
+			})
+			if tc.want == "" {
+				if err != nil || !started {
+					t.Fatalf("%s failed for a matching build: %v", op, err)
+				}
+			} else if started || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("%s with build %s: started=%t, err=%v", op, tc.live, started, err)
+			}
+			if _, err := os.Stat("owner"); !os.IsNotExist(err) {
+				t.Fatalf("%s leaked the host lock", op)
+			}
+		}
+	}
+	if err := os.Remove(binding.Files[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifyTarget(t.Context(), binding, "up"); !os.IsNotExist(err) {
+		t.Fatalf("accepted a missing manifest without release history: %v", err)
+	}
 }
 
 // TestPortableLifecycle checks copied bundles with no checkout history against a newer App set.
@@ -157,8 +212,9 @@ func TestPortableLifecycle(t *testing.T) {
 	if err := stack.publish("."); err != nil {
 		t.Fatal(err)
 	}
-	portable := func() error {
-		cmd, handled, err := Dispatch([]string{"start", "worker"}, io.Discard)
+	portable := func(args ...string) error {
+		t.Helper()
+		cmd, handled, err := Dispatch(args, io.Discard)
 		if !handled || cmd != nil {
 			t.Fatalf("portable action escaped the host lock")
 		}
@@ -167,26 +223,37 @@ func TestPortableLifecycle(t *testing.T) {
 		}
 		return err
 	}
-	if err := portable(); err == nil || !strings.Contains(err.Error(), "live app service differs") {
-		t.Fatalf("old bundle started a retired worker: %v", err)
+	for _, args := range [][]string{{"start", "worker"}, {"up"}, {"up", "--build"}} {
+		if err := portable(args...); err == nil || !strings.Contains(err.Error(), "live app service differs") {
+			t.Fatalf("old bundle ran %v against a different release: %v", args, err)
+		}
+	}
+	if _, err := os.Stat("changes"); !os.IsNotExist(err) {
+		t.Fatal("stale bundle reached Compose")
+	}
+	if err := portable("deploy"); err != nil {
+		t.Fatalf("explicit replacement failed: %v", err)
 	}
 	t.Setenv("BUSY", "yes")
-	if err := portable(); err == nil || !strings.Contains(err.Error(), "deployment lock") {
+	if err := portable("start", "worker"); err == nil || !strings.Contains(err.Error(), "deployment lock") {
 		t.Fatal(err)
 	}
 	t.Setenv("BUSY", "")
 	t.Setenv("BUILD", appBuild())
-	if err := portable(); err != nil {
+	if err := portable("up", "worker"); err != nil {
+		t.Fatal(err)
+	}
+	if err := portable("start", "worker"); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("BUILD", "failed")
-	if err := portable(); err == nil || !strings.Contains(err.Error(), "proxy ps") {
+	if err := portable("start", "worker"); err == nil || !strings.Contains(err.Error(), "proxy ps") {
 		t.Fatal(err)
 	}
 	if err := os.Remove("compose.yaml"); err != nil {
 		t.Fatal(err)
 	}
-	if err := portable(); err == nil || !strings.Contains(err.Error(), "compose.yaml") {
+	if err := portable("start", "worker"); err == nil || !strings.Contains(err.Error(), "compose.yaml") {
 		t.Fatal(err)
 	}
 }
@@ -273,6 +340,14 @@ func TestDeploymentBuildLabels(t *testing.T) {
 	fresh, _ := prepare(deploymentRelease{}, "./b", "first-setting")
 	if c.ID == b.ID || fresh.ID == b.ID {
 		t.Fatal("unrelated checkout or changed production settings reused a release")
+	}
+	for _, apps := range [][]string{{"app"}, {"app", "other"}, {"app", "worker", "old"}} {
+		previous := b
+		previous.Apps = apps
+		_, builds := prepare(previous, "./b", "first-setting")
+		if builds["app"] == bBuilds["app"] {
+			t.Fatalf("a checkout with Apps %v could still start its old services", apps)
+		}
 	}
 	if err := os.Remove(deploymentDir + "/.env"); err != nil {
 		t.Fatal(err)
@@ -535,6 +610,22 @@ esac`)
 	if _, err := (deploymentHistory{}).forUpdate(t.Context(), engine, "shop", []string{"admin"}); err == nil || !strings.Contains(err.Error(), "docker stop abc") {
 		t.Fatalf("fresh checkout left the old App running: %v", err)
 	}
+	t.Run("FreshCheckout", func(t *testing.T) {
+		var out strings.Builder
+		original := deploymentProgress
+		t.Cleanup(func() { deploymentProgress = original })
+		deploymentProgress = console.New(console.Config{Stdout: &out, Stderr: &out})
+		for _, value := range []string{"", build} {
+			out.Reset()
+			t.Setenv("BUILD", value)
+			if _, err := (deploymentHistory{}).forUpdate(t.Context(), engine, "shop", []string{"app"}); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(out.String(), "cannot automatically restore") != (value != "") {
+				t.Fatalf("unexpected recovery guidance for build %q: %s", value, out.String())
+			}
+		}
+	})
 	legacy := h
 	legacy.Active.ID = ""
 	if err := legacy.record(legacy.Active); err != nil {
@@ -543,7 +634,7 @@ esac`)
 	if err := legacy.Active.writeDescriptors(); err != nil {
 		t.Fatal(err)
 	}
-	binding := compose.Binding{Project: "shop", EnvFile: deploymentDir + "/.env"}
+	binding := compose.Binding{Project: "shop", Files: []string{deploymentDir + "/compose.yaml"}, EnvFile: deploymentDir + "/.env"}
 	started := false
 	activate := func(string) error { started = true; return nil }
 	if err := operateSaved(t.Context(), binding, "up", activate); err == nil || !strings.Contains(err.Error(), "cannot verify") || started {

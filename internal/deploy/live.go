@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -16,7 +15,7 @@ import (
 const deploymentBuildLabel = "dev.goforj.build"
 
 // stampBuilds identifies each managed service without putting secrets or their
-// fingerprints on Docker. A change to one App leaves its siblings untouched.
+// fingerprints on Docker. Rebuilding one App leaves its siblings untouched.
 func (s *deploymentStack) stampBuilds(active deploymentRelease) error {
 	s.generation = rand.Text()
 	if active.Generation != "" {
@@ -24,7 +23,9 @@ func (s *deploymentStack) stampBuilds(active deploymentRelease) error {
 		if err != nil {
 			return err
 		}
-		if inputs == active.Inputs {
+		// After an App is retired its stopped container may still exist. An
+		// older checkout must no longer recognize the surviving Apps as its own.
+		if inputs == active.Inputs && slices.Equal(active.Apps, slices.Sorted(maps.Keys(s.Apps))) {
 			s.generation = active.Generation
 		}
 	}
@@ -155,12 +156,8 @@ func (r deploymentRelease) verifyLive(ctx context.Context, args []string) error 
 }
 
 // checkBundleControls prevents an old bundle from restarting a retired worker on a newer stack.
-func checkBundleControls(ctx context.Context, project, file string) error {
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		return err
-	}
-	services, err := inspectDeploymentServices(ctx, nil, project, nil)
+func checkBundleControls(ctx context.Context, args []string, project string, raw []byte) error {
+	services, err := inspectDeploymentServices(ctx, args, project, nil)
 	if err != nil {
 		return err
 	}
@@ -213,6 +210,9 @@ func (h deploymentHistory) forUpdate(ctx context.Context, engine deploymentEngin
 		return deploymentHistory{}, err
 	}
 	if h.Active.ID == "" {
+		if slices.ContainsFunc(services, func(s serviceStatus) bool { return s.activeApp() && s.build != "" }) {
+			deploymentProgress.Infof("No local release history for %s. This deployment can restart unchanged Apps and cannot automatically restore the previous build.", project)
+		}
 		return deploymentHistory{}, nil
 	}
 	id, state := h.Active.identifyRelease(services)

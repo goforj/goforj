@@ -172,16 +172,20 @@ func (d selectedDeployment) runLocked(out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if err := checkBundleControls(ctx, d.Project, d.Files[0]); err != nil {
-			return errors.Join(err, unlock())
+		raw, err := os.ReadFile(d.Files[0])
+		if err == nil {
+			err = checkBundleControls(ctx, nil, d.Project, raw)
 		}
-		return errors.Join(activate(), unlock())
+		if err == nil {
+			err = activate()
+		}
+		return errors.Join(err, unlock())
 	}
 	d.withdrawPorts = slices.Equal(d.args, []string{"deploy", "--publish", "none"}) || slices.Equal(d.args, []string{"deploy", "--publish=none"})
 	if d.withdrawPorts {
 		d.args = d.args[:1]
 	}
-	err := startBundle(ctx, d.Binding, d.withdrawPorts, activate)
+	err := d.startBundle(ctx, activate)
 	if err == nil && d.withdrawPorts {
 		fmt.Fprintf(out, "Removed the previous TCP and UDP mappings for %s.\n", d.Project)
 	}

@@ -129,7 +129,8 @@ func (d composeDeployment) help(out io.Writer, prefix, operation string) error {
 	}
 	if operation == "" || operation == "deploy" || operation == "up" {
 		if d.portable(prefix) {
-			fmt.Fprintln(&b, "This bundle uses the files in this directory. To ship source changes, run forj deploy in the Project root.")
+			fmt.Fprintln(&b, "Use forj up to start this release. To replace a different release with this bundle, run forj deploy here.")
+			fmt.Fprintln(&b, "To ship source changes, run forj deploy in the Project root.")
 			fmt.Fprintln(&b, "To close ports from a previous bundle, use forj deploy --publish none in the new bundle without port mappings.")
 		}
 		if source && operation == "deploy" {

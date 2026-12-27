@@ -35,7 +35,10 @@ The workflow must already listen for pushes in .github/workflows.
 Review and commit ` + deploymentWorkflowPath + `.
 Use a trusted self-hosted runner labeled forj-deploy. In the production environment,
 set FORJ_HOST and the FORJ_PRODUCTION_ENV secret. Optionally set FORJ_DOMAIN for HTTPS,
-FORJ_INGRESS for the proxy mode or FORJ_PUBLISH for a list of TCP and UDP mappings.`)
+FORJ_INGRESS for the proxy mode or FORJ_PUBLISH for a list of TCP and UDP mappings.
+
+A fresh checkout can restart unchanged Apps and has no previous build for automatic
+rollback. Use forj deploy:listen in a dedicated checkout to keep release history.`)
 	cmd.Flag(&c.On).Default("success").In("push", "success", "release").Help("Trigger on push, successful workflow or published release")
 	cmd.Flag(&c.Branch).Default("main").Help("Production branch for push and success triggers")
 	cmd.Flag(&c.Workflow).Default("CI").Help("Exact name of the workflow that must succeed")
@@ -83,6 +86,7 @@ func (c *CICmd) Run(ctx context.Context) error {
 		console.Infof("Deploy after %q succeeds on a push to %s", c.Workflow, c.Branch)
 	}
 	console.Infof("Use a trusted runner labeled forj-deploy with forj, Docker, build tools and SSH access")
+	console.Infof("A fresh checkout has no previous build for automatic rollback. To keep release history, use forj deploy:listen in a dedicated checkout")
 	console.Infof("Set FORJ_HOST to your SSH destination in the production environment")
 	if info, err := os.Lstat(deploymentDir + "/.env"); err != nil || !info.Mode().IsRegular() {
 		console.Infof("For a new stack, run forj deploy first. For an existing stack, restore deploy/production/.env from backup")

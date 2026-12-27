@@ -197,7 +197,7 @@ func TestDeploymentPrivateBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := deploymentDir + "/compose.yaml"
-	binding := compose.Binding{Project: "shop"}
+	binding := compose.Binding{Project: "shop", Files: []string{path}}
 	if err := os.WriteFile(path, []byte(deploymentHeader+"services:\n  forj-ports:\n    labels:\n      dev.goforj.ports: shop\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ esac
 	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
 		t.Fatal(err)
 	}
-	binding := compose.Binding{Project: "shop", Host: "bad host"}
+	binding := compose.Binding{Project: "shop", Host: "bad host", Files: []string{deploymentDir + "/compose.yaml"}}
 	if _, err := verifyTarget(t.Context(), binding, "up"); err == nil || !strings.Contains(err.Error(), "SSH host") {
 		t.Fatalf("invalid target: %v", err)
 	}
@@ -287,18 +287,21 @@ esac
 func TestDeploymentControllerPortCheck(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	binding := compose.Binding{Project: "shop", Files: []string{"missing"}}
+	d := selectedDeployment{composeDeployment: composeDeployment{Binding: binding}, args: []string{"deploy"}}
 	started := false
 	activate := func() error { started = true; return nil }
 	t.Setenv(deploymentParent, strconv.Itoa(os.Getppid()))
-	if err := startBundle(t.Context(), binding, false, activate); err != nil || !started {
+	if err := d.startBundle(t.Context(), activate); err != nil || !started {
 		t.Fatalf("controller could not start its child: %v", err)
 	}
 	started = false
-	if err := startBundle(t.Context(), binding, true, activate); err == nil || started {
+	d.withdrawPorts = true
+	if err := d.startBundle(t.Context(), activate); err == nil || started {
 		t.Fatalf("unexpected explicit withdrawal: %v", err)
 	}
 	t.Setenv(deploymentParent, strconv.Itoa(os.Getpid()))
-	if err := startBundle(t.Context(), binding, false, activate); err == nil || started {
+	d.withdrawPorts = false
+	if err := d.startBundle(t.Context(), activate); err == nil || started {
 		t.Fatalf("stale marker bypassed verification: %v", err)
 	}
 }

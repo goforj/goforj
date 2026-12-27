@@ -584,4 +584,17 @@ if forj --env production up app >"$work/stale-private.log" 2>&1; then
 fi
 grep -Fq 'This checkout last deployed' "$work/stale-private.log"
 test "$(service_id)" = "$restored_app"
+mv _data/forj/production-releases.json "$work/old-releases.json"
+if forj --env production up --build >"$work/stale-copy.log" 2>&1; then
+  echo "A copied binding without history replaced the restored App" >&2
+  exit 1
+fi
+if (cd "$bundle" && forj up --build) >"$work/stale-bundle.log" 2>&1; then
+  echo "A stale bundle replaced the restored App during startup" >&2
+  exit 1
+fi
+for log in "$work/stale-copy.log" "$work/stale-bundle.log"; do
+  grep -Fq 'service differs from this deployment' "$log"
+done
+test "$(service_id)" = "$restored_app"
 echo "Verified that restoring the original environment adopted existing volumes and protected the new private release."

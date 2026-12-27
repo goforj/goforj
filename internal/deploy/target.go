@@ -243,16 +243,6 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 	}
 	start := operation == "up" || operation == "deploy"
 	managedStart := start && (binding.Domain != "" || binding.Publish != "" || history.Active.Publish != "")
-	if start && !managedStart {
-		// A portable render can add public ports to a previously private checkout.
-		data, err := os.ReadFile(deploymentDir + "/compose.yaml")
-		if err != nil && !os.IsNotExist(err) {
-			return "", err
-		}
-		if bytes.Contains(data, []byte(portProxyLabel+":")) {
-			return "", errors.New("the portable bundle publishes ports that are absent from the saved deployment. Run forj deploy from the Project root with the intended --publish set")
-		}
-	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	var args []string
@@ -274,6 +264,17 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 	}
 	if !changesStack(operation) {
 		return "", nil
+	}
+	var privateManifest []byte
+	if start && !managedStart {
+		// A portable render can add public ports to a previously private checkout.
+		privateManifest, err = os.ReadFile(binding.Files[0])
+		if err != nil && (!os.IsNotExist(err) || history.Active.Manifest == "") {
+			return "", err
+		}
+		if bytes.Contains(privateManifest, []byte(portProxyLabel+":")) {
+			return "", errors.New("the portable bundle publishes ports that are absent from the saved deployment. Run forj deploy from the Project root with the intended --publish set")
+		}
 	}
 	if activate != nil {
 		unlock, err := lockDeploymentHost(ctx, args, binding.Project)
@@ -314,11 +315,22 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 			return "", err
 		}
 	}
-	if err := history.Active.verifyLive(ctx, args); err != nil {
+	if !managedStart && len(history.Active.Apps) == 0 {
+		// A copied private binding may have no local history. Its bundle still
+		// identifies the services that up or deploy would replace on this host.
+		err = checkBundleControls(ctx, args, binding.Project, privateManifest)
+	} else {
+		err = history.Active.verifyLive(ctx, args)
+	}
+	if err != nil {
 		return "", err
 	}
 	if binding.EnvFile == deploymentDir+"/.env" {
-		if err := checkBundleVolumes(ctx, args, binding.Project, deploymentDir, manifest); err != nil {
+		volumeManifest := manifest
+		if volumeManifest == "" {
+			volumeManifest = string(privateManifest)
+		}
+		if err := checkBundleVolumes(ctx, args, binding.Project, deploymentDir, volumeManifest); err != nil {
 			return "", err
 		}
 	}

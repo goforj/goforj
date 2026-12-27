@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"goforj.dev/command"
-	"goforj.dev/internal/compose"
 	"goforj.dev/project"
 )
 
@@ -231,11 +230,7 @@ func checkSavedPorts(ctx context.Context, args []string, projectName string) err
 }
 
 // checkBundlePorts prevents a private bundle from leaving an earlier proxy bound to the host.
-func checkBundlePorts(ctx context.Context, projectName, file string, withdraw bool) error {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return err
-	}
+func checkBundlePorts(ctx context.Context, projectName string, data []byte, withdraw bool) error {
 	if bytes.Contains(data, []byte(portProxyLabel+":")) {
 		if withdraw {
 			return errors.New("this bundle still publishes ports. Run forj deploy:render without port mappings and transfer the new bundle first")
@@ -257,44 +252,53 @@ func checkBundlePorts(ctx context.Context, projectName, file string, withdraw bo
 	return nil
 }
 
-// startBundle checks public routes and volumes under the same host lock as source deploys.
-func startBundle(ctx context.Context, binding compose.Binding, withdraw bool, activate func() error) (runErr error) {
-	if !withdraw && os.Getenv(deploymentParent) == strconv.Itoa(os.Getppid()) {
+// startBundle checks the live stack under the same host lock as source deploys.
+func (d selectedDeployment) startBundle(ctx context.Context, activate func() error) (runErr error) {
+	if !d.withdrawPorts && os.Getenv(deploymentParent) == strconv.Itoa(os.Getppid()) {
 		// The source controller already holds the lock through this child process.
 		return activate()
 	}
-	projectName := binding.Project
-	unlock, err := lockDeploymentHost(ctx, nil, projectName)
+	unlock, err := lockDeploymentHost(ctx, nil, d.Project)
 	if err != nil {
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, unlock()) }()
-	if err := checkBundlePorts(ctx, projectName, binding.Files[0], withdraw); err != nil {
+	raw, err := os.ReadFile(d.Files[0])
+	if err != nil {
 		return err
 	}
-	if err := checkPrivateRoute(ctx, nil, projectName); err != nil {
+	if err := checkBundlePorts(ctx, d.Project, raw, d.withdrawPorts); err != nil {
 		return err
 	}
-	services, err := inspectDeploymentServices(ctx, nil, projectName, nil)
+	if err := checkPrivateRoute(ctx, nil, d.Project); err != nil {
+		return err
+	}
+	services, err := inspectDeploymentServices(ctx, nil, d.Project, nil)
 	if err != nil {
 		return err
 	}
 	var planned []string
-	for _, app := range binding.Apps {
+	for _, app := range d.Apps {
 		planned = append(planned, app.Service)
 	}
 	if err := checkRetiredApps(services, planned, nil); err != nil {
 		return err
 	}
-	if binding.EnvFile != "" {
-		if err := checkBundleVolumes(ctx, nil, projectName, ".", ""); err != nil {
+	if d.args[0] == "up" {
+		// Only deploy deliberately replaces a different release and runs migrations.
+		if err := checkServiceBuilds(raw, services); err != nil {
 			return err
 		}
 	}
-	if err := activate(); err != nil || !withdraw {
+	if d.EnvFile != "" {
+		if err := checkBundleVolumes(ctx, nil, d.Project, ".", string(raw)); err != nil {
+			return err
+		}
+	}
+	if err := activate(); err != nil || !d.withdrawPorts {
 		return err
 	}
-	if err := removePortProxy(ctx, nil, projectName); err != nil {
+	if err := removePortProxy(ctx, nil, d.Project); err != nil {
 		return fmt.Errorf("check the published ports and retry forj deploy --publish none: %w", err)
 	}
 	return nil
