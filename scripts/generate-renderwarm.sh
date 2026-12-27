@@ -157,15 +157,17 @@ generated_version_for_module() {
 override_version_for_module() {
   case "$1" in
     goforj.dev) echo "v0.58.0" ;;
-    google.golang.org/grpc) echo "v1.83.2" ;;
-    github.com/andybalholm/brotli) echo "v1.2.7" ;;
-    go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;
-    go.opentelemetry.io/otel/log|go.opentelemetry.io/otel/sdk/log|go.opentelemetry.io/otel/sdk) echo "v1.47.0" ;;
+    github.com/a-h/templ) echo "v0.3.1118" ;;
+    go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp) echo "v0.73.0" ;;
+    google.golang.org/grpc) echo "v1.86.0" ;;
+    github.com/andybalholm/brotli) echo "v1.3.0" ;;
+    go.opentelemetry.io/proto/otlp) echo "v1.12.0" ;;
+    go.opentelemetry.io/otel/log|go.opentelemetry.io/otel/sdk/log|go.opentelemetry.io/otel/sdk) echo "v1.48.0" ;;
     github.com/charmbracelet/x/cellbuf) echo "v0.0.15" ;;
-    github.com/goforj/auth/authapp) echo "v0.0.0-20261222061714-a6ff9ac27482" ;;
+    github.com/goforj/auth/authapp) echo "v0.0.0-20261222224623-8bbeaf589874" ;;
     github.com/goforj/authz) echo "v0.3.1" ;;
     github.com/goforj/authz/rbac/ormrbac) echo "v0.1.0" ;;
-    goforj.dev/orm) echo "v0.8.0" ;;
+    goforj.dev/orm) echo "v0.10.2" ;;
     goforj.dev/feature) echo "v0.3.0" ;;
     goforj.dev/notification) echo "v0.2.1" ;;
     goforj.dev/search|goforj.dev/search/driver/blevesearch) echo "v0.3.0" ;;
@@ -196,12 +198,12 @@ override_version_for_module() {
     goforj.dev/scheduler/v2) echo "v2.6.0" ;;
     goforj.dev/validation) echo "v0.5.0" ;;
     goforj.dev/web) echo "v0.14.0" ;;
-    github.com/klauspost/compress) echo "v1.20.5" ;;
+    github.com/klauspost/compress) echo "v1.21.0" ;;
     github.com/labstack/echo/v4) echo "v4.16.0" ;;
-    github.com/labstack/echo/v5) echo "v5.4.7" ;;
+    github.com/labstack/echo/v5) echo "v5.5.0" ;;
     github.com/gomodule/redigo) echo "v1.9.3" ;;
-    golang.org/x/net) echo "v0.64.0" ;;
-    golang.org/x/tools) echo "v0.53.0" ;;
+    golang.org/x/net) echo "v0.65.0" ;;
+    golang.org/x/tools) echo "v0.54.0" ;;
     *)
       return 1
       ;;

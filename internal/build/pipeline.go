@@ -360,7 +360,7 @@ func usesTemplHTMX(cfg *project.Config, app project.App) bool {
 
 // runTemplGenerate keeps template discovery inside the selected project without changing process state.
 func (p Pipeline) runTemplGenerate(root string) (string, error) {
-	cmd := exec.Command("go", "run", "github.com/a-h/templ/cmd/templ@v0.3.1020", "generate")
+	cmd := exec.Command("go", "run", "github.com/a-h/templ/cmd/templ@v0.3.1118", "generate")
 	cmd.Dir = root
 	cmd.Env = os.Environ()
 	output, err := cmd.CombinedOutput()

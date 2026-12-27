@@ -60,7 +60,7 @@ func run(cmd *exec.Cmd, dir, dialect, source string, environment []string, actio
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		if bytes.Contains(output, []byte(`exec: "sqlc":`)) {
-			return fmt.Errorf("ormgen %s needs sqlc on PATH for named SQL, install sqlc v1.31.1: %w", action, err)
+			return fmt.Errorf("ormgen %s needs sqlc on PATH for named SQL, install sqlc v1.32.0: %w", action, err)
 		}
 		if dialect != "sqlite" {
 			return fmt.Errorf("ormgen %s failed for %s (connection details withheld): %w", action, dialect, err)
