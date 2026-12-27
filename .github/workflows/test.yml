@@ -19,7 +19,7 @@ env:
   GENERATOR_DOCKER_CACHE_VERSION: "v1"
   GOPRIVATE: "github.com/goforj/*"
   GONOPROXY: "none"
-  WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.4.0"
+  WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.5.0"
 
 jobs:
   checks:
@@ -453,8 +453,8 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL --retry 3 --max-time 30 -o sqlc.tar.gz \
-            https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_linux_amd64.tar.gz
-          echo '497ae4fcdfa64c5b0c311ffe4c2bd991e43991e82e5367792ed78bc2dca27354  sqlc.tar.gz' | sha256sum -c -
+            https://github.com/sqlc-dev/sqlc/releases/download/v1.32.0/sqlc_1.32.0_linux_amd64.tar.gz
+          echo '5e7d5d0b13627b92b57f742a7ffeec3bcbf55ffbd99d7df3b70db4a38546fd91  sqlc.tar.gz' | sha256sum -c -
           tar -xzf sqlc.tar.gz sqlc
           sqlc version
 

@@ -110,7 +110,7 @@ func (w Widget) Fields(f orm.Fields) {
 		if _, err := exec.LookPath("sqlc"); err != nil {
 			t.Skip("requires sqlc")
 		}
-		if got := strings.TrimSpace(run("go", "list", "-m", "goforj.dev/orm")); got != "goforj.dev/orm v0.8.0" {
+		if got := strings.TrimSpace(run("go", "list", "-m", "goforj.dev/orm")); got != "goforj.dev/orm v0.10.3" {
 			t.Fatal(got)
 		}
 		session := t.TempDir()

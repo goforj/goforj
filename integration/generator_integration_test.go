@@ -51,8 +51,8 @@ go 1.26.0
 
 require (
 	goforj.dev ` + coredeps.FrameworkModuleMinimum + `
-	github.com/klauspost/compress v1.20.5
-	golang.org/x/text v0.44.0
+	github.com/klauspost/compress v1.21.0
+	golang.org/x/text v0.45.0
 	goforj.dev/cache v0.10.2
 	goforj.dev/cache/cachecore v0.10.2
 	goforj.dev/cache/cachetest v0.10.2
@@ -65,7 +65,7 @@ require (
 	goforj.dev/cache/driver/sqlcore v0.10.2
 	goforj.dev/cache/driver/sqlitecache v0.10.2
 	goforj.dev/env/v3 v3.0.0
-	goforj.dev/str/v3 v3.1.0
+	goforj.dev/str/v3 v3.1.1
 )
 `
 
@@ -75,11 +75,11 @@ go 1.26.0
 
 require (
 	goforj.dev ` + coredeps.FrameworkModuleMinimum + `
-	github.com/klauspost/compress v1.20.5
+	github.com/klauspost/compress v1.21.0
 	goforj.dev/env/v3 v3.0.0
-	golang.org/x/net v0.62.0
-	go.opentelemetry.io/otel/sdk v1.47.0
-	go.opentelemetry.io/otel/sdk/metric v1.47.0
+	golang.org/x/net v0.65.0
+	go.opentelemetry.io/otel/sdk v1.48.0
+	go.opentelemetry.io/otel/sdk/metric v1.48.0
 	goforj.dev/storage v0.21.0
 	goforj.dev/storage/driver/ftpstorage v0.21.0
 	goforj.dev/storage/driver/gcsstorage v0.21.0
@@ -89,7 +89,7 @@ require (
 	goforj.dev/storage/driver/s3storage v0.21.0
 	goforj.dev/storage/driver/sftpstorage v0.21.0
 	goforj.dev/storage/storagecore v0.21.0
-	goforj.dev/str/v3 v3.1.0
+	goforj.dev/str/v3 v3.1.1
 )
 `
 

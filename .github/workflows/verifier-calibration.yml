@@ -25,7 +25,7 @@ env:
   GO_VERSION: "1.27"
   GOPRIVATE: "github.com/goforj/*"
   GONOPROXY: "none"
-  WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.4.0"
+  WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.5.0"
 
 jobs:
   conventions:
