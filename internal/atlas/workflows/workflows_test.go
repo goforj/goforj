@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -630,5 +631,46 @@ func TestFrontendPlanUsesInstalledKit(t *testing.T) {
 		if slices.Contains(plan.Overlays, "goforj-vue-starter-kit") || slices.Contains(plan.WorkflowIDs, "goforj-frontend-change") {
 			t.Errorf("unrelated frontend advice for %q", task)
 		}
+	}
+}
+
+// TestLanternPlan preserves persistence when notification delivery matches a broader App brief.
+func TestLanternPlan(t *testing.T) {
+	prompt, err := os.ReadFile("../../../docs/sample-app-prompts/lantern.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range []string{string(prompt), "Build a library with a Vue frontend, a JSON API, PostgreSQL and background notifications. Notify librarians periodically."} {
+		req := PlanRequest{Task: task, App: "marketplace"}
+		plan, ok := Plan(fixtureContext(), req)
+		if !ok || plan.WorkflowID != "goforj-add-data-resource" {
+			t.Fatalf("expected data resource first, got %s", plan.WorkflowID)
+		}
+		last := -1
+		for _, command := range []string{"make:migration", "migrate --dry-run", "migrate", "make:model", "make:controller"} {
+			pos := slices.IndexFunc(plan.Commands, func(c string) bool {
+				return c == "forj marketplace "+command || strings.HasPrefix(c, "forj marketplace "+command+" <")
+			})
+			if pos <= last {
+				t.Fatalf("expected %s after step %d in %v", command, last, plan.Commands)
+			}
+			last = pos
+		}
+		for _, id := range []string{"goforj-add-job", "goforj-add-schedule", "goforj-frontend-change", "goforj-notification-delivery"} {
+			if !slices.Contains(plan.WorkflowIDs, id) {
+				t.Errorf("missing %s in %v", id, plan.WorkflowIDs)
+			}
+		}
+		if !containsPart(ValidationPlan(fixtureContext(), req).Warnings, "direct database/sql") {
+			t.Error("missing data access review")
+		}
+	}
+}
+
+// TestFocusedDeliveryKeepsExistingSurfaces avoids planning schema changes for existing integrations.
+func TestFocusedDeliveryKeepsExistingSurfaces(t *testing.T) {
+	task := "Implement notifications for an existing API backed by SQLite with a Vue frontend"
+	if ids := ClassifyAll(task); slices.Contains(ids, "goforj-add-data-resource") {
+		t.Fatalf("unexpected migration plan: %v", ids)
 	}
 }

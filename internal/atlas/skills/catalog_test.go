@@ -389,3 +389,19 @@ func TestAuthorizationCollectionGuidance(t *testing.T) {
 		}
 	}
 }
+
+// TestPersistenceGuidance keeps offline implementation and validation skills aligned.
+func TestPersistenceGuidance(t *testing.T) {
+	for _, name := range []string{"goforj-orm", "goforj-database-and-data-access", "goforj-add-data-resource", "goforj-validate-change", "goforj-testing-and-validation"} {
+		skill, ok := ByName(name)
+		if !ok || !strings.Contains(skill.Content, DataAccessReview) {
+			t.Errorf("%s lacks the data access review", name)
+		}
+		if strings.Contains(name, "validation") || name == "goforj-validate-change" {
+			continue
+		}
+		if !strings.Contains(skill.Content, ModelPreparation) {
+			t.Errorf("%s lacks model preparation", name)
+		}
+	}
+}
