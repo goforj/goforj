@@ -8,7 +8,16 @@ cd shop
 forj deploy
 ```
 
-The wizard suggests `example.com/shop` as the module path. Edit it to match your repository. On the first interactive deployment, enter an SSH destination such as `deploy@shop.example.com` or press Enter to use the active Docker context. For a default HTTP App, enter a domain for HTTPS or press Enter to keep the service private. On a supported fresh SSH host, review the Docker installation plan and confirm it to continue. Adding your login to the Docker group grants root-equivalent access.
+The wizard suggests `example.com/shop` as the module path. Edit it to match your repository. On the first interactive deployment, choose where to run the App and who can reach it.
+
+| Prompt | Press Enter | Or enter |
+| --- | --- | --- |
+| SSH host | Use the Docker context shown in the prompt. | An SSH destination such as `deploy@shop.example.com`. |
+| Public domain (default HTTP App only) | Keep HTTP private on the Docker host. | A hostname such as `shop.example.com` for managed HTTPS. |
+
+On a supported fresh SSH host, review the Docker installation plan and confirm it to continue. Adding your login to the Docker group grants root-equivalent access.
+
+For private HTTP, start the printed SSH tunnel if needed, then open the link. A Web UI links to its homepage. For an API without a Web UI, look for `"status":"ready"` at `/-/ready`. For public HTTPS, run the printed `curl` command to verify access from outside the host.
 
 Run `forj deploy` again to ship edits to the saved host. Use `forj deploy:status` to inspect it and `forj --env production` for commands against the running stack.
 
@@ -94,7 +103,7 @@ Run `forj deploy:status` in the checkout used to deploy. It verifies the Docker 
 
 For GoForj Ingress, read the route and TLS lines separately. A valid certificate can outlive a broken connection to the App. If ingress is disconnected, wait for any deployment in progress to finish. Run `forj deploy` in the intended checkout to reconnect it. If an interrupted rollback still has a verified temporary App, follow the rollback hint.
 
-For running web Apps, the report also shows the current loopback URLs and an SSH tunnel command for remote hosts. Run it again after a rollback or restart to find changed ports. Verify public DNS and connectivity separately.
+For running HTTP Apps, use the readiness links in `forj deploy:status`. The App's `about` command shows its address inside the container. For private HTTP over SSH, start the printed tunnel first. Check the report again after a restart because private ports can change. Verify public DNS and connectivity separately.
 
 ```sh
 forj deploy:status
@@ -439,10 +448,11 @@ Run `forj deploy:status` from the checkout that deployed the App. When it lists 
 
 ```sh
 forj deploy:rollback
-forj deploy:status
 ```
 
-Source deployments save the two most recent distinct Compose definitions in `_data/forj/production-releases.json`. Keep the generated image directories in `deploy/production/`. Recovery uses those binaries and the current production secrets. It leaves the source untouched.
+Check the restored release ID and open the printed readiness link. For private HTTP over SSH, use the new tunnel command if the port changed. If the address lookup fails, run `forj deploy:status`. A second rollback can switch you back to the release you just replaced.
+
+Source deployments save the two most recent distinct Compose definitions in `_data/forj/production-releases.json`. Keep the generated image directories in `deploy/production/`. Recovery uses those binaries and the current production secrets. It leaves the source untouched. Fix or revert the source before deploying it again.
 
 If another checkout deployed a newer release, GoForj refuses to roll it back from stale history. Older containers without build labels also lack enough evidence for a verified rollback. Use the checkout that deployed the live release. If the CI runner is gone, deploy a known compatible revision with the original production settings. This starts a new local history. A fresh runner cannot reconstruct missing rollback artifacts from the host.
 
