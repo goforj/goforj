@@ -69,18 +69,19 @@ func TestDeploymentPreview(t *testing.T) {
 // TestDeploymentPreviewCommand keeps the suggested command copyable without making saved settings explicit.
 func TestDeploymentPreviewCommand(t *testing.T) {
 	writePreviewFixture(t, "cli, web_api")
-	check := func(want string, flags ...string) {
+	check := func(chooseHost bool, want string, flags ...string) {
 		t.Helper()
 		got := deploymentPreviewOutput(t, flags...)
-		if !strings.HasSuffix(got, "\n  "+want+"\n") || strings.Contains(got, "first-run prompts") {
+		if !strings.HasSuffix(got, "\n  "+want+"\n") || strings.Contains(got, "choose an SSH host") != chooseHost {
 			t.Errorf("expected %q as the last line:\n%s", want, got)
 		}
 	}
-	check("forj deploy")
-	check("forj deploy --host ops@shop:2222 --domain shop.example.com --ingress native --publish 9000:7000/tcp,9000:7000/udp --provision --grant-docker-access",
+	check(true, "forj deploy")
+	check(false, "forj deploy --no-interaction", "--no-interaction")
+	check(false, "forj deploy --host ops@shop:2222 --domain shop.example.com --ingress native --publish 9000:7000/tcp,9000:7000/udp --provision --grant-docker-access",
 		"--host", "ops@shop:2222", "--provision", "--grant-docker-access", "--domain", "shop.example.com", "--ingress", "native",
 		"--publish", "9000:7000/tcp", "--publish", "9000:7000/udp")
-	check("forj deploy --publish none --no-interaction --verbose", "--no-interaction", "--verbose", "--publish", "none")
+	check(false, "forj deploy --publish none --no-interaction --verbose", "--no-interaction", "--verbose", "--publish", "none")
 	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -89,8 +90,8 @@ func TestDeploymentPreviewCommand(t *testing.T) {
 	if err := saved.bindSource("ops@host"); err != nil {
 		t.Fatal(err)
 	}
-	check("forj deploy")
-	check("forj deploy --publish 8000:3000", "--publish", "8000:3000")
+	check(false, "forj deploy")
+	check(false, "forj deploy --publish 8000:3000", "--publish", "8000:3000")
 	revision := strings.Repeat("b", 40)
 	if got := (Cmd{Revision: revision, DryRun: true}).deployCommand(); got != "forj deploy --revision "+revision {
 		t.Fatal(got)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -85,31 +86,37 @@ func (c *CICmd) Run(ctx context.Context) error {
 	if c.On == "success" {
 		console.Infof("Deploy after %q succeeds on a push to %s", c.Workflow, c.Branch)
 	}
-	console.Infof("Use a trusted runner labeled forj-deploy with forj, Docker, build tools and SSH access")
-	console.Infof("A fresh checkout has no previous build for automatic rollback. To keep release history, use forj deploy:listen in a dedicated checkout")
-	console.Infof("Set FORJ_HOST to your SSH destination in the production environment")
+	console.Infof("Use a trusted self-hosted runner labeled forj-deploy with forj, Docker, build tools and SSH access")
 	if info, err := os.Lstat(deploymentDir + "/.env"); err != nil || !info.Mode().IsRegular() {
 		console.Infof("For a new stack, run forj deploy first. For an existing stack, restore deploy/production/.env from backup")
 	}
-	console.Infof("Store the contents of deploy/production/.env in its FORJ_PRODUCTION_ENV secret")
 	target, _ := deploymentDestination()
-	if target.Domain != "" {
-		console.Infof("Keep HTTPS by setting FORJ_DOMAIN=%s", target.Domain)
-	} else {
-		console.Infof("For managed HTTPS, set FORJ_DOMAIN to the public hostname")
-	}
-	if target.Ingress != "" && target.Ingress != "loopback" {
-		console.Infof("Set FORJ_INGRESS=%s to keep the saved ingress mode", target.Ingress)
-	} else {
-		console.Infof("Set FORJ_INGRESS if you use a specific ingress mode")
-	}
-	if target.Publish != "" {
-		console.Infof("Keep the public ports by setting FORJ_PUBLISH=%s", target.Publish)
-	} else {
-		console.Infof("For public TCP or UDP ports, set FORJ_PUBLISH to the complete comma-separated list")
-	}
+	target.printWorkflowSettings(os.Stdout)
+	console.Infof("A fresh checkout has no previous build for automatic rollback")
 	console.Infof("Review and commit %s to enable deployments", path)
 	return nil
+}
+
+// printWorkflowSettings lists the GitHub settings needed to reproduce this
+// destination without reading or displaying the production secret.
+func (target deploymentTarget) printWorkflowSettings(out io.Writer) {
+	host := "SSH destination (user@host)"
+	if _, err := deploymentDockerArgs(target.Host); err == nil && target.Host != "" {
+		host = target.Host
+	}
+	fmt.Fprintln(out, "\nGitHub environment · production")
+	fmt.Fprintln(out, "  Variable  FORJ_HOST            "+host)
+	fmt.Fprintln(out, "  Secret    FORJ_PRODUCTION_ENV  Contents of deploy/production/.env")
+	if target.Domain != "" {
+		fmt.Fprintln(out, "  Variable  FORJ_DOMAIN          "+target.Domain)
+	}
+	if target.Ingress != "" && target.Ingress != "loopback" {
+		fmt.Fprintln(out, "  Variable  FORJ_INGRESS         "+target.Ingress)
+	}
+	if target.Publish != "" {
+		fmt.Fprintln(out, "  Variable  FORJ_PUBLISH         "+target.Publish)
+	}
+	fmt.Fprintln(out)
 }
 
 // deploymentWorkflowLocation keeps Actions files at the Git worktree root and deployment in the Project.

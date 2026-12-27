@@ -117,36 +117,30 @@ type Cmd struct {
 func (c *Cmd) Define(cmd *command.Command) {
 	cmd.Name("deploy").Summary("Deploy this Project with Docker Compose")
 	cmd.Description(`Usage
-  forj deploy            Choose a host once, then deploy changes
-  forj deploy --dry-run  Preview Apps, routing and migrations offline
-  forj deploy:status     Check services, addresses and the live release
-  forj deploy --host deploy@server.example.com --domain shop.example.com
+  forj deploy                   Choose a host once, then ship changes
+  forj deploy --dry-run         Preview Apps, routing and migrations
+  forj deploy:status            Check health, URLs and rollback
+  forj --env production --help  List App commands and service controls
 
-After deployment
-  forj --env production --help
+Examples
+  forj deploy --host deploy@server.example.com --domain shop.example.com
+  forj deploy --publish 9000:7000/tcp --publish 9000:7000/udp
   forj --env production about
   forj --env production logs -f
-  forj deploy:rollback   Restore the previous compatible release
-  forj deploy:unroute    Remove HTTPS and keep services running
 
-Other deployment options
-  forj deploy:ci         Generate a GitHub Actions workflow
-  forj deploy:listen owner/shop
-  forj deploy:render --arch amd64
-  forj deploy --publish 9000:7000/tcp --publish 9000:7000/udp
-  forj deploy --domain shop.example.com --ingress native
-  forj deploy --domain shop.example.com --ingress pooled`)
-	cmd.Flag(&c.DryRun).Help("Preview Apps, routing and migrations without building, writing files or contacting the host")
-	cmd.Flag(&c.NoInteraction).Help("Use the saved destination or active Docker context without prompts")
-	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port] (defaults to saved host or active Docker context)")
+New HTTPS hosts use native GoForj Ingress. With --domain, use --ingress native
+or --ingress pooled to require a specific engine.`)
+	cmd.Flag(&c.DryRun).Help("Preview without builds, file changes or host access")
+	cmd.Flag(&c.NoInteraction).Help("Use the saved target or Docker context without prompts")
+	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port]. Skips setup prompts")
 	cmd.Flag(&c.Revision).Help("Require a clean checkout at this full Git commit ID")
-	cmd.Flag(&c.Domain).Help("Serve the default HTTP App over shared HTTPS on ports 80 and 443 (native Go on new hosts)")
-	cmd.Flag(&c.Ingress).In("loopback", "external", "native", "pooled").Help("Use loopback ports, an external proxy, or require a specific HTTPS engine with --domain (native or pooled)")
+	cmd.Flag(&c.Domain).Help("Serve the default App over HTTPS on ports 80 and 443")
+	cmd.Flag(&c.Ingress).In("loopback", "external", "native", "pooled").Help("Set HTTP routing or require a specific HTTPS engine")
 	deploymentPublishFlag(cmd, &c.Publish)
-	cmd.Flag(&c.Provision).Help("Install Docker if needed on an explicitly selected SSH host")
-	cmd.Flag(&c.GrantDockerAccess).Help("With --provision, grant the SSH login root-equivalent Docker group access")
-	cmd.Flag(&c.JSON).Help("Write a deployment report to stdout and progress to stderr")
-	cmd.Flag(&c.Verbose).Help("Stream Docker startup details and show recent logs if a temporary App fails readiness")
+	cmd.Flag(&c.Provision).Help("With --host, install Docker if needed")
+	cmd.Flag(&c.GrantDockerAccess).Help("With --provision, grant root-equivalent Docker access")
+	cmd.Flag(&c.JSON).Help("Write JSON to stdout and progress to stderr")
+	cmd.Flag(&c.Verbose).Help("Show Docker output and logs when readiness fails")
 }
 
 // Run targets the daemon's architecture even when the developer builds on another machine.
@@ -198,7 +192,8 @@ func (c *Cmd) Run(ctx context.Context) error {
 		return err
 	}
 	if c.DryRun {
-		return plan.preview(os.Stdout, *c, requested.deployCommand())
+		requested.DryRun = false
+		return plan.preview(os.Stdout, *c, requested.deployCommand(), requested.firstRun(target))
 	}
 	plan.reportExcluded()
 	if err := checkDeploymentCompose(ctx); err != nil {
@@ -379,7 +374,7 @@ func (c Cmd) report(ctx context.Context, plan *deploymentPlan, engine deployment
 			app.Address = endpoint
 			report.Apps[name] = app
 			if !c.JSON {
-				console.Infof("%s · http://%s (Docker host)", name, endpoint)
+				console.Infof("%s · %s (Docker host)", name, app.privateURL())
 			}
 			forwards = append(forwards, endpoint)
 		}
@@ -479,10 +474,20 @@ type deploymentReport struct {
 }
 
 type deploymentAppReport struct {
+	webUI        bool
 	Readiness    string   `json:"readiness,omitempty"`
 	InternalPort string   `json:"internal_port,omitempty"`
 	Roles        []string `json:"roles"`
 	Address      string   `json:"address,omitempty"`
+}
+
+// privateURL gives API developers a working first request even when the App
+// has no homepage. The JSON report keeps the host and port for automation.
+func (a deploymentAppReport) privateURL() string {
+	if a.webUI {
+		return "http://" + a.Address
+	}
+	return "http://" + a.Address + "/-/ready"
 }
 
 const deploymentDir = "deploy/production"
@@ -699,7 +704,7 @@ func (s *deploymentStack) addApp(app descriptor.App, c project.Components) {
 	if c.Scheduler {
 		roles = append(roles, "scheduler")
 	}
-	s.Roles[service] = deploymentAppReport{Roles: roles}
+	s.Roles[service] = deploymentAppReport{Roles: roles, webUI: c.WebUI}
 	volume := service + "-data"
 	s.Volumes[volume] = deploymentVolume{}
 	env := map[string]string{"APP_NAME": app.Name, "APP_ENV": "production", "APP_DEBUG": "0", "LIGHTHOUSE_ENABLED": "false"}

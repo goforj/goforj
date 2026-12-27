@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,27 @@ import (
 	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
+
+// TestDeploymentPrivateURL keeps the first link useful for both APIs and browser Apps.
+func TestDeploymentPrivateURL(t *testing.T) {
+	for _, webUI := range []bool{false, true} {
+		stack := newDeploymentStack("shop")
+		stack.addApp(descriptor.App{Name: "app", Runtimes: []descriptor.Runtime{{DefaultPort: 3000}}}, project.Components{WebAPI: true, WebUI: webUI})
+		app := stack.Roles["app"]
+		app.Address = "127.0.0.1:42001"
+		want := "http://" + app.Address
+		if !webUI {
+			want += "/-/ready"
+		}
+		if got := app.privateURL(); got != want {
+			t.Fatalf("Web UI %t: got %s, want %s", webUI, got, want)
+		}
+		raw, err := json.Marshal(app)
+		if err != nil || string(raw) != `{"roles":["http"],"address":"127.0.0.1:42001"}` {
+			t.Fatalf("unexpected deployment report: %s, %v", raw, err)
+		}
+	}
+}
 
 // TestDeploymentBundle checks private state and repeat rendering across Apps.
 func TestDeploymentBundle(t *testing.T) {

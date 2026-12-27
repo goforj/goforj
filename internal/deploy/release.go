@@ -512,7 +512,8 @@ and retry forj deploy:rollback after the requests finish.
 If the previous release is running but saving history failed, fix the write
 error and retry from the same checkout.
 
-After rollback, run forj deploy:status again to check the current ports.`)
+Rollback prints the current HTTP address when available. Use forj deploy:status
+to check service health and release history.`)
 }
 
 // Run checks daemon identity before changing the local binding or starting services.
@@ -560,7 +561,8 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 		if err := history.recordRollback(); err != nil {
 			return err
 		}
-		console.Successf("Saved the restored release of %s without restarting services", target.Project)
+		console.Successf("Saved restored release %s for %s without restarting services", history.Previous.summary().ID, target.Project)
+		history.Previous.printRestoredAccess(ctx, os.Stdout, dockerArgs, target.Host, services)
 		return nil
 	}
 	if err := history.verifyLiveRollback(id, state, pending.candidate != "", services); err != nil {
@@ -570,7 +572,7 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 	if err := history.rollback(ctx, target.Host, dockerArgs, pending); err != nil {
 		return err
 	}
-	console.Successf("Restored %s", target.Project)
-	console.Infof("Check current addresses with forj deploy:status")
+	console.Successf("Restored %s · release %s", target.Project, history.Previous.summary().ID)
+	history.Previous.printRestoredAccess(ctx, os.Stdout, dockerArgs, target.Host, nil)
 	return nil
 }

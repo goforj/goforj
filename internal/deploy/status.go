@@ -112,6 +112,9 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if target.Project == "" && h.Active.Project == "" {
+		return errors.New("no completed deployment in this checkout. Run forj deploy or wait for the first deployment to finish")
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	args, err := target.verifiedDocker(ctx, h.Active)
@@ -185,6 +188,8 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 				return fmt.Errorf("logs for %s: %w", svc.Service, err)
 			}
 		}
+	} else {
+		status.printLogHint(os.Stdout)
 	}
 	// Preserve the text command's failure signal after printing the available
 	// service diagnostics. JSON carries the failed check in rollback_reason.
@@ -409,16 +414,21 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 		if svc.RestartCount != nil && *svc.RestartCount > 0 {
 			state += fmt.Sprintf(" · restarts %d", *svc.RestartCount)
 		}
-		fmt.Fprintln(out, strings.TrimRight(fmt.Sprintf("  %-18s %s  %s", svc.Service, state, svc.Ports), " "))
+		ports := svc.Ports
+		if len(svc.HTTPAddresses) == 1 && !strings.Contains(ports, ",") {
+			// The HTTP line below already shows this mapping as a usable URL.
+			ports = ""
+		}
+		fmt.Fprintln(out, strings.TrimRight(fmt.Sprintf("  %-18s %s  %s", svc.Service, state, ports), " "))
 	}
 	if s.Domain != "" {
-		fmt.Fprintf(out, "HTTPS    https://%s  %s\n", s.Domain, strings.TrimSpace(s.Ingress+"  "+s.Upstream+"  "+s.RouteState))
+		fmt.Fprintf(out, "HTTPS    https://%s/-/ready  %s\n", s.Domain, strings.TrimSpace(s.Ingress+"  "+s.Upstream+"  "+s.RouteState))
 		if s.Certificate != nil {
 			fmt.Fprintf(out, "TLS      %s · expires %s\n", s.Certificate.Issuer, s.Certificate.Expires.UTC().Format(time.RFC3339))
 		} else if s.Ingress == "managed" && !s.needsRouteRepair() {
 			fmt.Fprintln(out, "TLS      certificate unavailable. Check DNS and ports 80 and 443, then retry forj deploy:status")
 		}
-	} else if !s.noHTTP {
+	} else if !s.noHTTP && s.Ingress != "loopback" {
 		fmt.Fprintln(out, "Ingress ", s.Ingress)
 	}
 	s.printAccess(out)
@@ -446,6 +456,10 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 		fmt.Fprintln(out, "Rollback", s.RollbackReason)
 	}
 	s.printRecovery(out, apps)
+}
+
+// printLogHint points to a restarting service first when logs were not already requested.
+func (s deploymentStatus) printLogHint(out io.Writer) {
 	for _, svc := range s.Services {
 		if svc.State == "restarting" || svc.RestartCount != nil && *svc.RestartCount > 0 {
 			fmt.Fprintf(out, "Logs     forj --env production logs -f %s\n", svc.Service)
@@ -521,17 +535,45 @@ func (s *deploymentStatus) resolveAccess(host string, release deploymentRelease)
 	s.Tunnel = deploymentTunnel(host, forwards)
 }
 
-// printAccess distinguishes private Docker host URLs from public HTTPS.
-func (s deploymentStatus) printAccess(out io.Writer) {
+// printAccess uses the readiness route because an API may have no homepage.
+func (s deploymentStatus) printAccess(out io.Writer) bool {
+	shown := false
 	for _, svc := range s.Services {
 		if svc.InternalPort != "" {
 			fmt.Fprintf(out, "HTTP     %s · internal port %s\n", svc.Service, svc.InternalPort)
+			shown = true
 		}
 		for _, endpoint := range svc.HTTPAddresses {
-			fmt.Fprintf(out, "HTTP     %s · http://%s (Docker host)\n", svc.Service, endpoint)
+			fmt.Fprintf(out, "HTTP     %s · http://%s/-/ready (Docker host)\n", svc.Service, endpoint)
+			shown = true
 		}
 	}
 	if s.Tunnel != "" {
 		fmt.Fprintln(out, "Tunnel  ", s.Tunnel)
+	}
+	return shown
+}
+
+// printRestoredAccess reports new loopback ports without turning a failed
+// address lookup into a failed rollback. Retrying could reverse the recovery.
+func (r deploymentRelease) printRestoredAccess(ctx context.Context, out io.Writer, args []string, host string, services []serviceStatus) {
+	if r.Domain != "" {
+		fmt.Fprintf(out, "HTTPS    https://%s/-/ready\n", r.Domain)
+		return
+	}
+	if services == nil {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		var err error
+		services, err = inspectDeploymentServices(ctx, args, r.Project, r.runtimeServices())
+		if err != nil {
+			fmt.Fprintln(out, "Check current addresses with forj deploy:status")
+			return
+		}
+	}
+	status := deploymentStatus{Ingress: r.Ingress, Services: slices.Clone(services)}
+	status.resolveAccess(host, r)
+	if !status.printAccess(out) && !status.noHTTP {
+		fmt.Fprintln(out, "Check current addresses with forj deploy:status")
 	}
 }

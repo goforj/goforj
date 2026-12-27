@@ -757,8 +757,15 @@ func testRollbackAfterHistoryFailure(t *testing.T, h deploymentHistory) {
 	if !strings.Contains(text, "finish the interrupted rollback") || strings.Contains(text, "Manage ") {
 		t.Fatalf("wrong recovery command: %s", text)
 	}
+	previous := console.Default()
+	t.Cleanup(func() { console.SetDefault(previous) })
+	var report strings.Builder
+	console.SetDefault(console.New(console.Config{Stdout: &report}))
 	if err := (&RollbackCmd{}).Run(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(report.String(), live[:12]) || strings.Contains(report.String(), next.ID[:12]) {
+		t.Fatalf("expected the restored release ID: %s", report.String())
 	}
 	saved, err := readDeploymentHistory()
 	if err != nil || saved.Active.ID != live || saved.Previous.ID != next.ID {

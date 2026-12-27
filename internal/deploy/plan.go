@@ -251,7 +251,7 @@ func (c Cmd) deployCommand() string {
 }
 
 // preview keeps offline checks independent of Docker, SSH, Wire and production secrets.
-func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string) error {
+func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost bool) error {
 	report := deploymentPreview{
 		Excluded: p.excluded, SavedTarget: p.savedHost,
 		SchemaVersion: 1, DryRun: true, Project: p.Name, Environment: "production",
@@ -297,7 +297,7 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string) error {
 		case "external":
 			fmt.Fprintf(&b, "  HTTP       Internal port %s for an external proxy\n", app.InternalPort)
 		case "loopback":
-			fmt.Fprintln(&b, "  HTTP       Private port on 127.0.0.1 on the Docker host")
+			fmt.Fprintln(&b, "  HTTP       Private port on the Docker host (127.0.0.1)")
 		}
 		if app.Database != "" {
 			fmt.Fprintf(&b, "  Database   %s (%s)\n", app.Database, app.DatabaseOwner)
@@ -337,6 +337,9 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string) error {
 		fmt.Fprintln(&b, "\n  Secrets    Generated offline. Deployment checks existing volumes before starting services.")
 	}
 	fmt.Fprintln(&b, "\nOffline preview. No files changed or hosts contacted.")
+	if chooseHost {
+		fmt.Fprintln(&b, "In a terminal, choose an SSH host or press Enter for the defaults above.")
+	}
 	fmt.Fprintf(&b, "To deploy, run\n  %s\n", next)
 	_, err := io.WriteString(out, b.String())
 	return err

@@ -153,6 +153,7 @@ echo "$COUNTS"`
 		}
 		var out strings.Builder
 		status.print(&out, apps)
+		status.printLogHint(&out)
 		for _, hint := range []string{"restarts 3", "restarts 5", "forj --env production logs -f worker"} {
 			if !strings.Contains(out.String(), hint) {
 				t.Fatal(out.String())
@@ -172,7 +173,7 @@ func TestDeploymentStatusHistory(t *testing.T) {
 	if err := json.NewEncoder(&out).Encode(s); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"missing", "Current", "Previous", "abcd", "certificate unavailable", "2026-12-24", "forj --env production up"} {
+	for _, want := range []string{"missing", "Current", "Previous", "abcd", "https://shop.test/-/ready", "certificate unavailable", "2026-12-24", "forj --env production up"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in %s", want, out.String())
 		}
@@ -220,7 +221,9 @@ func TestDeploymentRecoveryHints(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out strings.Builder
-			deploymentStatus{Services: tc.services}.print(&out, []string{"app"})
+			status := deploymentStatus{Services: tc.services}
+			status.print(&out, []string{"app"})
+			status.printLogHint(&out)
 			if strings.Contains(out.String(), "forj --env production up") != tc.start || strings.Contains(out.String(), "forj deploy:status --logs") != tc.logs {
 				t.Fatal(out.String())
 			}
@@ -366,7 +369,7 @@ esac`
 		}
 	}
 	check(StatusCmd{JSON: true, Logs: true}, "choose")
-	check(StatusCmd{}, "no matching release")
+	check(StatusCmd{}, "wait for the first deployment to finish")
 	stack := newDeploymentStack("shop")
 	stack.Domain = "shop.test"
 	if err := stack.bindSource("user@host"); err != nil {
@@ -381,7 +384,10 @@ esac`
 	t.Setenv("DAEMON", "daemon")
 	for _, mode := range []string{"ready", "legacy", "pending"} {
 		t.Setenv("MODE", mode)
-		check(StatusCmd{Logs: true}, "")
+		output := testkit.CaptureStdout(t, func() { check(StatusCmd{Logs: true}, "") })
+		if strings.Contains(output, "forj deploy:status --logs") || !strings.Contains(output, "app logs") {
+			t.Fatalf("expected logs without a redundant command: %s", output)
+		}
 		check(StatusCmd{JSON: true}, "")
 	}
 	t.Setenv("MODE", "invalid")
@@ -444,6 +450,60 @@ esac`
 	}
 }
 
+// TestRestoredAccess keeps a successful rollback usable even when the next
+// Docker query fails or the SSH host publishes a different port.
+func TestRestoredAccess(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	restore := func(release deploymentRelease, services []serviceStatus) string {
+		t.Helper()
+		var out strings.Builder
+		release.printRestoredAccess(t.Context(), &out, []string{"--host", "ssh://dev@host"}, "dev@host", services)
+		return out.String()
+	}
+	release := deploymentRelease{Project: "shop", Apps: []string{"app"}, Manifest: "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}
+	if got := restore(release, nil); !strings.Contains(got, "forj deploy:status") {
+		t.Fatalf("missing lookup fallback: %s", got)
+	}
+	release.Domain = "shop.test"
+	if got := restore(release, nil); got != "HTTPS    https://shop.test/-/ready\n" {
+		t.Fatalf("missing public URL: %s", got)
+	}
+	release.Domain = ""
+	services := []serviceStatus{{Service: "app", State: "running"}}
+	if got := restore(release, services); !strings.Contains(got, "forj deploy:status") {
+		t.Fatalf("missing port fallback: %s", got)
+	}
+	services[0].Ports = "127.0.0.1:42001->3000/tcp"
+	if got := restore(release, services); !strings.Contains(got, "http://127.0.0.1:42001/-/ready") || !strings.Contains(got, "ssh -N -L 127.0.0.1:42001:127.0.0.1:42001 dev@host") {
+		t.Fatalf("lost the retry's verified addresses: %s", got)
+	}
+	release.Ingress = "external"
+	if got := restore(release, services); !strings.Contains(got, "internal port 3000") || strings.Contains(got, "Tunnel") {
+		t.Fatalf("incorrect external proxy guidance: %s", got)
+	}
+	release.Ingress = ""
+	release.Manifest = "services: {app: {}}"
+	if got := restore(release, services); got != "" {
+		t.Fatalf("unexpected HTTP guidance for a worker: %s", got)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	const docker = `#!/bin/sh
+case "$*" in
+  "--host ssh://dev@host ps -a "*label=com.docker.compose.project=shop*) echo '{"service":"app","state":"running","ports":"127.0.0.1:43001->3000/tcp"}' ;;
+  *) exit 2 ;;
+esac`
+	if err := os.WriteFile(dir+"/docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	release.Manifest = "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"
+	if got := restore(release, nil); !strings.Contains(got, "http://127.0.0.1:43001/-/ready") || strings.Contains(got, "42001") {
+		t.Fatalf("missing current port on the selected host: %s", got)
+	}
+}
+
 // TestDeploymentAccess keeps private URLs tied to live App mappings after a port change.
 func TestDeploymentAccess(t *testing.T) {
 	release := deploymentRelease{Apps: []string{"app", "admin", "worker"}, Manifest: `services:
@@ -468,7 +528,7 @@ func TestDeploymentAccess(t *testing.T) {
 	if err != nil || !strings.Contains(string(raw), `"http_addresses":["127.0.0.1:41001"]`) || !strings.Contains(string(raw), `"tunnel":"ssh -N -L`) {
 		t.Fatalf("missing connection details: %s %v", raw, err)
 	}
-	urls := "HTTP     app · http://127.0.0.1:41001 (Docker host)\nHTTP     admin · http://127.0.0.1:41002 (Docker host)\n"
+	urls := "HTTP     app · http://127.0.0.1:41001/-/ready (Docker host)\nHTTP     admin · http://127.0.0.1:41002/-/ready (Docker host)\n"
 	if got := out.String(); got != urls+"Tunnel   ssh -N -L 127.0.0.1:41001:127.0.0.1:41001 -L 127.0.0.1:41002:127.0.0.1:41002 -p 2222 dev@host\n" {
 		t.Fatal(got)
 	}
@@ -477,6 +537,13 @@ func TestDeploymentAccess(t *testing.T) {
 	status.printAccess(&out)
 	if out.String() != urls {
 		t.Fatal(out.String())
+	}
+	out.Reset()
+	status.Ingress = "loopback"
+	status.print(&out, release.Apps)
+	if got := out.String(); !strings.Contains(got, urls) || strings.Contains(got, "Ingress ") || strings.Contains(got, "41002->") ||
+		!strings.Contains(got, "127.0.0.1:1->3000/udp") || !strings.Contains(got, "127.0.0.1:6->3306/tcp") {
+		t.Fatalf("duplicate HTTP details or missing custom bindings: %s", got)
 	}
 	out.Reset()
 	status = deploymentStatus{Ingress: "external", Services: []serviceStatus{{Service: "app", State: "running", Ports: "127.0.0.1:41001->3000/tcp"}}}

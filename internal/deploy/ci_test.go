@@ -12,6 +12,32 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// TestWorkflowSettings distinguishes required GitHub settings from optional saved routes.
+func TestWorkflowSettings(t *testing.T) {
+	var out strings.Builder
+	for _, host := range []string{"", "invalid host"} {
+		out.Reset()
+		deploymentTarget{Host: host, Ingress: "loopback"}.printWorkflowSettings(&out)
+		got := out.String()
+		for _, hint := range []string{"production", "Variable  FORJ_HOST", "user@host", "Secret    FORJ_PRODUCTION_ENV", "deploy/production/.env"} {
+			if !strings.Contains(got, hint) {
+				t.Errorf("missing %q in %s", hint, got)
+			}
+		}
+		if strings.Count(got, "FORJ_") != 2 || strings.Contains(got, "invalid host") {
+			t.Fatalf("unexpected settings: %s", got)
+		}
+	}
+	out.Reset()
+	target := deploymentTarget{Host: "ops@host:2222", Domain: "shop.example.com", Ingress: "native", Publish: "9000:app:3000/tcp"}
+	target.printWorkflowSettings(&out)
+	for key, value := range map[string]string{"FORJ_HOST": target.Host, "FORJ_DOMAIN": target.Domain, "FORJ_INGRESS": target.Ingress, "FORJ_PUBLISH": target.Publish} {
+		if !strings.Contains(strings.Join(strings.Fields(out.String()), " "), "Variable "+key+" "+value) {
+			t.Errorf("missing %s in %s", key, out.String())
+		}
+	}
+}
+
 // TestDeploymentWorkflow checks that every trigger releases exactly the checkout selected by the event.
 func TestDeploymentWorkflow(t *testing.T) {
 	for _, tc := range []struct{ on, event, sha string }{
