@@ -391,6 +391,10 @@ After a second checkout deployed a third release, the original checkout detected
 
 With SQLite, both the source and the copied bundle refused credentials from a new offline render against existing volumes, including a volume without Compose labels. Restoring the original production environment let the new checkout adopt the stack. A separate restore kept the original `dev.goforj.volume` identifier without Compose labels. Both the bundle and the source checkout started successfully.
 
+On a local Linux arm64 daemon, an old checkout without release history replaced a newer private HTTP App when given `forj --env production up --build`. The old HTTP response returned. After the fix, the [Compose test](../../scripts/test-compose-deployment.sh) checks that both the copied binding and the old bundle refuse that replacement. Replaying the commands preserved the newer container ID and response. An explicit `forj deploy` in the intended bundle still replaced the release.
+
+A two-App deployment packaged an App named `deploy` and answered `forj --env production -- deploy about --json`. After stopping and removing that App, deploying the remaining App prevented the old checkout from restarting the retired container. A separate fresh checkout with the original environment replaced an unchanged binary and had no earlier release for rollback. Repeating the same revision in that checkout preserved the container ID.
+
 ### Interrupted rollbacks and database recovery
 
 The December 26 SSH run on Linux amd64 checked 1,086 HTTPS responses per Project while Shop updated and rolled back alongside Ledger. The [Compose test](../../scripts/test-compose-deployment.sh) interrupted both traffic switches and stopped the temporary App before the client could save the restored release. A retry kept the restored container ID. A stale checkout could neither change the runner's services nor withdraw its route. After an interrupted route removal, the retry left Ledger and Shop's TCP port available.

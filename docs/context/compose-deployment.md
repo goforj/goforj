@@ -150,6 +150,8 @@ For [TCP or UDP](#publish-tcp-and-udp-ports), set the `FORJ_PUBLISH` variable to
 
 The generated workflow queues production deployments one at a time. For push and successful build triggers, the runner checks out the production branch and supplies the event commit as `forj deploy --revision SHA --json`. If a newer commit has reached that branch before checkout, the older event fails before Docker access. Published releases use the release commit directly. GoForj builds the selected commit in a temporary Git worktree so generated files stay out of the runner checkout. It checks the original checkout again before activation. Include all required source files in Git.
 
+The workflow restores the production environment from GitHub. Release history and previous builds stay in the checkout that deployed them. A fresh checkout can restart unchanged Apps and has no earlier build to restore automatically if startup fails. To recover, redeploy a compatible commit with the original production settings. To keep release history between builds, use a dedicated checkout with the [webhook listener](#receive-github-webhooks).
+
 ## Receive GitHub webhooks
 
 Use a dedicated clone on a trusted machine that has the Project's build tools, Docker access and read access to `origin`. Check out the production branch and run `forj deploy --host deploy@shop.example.com --revision "$(git rev-parse HEAD)"` there once. Add `--domain shop.example.com` for managed HTTPS. The revision flag isolates generated files in a temporary worktree and keeps the listener checkout clean. The receiver fast-forwards that checkout and uses the same saved host, environment and domain for subsequent deployments. Keep development work in another clone.
@@ -393,7 +395,9 @@ forj admin about
 forj logs --tail 20
 ```
 
-`up` runs Compose detached and waits for running or healthy services. `deploy` also requests a build. `start`, `stop`, `restart`, `logs`, and `ps` use Compose service names. `down` removes the stack and preserves named volumes. Use an explicit App prefix for App commands that share a lifecycle command name.
+`up` runs Compose detached and waits for running or healthy services. In a generated bundle, `up` and `up --build` stop if the host has a different release. To replace it, check the files in the new bundle and run `forj deploy` there. This builds the images and runs configured migrations before replacing Apps.
+
+`start`, `stop`, `restart`, `logs`, and `ps` use Compose service names. `down` removes the stack and preserves named volumes. Use an explicit App prefix for App commands that share a lifecycle command name.
 
 When the **App name** itself matches a command, put `--` before it. For an App named `logs`, run `forj -- logs about` in the bundle or `forj --env production -- logs about` in the source checkout. Plain `forj logs` in the bundle still reads service logs.
 
