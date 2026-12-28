@@ -4,7 +4,7 @@ Find the owning starterui package from the App's routes.go. Inspect layout.templ
 
 ### Navigation and history
 
-Extend appSidebar and appSidebarNavigation in layout.templ for workspace navigation. Preserve the sidebar trigger, active link with aria-current, keyboard access, desktop collapse and mobile dismissal. Use native links with real href destinations. Keep page identity and filters in server routes and query parameters. Verify a copied URL, refresh and history restoration.
+Extend appSidebar and appSidebarNavigation in layout.templ for workspace navigation. Preserve the sidebar trigger, active link with aria-current, keyboard access, desktop collapse and mobile dismissal. Use native links with real href destinations. Give each icon link an accessible name and a distinct icon. Put sidebar-text on expanded-only panels such as progress summaries so they disappear in the collapsed rail. Keep page identity and filters in server routes and query parameters. Verify a copied URL, refresh and history restoration.
 
 ### Forms and partial responses
 

@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 
 const [base, output, ...paths] = process.argv.slice(2)
-if (!base || !output || !paths.length) throw Error('Usage: node review.mjs BASE OUTPUT / [PATH...]')
+const requireSidebar = paths[0] === '--sidebar'
+if (requireSidebar) paths.shift()
+if (!base || !output || !paths.length) throw Error('Usage: node review.mjs BASE OUTPUT [--sidebar] / [PATH...]')
 const origin = new URL(base)
 if (!['http:', 'https:'].includes(origin.protocol) ||
     !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname) ||
@@ -61,6 +63,53 @@ async function launch(playwright) {
   }
 }
 
+// A closed mobile drawer can be absent from the DOM. Check the navigation
+// contract on desktop and exercise the starter trigger after the initial scan.
+async function reviewSidebar(page, result, output) {
+  const { sidebar, width, issues } = result
+  if (width < 1024) return
+  // Basecoat positions the nav inside a zero-height aside. A shadcn
+  // offcanvas wrapper shrinks to zero width after the trigger is clicked.
+  const shell = page.locator('[data-slot="sidebar"], #app-sidebar').first()
+  const templ = await shell.count() > 0 && await shell.getAttribute('id') === 'app-sidebar'
+  const visible = templ ? shell.locator('nav').first() : shell
+  if (!await visible.isVisible()) {
+    if (requireSidebar) issues.push('Missing starter sidebar')
+    return
+  }
+  // Vue's as-child composition may replace data-slot while preserving data-sidebar.
+  const links = shell.locator(templ
+    ? 'nav a[href]'
+    : 'a[href]:is([data-sidebar="menu-button"], [data-slot="sidebar-menu-button"])')
+  if (!await links.count() && (requireSidebar || await shell.locator('a[href]').count())) {
+    issues.push(templ ? 'Missing sidebar navigation links' : 'Missing SidebarMenuButton links')
+  }
+  const trigger = page.locator(templ
+    ? '[data-gf-sidebar-toggle]:visible'
+    : '[data-slot="sidebar-trigger"]:visible').first()
+  if (!await trigger.count()) return
+  const collapsed = node => node.dataset.state === 'collapsed' || !!node.closest('.sidebar-collapsed')
+  if (!await shell.evaluate(collapsed)) {
+    await trigger.click({ timeout: 3000 })
+    await page.waitForFunction(collapsed, await shell.elementHandle(), { timeout: 3000 })
+  }
+  sidebar.collapsedFile = result.file.replace('.png', '-collapsed.png')
+  await page.screenshot({ path: resolve(output, sidebar.collapsedFile), animations: 'disabled' })
+  if (await shell.getAttribute('data-collapsible') === 'offcanvas') return
+  const clipped = await shell.evaluate(node => {
+    for (const el of node.querySelectorAll('*')) {
+      if (el.clientWidth <= 1 || el.scrollWidth <= el.clientWidth + 1) continue
+      if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
+      const style = getComputedStyle(el)
+      if (style.textOverflow === 'ellipsis' || style.overflowX === 'auto' || style.overflowX === 'scroll') continue
+      if (Array.from(el.childNodes).some(child => child.nodeType === Node.TEXT_NODE && child.textContent.trim())) {
+        return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '')
+      }
+    }
+  })
+  if (clipped) issues.push('Clipped text in collapsed sidebar at ' + clipped)
+}
+
 await mkdir(output, { recursive: true, mode: 0o700 })
 try {
   const { playwright, axe } = await dependencies()
@@ -105,7 +154,7 @@ try {
         result.sidebar = await page.evaluate(() => ({
           shells: document.querySelectorAll('[data-slot="sidebar"], #app-sidebar').length,
           navigationLinks: document.querySelectorAll('#app-sidebar nav a[href]').length,
-          menuButtons: document.querySelectorAll('[data-slot="sidebar-menu-button"]').length,
+          menuButtons: document.querySelectorAll('[data-sidebar="menu-button"], [data-slot="sidebar-menu-button"]').length,
         }))
         await page.addScriptTag({ path: axe })
         issues.push(...await page.evaluate(async () => {
@@ -123,6 +172,7 @@ try {
           }
           return errors
         }))
+        await reviewSidebar(page, result, output)
       } catch (error) {
         issues.push(error.message)
       } finally {
