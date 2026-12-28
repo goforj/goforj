@@ -238,7 +238,13 @@ func TestStarterKitReuse(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing %s", name)
 		}
-		for _, want := range []string{tc.entry, tc.shell, "components.json", "src/components/ui", "src/style.css", "ask once", "unattended runs"} {
+		wantText := []string{tc.entry, tc.shell, "components.json", "src/components/ui", "src/style.css"}
+		if tc.kit == "vue" {
+			wantText = append(wantText, "reuse the installed kit", "SidebarMenuButton", "Vue Router", "neutral surfaces", "failed saves", "review.mjs")
+		} else {
+			wantText = append(wantText, "ask once", "unattended runs")
+		}
+		for _, want := range wantText {
 			if !strings.Contains(kit.Content, want) {
 				t.Errorf("%s missing %q", name, want)
 			}
@@ -402,6 +408,18 @@ func TestPersistenceGuidance(t *testing.T) {
 		}
 		if !strings.Contains(skill.Content, ModelPreparation) {
 			t.Errorf("%s lacks model preparation", name)
+		}
+	}
+}
+
+// TestVueSkillSelection keeps the Vue review tools out of other frontend kits.
+func TestVueSkillSelection(t *testing.T) {
+	for _, kit := range []string{"vue", "react", "templ-htmx", ""} {
+		names := RecommendedNames(project.Project{Name: "sample", FrontendKit: kit})
+		for _, workflow := range vueSkills {
+			if slices.Contains(names, workflow.Name) != (kit == "vue") {
+				t.Errorf("unexpected selection for %q: %s", kit, workflow.Name)
+			}
 		}
 	}
 }

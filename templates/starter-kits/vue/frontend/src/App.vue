@@ -1,16 +1,17 @@
 <template>
   <div class="app-shell min-h-screen w-full bg-background text-foreground">
     <SidebarProvider
+      v-if="routeReady"
       :style="{
         '--sidebar-width': 'calc(var(--spacing) * 72)',
         '--header-height': 'calc(var(--spacing) * 16)',
       }"
     >
-      <AppSidebar v-if="routeReady && !isPublicShell" :user="sidebarUser" @logout="handleLogout" @command="commandOpen = true" />
+      <AppSidebar v-if="!isPublicShell" :user="sidebarUser" @logout="handleLogout" @command="commandOpen = true" />
 
-      <SidebarInset :class="showLoginLayout ? 'main-surface-login' : 'main-surface'">
+      <SidebarInset :class="isPublicShell ? 'main-surface-login' : 'main-surface'">
         <header
-          v-show="routeReady && !isPublicShell"
+          v-if="!isPublicShell"
           data-slot="app-header"
           class="shrink-0 border-b border-border transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height)"
         >
@@ -33,7 +34,7 @@
           </div>
         </header>
 
-        <div :class="showLoginLayout ? 'flex flex-1' : 'main-content-area flex flex-1 flex-col gap-4 p-4 pt-4'">
+        <div :class="isPublicShell ? 'flex flex-1' : 'main-content-area flex flex-1 flex-col gap-4 p-4 pt-4'">
           <RouterView />
         </div>
       </SidebarInset>
@@ -72,7 +73,6 @@ const CommandMenu = defineAsyncComponent(() => import('./components/CommandMenu.
 const route = useRoute()
 const router = useRouter()
 const isPublicShell = computed(() => Boolean(route.meta.publicShell))
-const showLoginLayout = computed(() => !routeReady.value || isPublicShell.value)
 const pageTitle = computed(() => (route.meta?.title as string) || 'Dashboard')
 
 // Build the trail from the nav definition so a section and its child page read

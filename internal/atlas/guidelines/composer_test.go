@@ -103,6 +103,17 @@ func TestStarterKitGuidance(t *testing.T) {
 				}
 				return
 			}
+			if tc.kit == "vue" {
+				if strings.Contains(body, "ask once") {
+					t.Error("Vue should default to the installed kit")
+				}
+				for _, want := range []string{"goforj-frontend-app-builder", "goforj-shadcn-vue", "goforj-impeccable", "goforj-ui-quality-gates", "SidebarMenuButton", "neutral surfaces"} {
+					if !strings.Contains(body, want) {
+						t.Errorf("missing %q", want)
+					}
+				}
+				return
+			}
 			for _, want := range []string{"ask once", "existing frontend already selects reuse", "unattended runs", "custom design"} {
 				if !strings.Contains(body, want) {
 					t.Errorf("missing %q", want)

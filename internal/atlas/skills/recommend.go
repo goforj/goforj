@@ -58,6 +58,11 @@ func Recommended(p project.Project) []Skill {
 	}
 	if name, _ := StarterKitGuidance(p.FrontendKit); name != "" {
 		enabled[name] = true
+		if name == "goforj-vue-starter-kit" {
+			for _, workflow := range vueSkills {
+				enabled[workflow.Name] = true
+			}
+		}
 	}
 
 	out := []Skill{}
@@ -104,7 +109,7 @@ func hasComponent(p project.Project, part string) bool {
 func StarterKitGuidance(kit string) (name, guidance string) {
 	switch strings.ToLower(strings.TrimSpace(kit)) {
 	case "vue":
-		return "goforj-vue-starter-kit", vueDesign
+		return "goforj-vue-starter-kit", vueWorkflow + " " + vueDesign
 	case "react":
 		return "goforj-react-starter-kit", reactDesign
 	case "templ", "templ-htmx", "templ_htmx", "htmx":

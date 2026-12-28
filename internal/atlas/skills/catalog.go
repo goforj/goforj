@@ -54,7 +54,7 @@ func Catalog() []Skill {
 	for _, guide := range FrameworkGuides() {
 		catalog = append(catalog, guide.offlineSkill())
 	}
-	return catalog
+	return append(catalog, vueSkills...)
 }
 
 // Prompts returns workflow-oriented Copilot prompt templates.
@@ -442,8 +442,12 @@ Each App wires its routes, resource managers, logger, and inspect history into t
 // designChoice reserves the design question for new interfaces where the user has not chosen a direction.
 const designChoice = "For a new UI with no stated design preference, ask once before building screens. Name the available components and recommend extending the installed kit. Offer a custom design as the alternative. An instruction to use the existing frontend already selects reuse. Honor explicit choices without asking again. For incremental work or unattended runs, reuse the existing UI by default. Preserve routing, authentication, layout and theme unless the task calls for changes."
 
-// vueDesign identifies the controls to inspect before proposing a new Vue interface.
-const vueDesign = "Inspect the Vue starter's components.json and src/components/ui for shadcn-vue controls. " + designChoice
+// vueDesign keeps the starter defaults available when a client only installs guidelines.
+const vueDesign = "Inspect the Vue starter's components.json and src/components/ui for shadcn-vue controls. " +
+	"Follow explicit design requests. Otherwise reuse the installed kit without asking for a style choice. Preserve routing, authentication and existing themes. " +
+	"For new screens without a brand palette, keep the starter's neutral surfaces. Reserve color for actions, selection, status and artwork. " +
+	"For sidebar navigation extend AppSidebar.vue and NavMain.vue with SidebarMenuButton. Preserve collapse, keyboard and mobile behavior. " +
+	"Give each screen and record a Vue Router deep link. Test persistence, failed saves and retry, refresh and browser history on desktop and phone."
 
 // reactDesign identifies the controls to inspect before proposing a new React interface.
 const reactDesign = "Inspect the React starter's components.json and src/components/ui for shadcn/ui controls. " + designChoice
@@ -451,10 +455,8 @@ const reactDesign = "Inspect the React starter's components.json and src/compone
 // componentReuse keeps feature styling compatible with the installed design system.
 const componentReuse = "Read src/style.css and a working screen before editing. Use the local Button, Input, Dialog and other available controls. Compose missing features from those controls and existing theme tokens. A disabled showcase can still leave the components installed. Check the files before assuming anything is missing. Keep custom styles local to the feature. Verify the result in the existing layout and test keyboard navigation, theme switching and sign-in where enabled."
 
-const vueStarterKit = `
-# GoForj Vue Starter Kit
-
-` + vueDesign + `
+// vueStarterKit connects the local design and review skills to the installed App.
+var vueStarterKit = vueWorkflow + "\n\n" + vueDesign + "\n\n" + vueApplication + `
 
 Read src/main.ts, src/App.vue and src/router.ts. Add screens under src/views and extend the existing routes and navigation. Check src/components/AppSidebar.vue and src/components/PageHeader.vue before creating equivalents. Keep the router, theme initialization and stylesheet imports in src/main.ts unless the task requires changing them.
 
