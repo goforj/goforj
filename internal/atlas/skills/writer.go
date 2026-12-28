@@ -77,7 +77,7 @@ func planSkills(opts WriteOptions, overlays []ProjectSkill) ([]projection, error
 	for _, skill := range Recommended(opts.Project) {
 		if skill.Name == "goforj-ui-quality-gates" {
 			for _, file := range []string{"review.mjs", "tools-lock.json"} {
-				content, err := reviewFiles.ReadFile("vue/ui-quality-gates/" + file)
+				content, err := reviewFiles.ReadFile("frontend/ui-quality-gates/" + file)
 				if err != nil {
 					return nil, err
 				}
@@ -303,6 +303,14 @@ func title(name string) string {
 	switch name {
 	case "goforj-vue-starter-kit":
 		return "GoForj Vue Starter Kit"
+	case "goforj-react-starter-kit":
+		return "GoForj React Starter Kit"
+	case "goforj-templ-htmx-starter-kit":
+		return "GoForj templ and htmx Starter Kit"
+	case "goforj-shadcn-react":
+		return "GoForj shadcn/ui for React"
+	case "goforj-templ-components":
+		return "GoForj templ Components"
 	case "goforj-shadcn-vue":
 		return "GoForj shadcn-vue"
 	case "goforj-frontend-app-builder":

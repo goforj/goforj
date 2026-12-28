@@ -12,7 +12,7 @@ import (
 	"goforj.dev/internal/atlas/project"
 )
 
-// reviewAssets are the two supporting files added to the catalog by the Vue browser workflow.
+// reviewAssets are the two supporting files added to the catalog by the browser workflow.
 var reviewAssets = []string{
 	"goforj-ui-quality-gates/review.mjs",
 	"goforj-ui-quality-gates/tools-lock.json",
@@ -270,55 +270,59 @@ func TestSkillPreviewMatchesInstalledFiles(t *testing.T) {
 	}
 }
 
-// TestVueDesignWorkflows verifies a fresh client can resolve each playbook without a global installation.
-func TestVueDesignWorkflows(t *testing.T) {
-	for _, a := range agents.Builtins() {
-		t.Run(a.Name(), func(t *testing.T) {
-			opts := WriteOptions{
-				Root:    t.TempDir(),
-				Agent:   a,
-				Project: project.Project{Name: "example", FrontendKit: "vue"},
-				DryRun:  true,
-			}
-			preview, err := Write(opts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			opts.DryRun = false
-			paths, err := Write(opts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !slices.Equal(preview, paths) {
-				t.Fatal("preview and install disagree")
-			}
-			root := a.SkillsPath(opts.Root)
-			for _, name := range []string{"frontend-app-builder", "impeccable", "shadcn-vue", "ui-quality-gates"} {
-				id := "goforj-" + name
-				if !strings.Contains(vueWorkflow, id) {
-					t.Errorf("missing workflow step %s", id)
+// TestFrontendDesignWorkflows verifies a fresh client can resolve each playbook without a global installation.
+func TestFrontendDesignWorkflows(t *testing.T) {
+	for _, tc := range []struct{ kit, component string }{
+		{"vue", "shadcn-vue"},
+		{"react", "shadcn-react"},
+		{"templ_htmx", "templ-components"},
+	} {
+		for _, a := range agents.Builtins() {
+			t.Run(tc.kit+"/"+a.Name(), func(t *testing.T) {
+				opts := WriteOptions{Root: t.TempDir(), Agent: a, Project: project.Project{Name: "example", FrontendKit: tc.kit},
+					DryRun: true,
 				}
-				path := filepath.Join(root, id, "SKILL.md")
-				if a == agents.Copilot {
-					path = filepath.Join(root, id+".instructions.md")
+				preview, err := Write(opts)
+				if err != nil {
+					t.Fatal(err)
 				}
-				assertFile(t, path)
-			}
-			for _, ref := range reviewAssets {
-				target := filepath.Join(root, ref)
-				assertFile(t, target)
-				if !slices.Contains(paths, target) {
-					t.Errorf("missing ownership record for %s", ref)
+				opts.DryRun = false
+				paths, err := Write(opts)
+				if err != nil {
+					t.Fatal(err)
 				}
-			}
-			opts.PreviousFiles = paths
-			opts.Project.FrontendKit = "react"
-			if _, err := Write(opts); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := os.Stat(filepath.Join(root, "goforj-ui-quality-gates", "review.mjs")); !os.IsNotExist(err) {
-				t.Fatalf("stale Vue reference after kit switch: %v", err)
-			}
-		})
+				if !slices.Equal(preview, paths) {
+					t.Fatal("preview and install disagree")
+				}
+				root := a.SkillsPath(opts.Root)
+				_, guidance := StarterKitGuidance(tc.kit)
+				for _, name := range []string{"frontend-app-builder", "impeccable", tc.component, "ui-quality-gates"} {
+					id := "goforj-" + name
+					if !strings.Contains(guidance, id) {
+						t.Errorf("missing workflow step %s", id)
+					}
+					path := filepath.Join(root, id, "SKILL.md")
+					if a == agents.Copilot {
+						path = filepath.Join(root, id+".instructions.md")
+					}
+					assertFile(t, path)
+				}
+				for _, ref := range reviewAssets {
+					target := filepath.Join(root, ref)
+					assertFile(t, target)
+					if !slices.Contains(paths, target) {
+						t.Errorf("missing ownership record for %s", ref)
+					}
+				}
+				opts.PreviousFiles = paths
+				opts.Project.FrontendKit = ""
+				if _, err := Write(opts); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(filepath.Join(root, "goforj-ui-quality-gates", "review.mjs")); !os.IsNotExist(err) {
+					t.Fatalf("stale browser runner after kit switch: %v", err)
+				}
+			})
+		}
 	}
 }

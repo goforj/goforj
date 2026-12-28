@@ -54,7 +54,8 @@ func Catalog() []Skill {
 	for _, guide := range FrameworkGuides() {
 		catalog = append(catalog, guide.offlineSkill())
 	}
-	return append(catalog, vueSkills...)
+	catalog = append(catalog, frontendSkills...)
+	return append(catalog, componentSkills...)
 }
 
 // Prompts returns workflow-oriented Copilot prompt templates.
@@ -439,24 +440,27 @@ Use app/runtime identity when reasoning about logs and metrics:
 Each App wires its routes, resource managers, logger, and inspect history into the shared Lighthouse runtime. Look in the App's wiring for missing resources or inspects. Group metrics by App. Lighthouse is the operator UI; Atlas is the agent-facing guidance and read-only tool layer.
 `
 
-// designChoice reserves the design question for new interfaces where the user has not chosen a direction.
-const designChoice = "For a new UI with no stated design preference, ask once before building screens. Name the available components and recommend extending the installed kit. Offer a custom design as the alternative. An instruction to use the existing frontend already selects reuse. Honor explicit choices without asking again. For incremental work or unattended runs, reuse the existing UI by default. Preserve routing, authentication, layout and theme unless the task calls for changes."
-
-// vueDesign keeps the starter defaults available when a client only installs guidelines.
-const vueDesign = "Inspect the Vue starter's components.json and src/components/ui for shadcn-vue controls. " +
-	"Follow explicit design requests. Otherwise reuse the installed kit without asking for a style choice. Preserve routing, authentication and existing themes. " +
-	"For new screens without a brand palette, keep the starter's neutral surfaces. Reserve color for actions, selection, status and artwork. " +
+// vueDesign preserves starter defaults for clients with guidelines alone.
+var vueDesign = frontendWorkflow("goforj-shadcn-vue") +
+	" Inspect the Vue starter's components.json and src/components/ui for shadcn-vue controls. " +
 	"For sidebar navigation extend AppSidebar.vue and NavMain.vue with SidebarMenuButton. Preserve collapse, keyboard and mobile behavior. " +
-	"Give each screen and record a Vue Router deep link. Test persistence, failed saves and retry, refresh and browser history on desktop and phone."
+	"Give each screen and record a Vue Router deep link."
 
-// reactDesign identifies the controls to inspect before proposing a new React interface.
-const reactDesign = "Inspect the React starter's components.json and src/components/ui for shadcn/ui controls. " + designChoice
+// reactDesign points to the installed React shell and link components.
+var reactDesign = frontendWorkflow("goforj-shadcn-react") +
+	" Inspect the React starter's components.json and src/components/ui for shadcn/ui controls. " +
+	"Extend AppSidebar in src/App.tsx with SidebarMenuButton and React Router links. Keep collapse and mobile behavior. Give each destination a real URL."
+
+// templDesign keeps direct page requests and partial swaps consistent.
+var templDesign = frontendWorkflow("goforj-templ-components") +
+	" Extend the existing templ/htmx pages, shared layout and navigation in the owning App. " +
+	"Find layout.templ in the starterui package. Reuse Basecoat styles and appSidebarNavigation. Verify direct URLs, htmx swaps and full-page history restoration."
 
 // componentReuse keeps feature styling compatible with the installed design system.
 const componentReuse = "Read src/style.css and a working screen before editing. Use the local Button, Input, Dialog and other available controls. Compose missing features from those controls and existing theme tokens. A disabled showcase can still leave the components installed. Check the files before assuming anything is missing. Keep custom styles local to the feature. Verify the result in the existing layout and test keyboard navigation, theme switching and sign-in where enabled."
 
 // vueStarterKit connects the local design and review skills to the installed App.
-var vueStarterKit = vueWorkflow + "\n\n" + vueDesign + "\n\n" + vueApplication + `
+var vueStarterKit = vueDesign + "\n\n" + vueApplication + `
 
 Read src/main.ts, src/App.vue and src/router.ts. Add screens under src/views and extend the existing routes and navigation. Check src/components/AppSidebar.vue and src/components/PageHeader.vue before creating equivalents. Keep the router, theme initialization and stylesheet imports in src/main.ts unless the task requires changing them.
 
@@ -477,10 +481,8 @@ Load feature-local server data in the owning view/component or a colocated compo
 Keep fast requests visually stable: delay transient skeletons or spinners briefly so a response that resolves immediately does not flash a loading state. During refresh or revalidation, retain usable content until replacement data is ready. Render deliberate loading, error, empty, and ready states without adding an artificial delay after data has arrived.
 `
 
-const reactStarterKit = `
-# GoForj React Starter Kit
-
-` + reactDesign + `
+// reactStarterKit combines the shared workflow with React entry points.
+var reactStarterKit = reactDesign + `
 
 Read src/main.tsx and src/App.tsx. Extend the existing routes and navigation. Keep the router, theme initialization and stylesheet imports in src/main.tsx unless the task requires changing them.
 
@@ -503,8 +505,8 @@ Load feature-local server data in the owning route/component or a colocated hook
 Keep fast requests visually stable: delay transient skeletons or spinners briefly so a response that resolves immediately does not flash a loading state. During refresh or revalidation, retain usable content until replacement data is ready. Render deliberate loading, error, empty, and ready states without adding an artificial delay after data has arrived.
 `
 
-const templHTMXStarterKit = `
-# GoForj templ htmx Starter Kit
+// templHTMXStarterKit combines the shared workflow with server-rendered entry points.
+var templHTMXStarterKit = templDesign + `
 
 For the templ/htmx starter, start in 'internal/starterui/controller.go' for routes and 'internal/starterui/dashboard.templ' for the first page. Keep shared navigation in 'layout.templ'. Edit the .templ sources and let 'forj dev' or 'forj build' regenerate *_templ.go. Run 'go test ./internal/starterui' after a build.
 
