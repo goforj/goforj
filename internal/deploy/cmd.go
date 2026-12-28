@@ -708,7 +708,7 @@ func (s *deploymentStack) addApp(app descriptor.App, c project.Components) {
 	s.Roles[service] = deploymentAppReport{Roles: roles, webUI: c.WebUI}
 	volume := service + "-data"
 	s.Volumes[volume] = deploymentVolume{}
-	env := map[string]string{"APP_NAME": app.Name, "APP_ENV": "production", "APP_DEBUG": "0", "LIGHTHOUSE_ENABLED": "false"}
+	env := map[string]string{"FORJ_APP": app.Name, "APP_NAME": app.Name, "APP_ENV": "production", "APP_DEBUG": "0", "LIGHTHOUSE_ENABLED": "false"}
 	spec := map[string]any{
 		"restart": "unless-stopped",
 		// Rendering replaces this ownership marker with the service's build ID.
@@ -724,6 +724,8 @@ func (s *deploymentStack) addApp(app descriptor.App, c project.Components) {
 		port := fmt.Sprint(app.Runtimes[0].DefaultPort)
 		env["API_HTTP_HOST"] = "0.0.0.0"
 		env["API_HTTP_PORT"] = port
+		// Clear the higher-priority dotenv alias so Compose can still override API_HTTP_PORT.
+		env["PORT"] = ""
 		spec["ports"] = []string{"127.0.0.1::" + port}
 		spec["healthcheck"] = map[string]any{"test": []string{"CMD", "/app", "health", "--url", "http://127.0.0.1:" + port, "--fail"}, "interval": "5s", "timeout": "4s", "retries": 6}
 	}
@@ -742,8 +744,24 @@ func (s *deploymentStack) addApp(app descriptor.App, c project.Components) {
 			env["DB_DATABASE"] = "/data/_data/sqlite/app.db"
 		}
 	}
+	pinAppEnvironment(app.Name, env)
 	s.Services[service] = spec
 	s.Apps[app.Name] = map[string]string{"service": service, "binary": "/app"}
+}
+
+// pinAppEnvironment keeps App overlays aligned with the generated listener, runtime policy and data paths.
+// App identity is pinned directly because the runtime excludes it from App overlays.
+func pinAppEnvironment(name string, env map[string]string) {
+	prefix := project.AppEnvironmentPrefix(name)
+	if prefix == "" {
+		return
+	}
+	for key, value := range maps.Clone(env) {
+		if key == "FORJ_APP" {
+			continue
+		}
+		env[prefix+"_"+key] = value
+	}
 }
 
 // configureIngress preserves the same services, volumes and environment for any external proxy.

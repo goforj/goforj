@@ -36,6 +36,64 @@ func TestDeploymentPrivateURL(t *testing.T) {
 	}
 }
 
+// TestDeploymentManagedAppEnvironment keeps dotenv App overlays from changing generated production listeners and data paths.
+func TestDeploymentManagedAppEnvironment(t *testing.T) {
+	for _, name := range []string{"app", "admin", "customer-portal"} {
+		t.Run(name, func(t *testing.T) {
+			stack := newDeploymentStack("shop")
+			stack.addApp(descriptor.App{Name: name, Runtimes: []descriptor.Runtime{{DefaultPort: 3007}}}, project.Components{WebAPI: true, DatabaseSQLite: true})
+			env := stack.Services[name]["environment"].(map[string]string)
+			want := map[string]string{
+				"FORJ_APP": name, "APP_NAME": name, "APP_ENV": "production", "APP_DEBUG": "0", "LIGHTHOUSE_ENABLED": "false",
+				"API_HTTP_HOST": "0.0.0.0", "API_HTTP_PORT": "3007", "PORT": "",
+				"DB_DRIVER": "sqlite", "DB_DATABASE": "/data/_data/sqlite/app.db",
+			}
+			prefix := project.AppEnvironmentPrefix(name)
+			for key, value := range want {
+				if got, found := env[key]; !found || got != value {
+					t.Errorf("%s = %q (present: %t), want %q", key, got, found, value)
+				}
+				if prefix != "" && key != "FORJ_APP" {
+					if got, found := env[prefix+"_"+key]; !found || got != value {
+						t.Errorf("App overlay %s_%s = %q (present: %t), want %q", prefix, key, got, found, value)
+					}
+				}
+			}
+			expectedFields := len(want)
+			if prefix != "" {
+				expectedFields += len(want) - 1
+			}
+			if len(env) != expectedFields {
+				t.Fatalf("unexpected managed environment fields: %v", env)
+			}
+			ports := stack.Services[name]["ports"].([]string)
+			probe := stack.Services[name]["healthcheck"].(map[string]any)["test"].([]string)
+			if len(ports) != 1 || ports[0] != "127.0.0.1::"+env["API_HTTP_PORT"] || probe[4] != "http://127.0.0.1:"+env["API_HTTP_PORT"] {
+				t.Fatalf("listener, host publication and readiness disagree: %v %v", ports, probe)
+			}
+			migrationEnv := stack.Services["migrate_"+name]["environment"].(map[string]string)
+			if migrationEnv["DB_DATABASE"] != want["DB_DATABASE"] || prefix != "" && migrationEnv[prefix+"_DB_DATABASE"] != want["DB_DATABASE"] {
+				t.Fatal("migration does not use the managed App data path")
+			}
+		})
+	}
+
+	stack := newDeploymentStack("shop")
+	stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true})
+	env := stack.Services["worker"]["environment"].(map[string]string)
+	if env["FORJ_APP"] != "worker" || env["WORKER_APP_ENV"] != "production" || env["WORKER_APP_DEBUG"] != "0" {
+		t.Fatal("worker App overlays can change the generated production policy")
+	}
+	for _, key := range []string{"API_HTTP_HOST", "API_HTTP_PORT", "PORT", "DB_DRIVER", "DB_DATABASE"} {
+		if _, found := env[key]; found {
+			t.Errorf("worker unexpectedly manages %s", key)
+		}
+		if _, found := env["WORKER_"+key]; found {
+			t.Errorf("worker unexpectedly manages WORKER_%s", key)
+		}
+	}
+}
+
 // TestDeploymentBundle checks private state and repeat rendering across Apps.
 func TestDeploymentBundle(t *testing.T) {
 	t.Chdir(t.TempDir())
