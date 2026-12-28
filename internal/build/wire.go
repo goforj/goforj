@@ -8,16 +8,14 @@ import (
 	"path/filepath"
 
 	"goforj.dev/internal/commanddiag"
+	"goforj.dev/internal/coredeps"
 )
 
-// WireInstallCommand keeps the version identical for development and isolated builds.
-func WireInstallCommand(ctx context.Context) *exec.Cmd {
-	return exec.CommandContext(ctx, "go", "install", wireInstallTarget)
-}
-
-// InstallWire installs the pinned host tool in a caller-owned directory for the duration of a build.
+// InstallWire uses the generated App's Wire version for isolated render and deployment builds.
 func InstallWire(ctx context.Context, toolDir string) (string, error) {
-	install := WireInstallCommand(ctx)
+	const module = "github.com/goforj/wire"
+	target := module + "/cmd/wire@" + coredeps.MustVersionFor(module)
+	install := exec.CommandContext(ctx, "go", "install", target)
 	install.Env = os.Environ()
 	install.Env = append(install.Env, "GOBIN="+toolDir)
 	if out, err := install.CombinedOutput(); err != nil {

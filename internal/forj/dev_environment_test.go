@@ -19,42 +19,19 @@ import (
 	"goforj.dev/project"
 )
 
-// TestEnsureDevTools checks that an existing installation wins and a failed
-// installation stops startup before any development services launch.
-func TestEnsureDevTools(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX tool fixture")
-	}
-	root := t.TempDir()
-	t.Setenv("PATH", root)
-	const installer = `#!/bin/sh
-test "$1" = install && test "$2" = "$PIN" || exit 1
-printf '#!/bin/sh\n' >"$PATH/wire"
-/bin/chmod 700 "$PATH/wire"
-`
-	if err := os.WriteFile(filepath.Join(root, "go"), []byte(installer), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PIN", "unexpected-version")
-	if err := ensureDevTools(t.Context()); err == nil || !strings.Contains(err.Error(), "install wire") {
-		t.Fatalf("expected a failed Wire installation, got %v", err)
-	}
-	t.Setenv("PIN", "github.com/goforj/wire/cmd/wire@"+coredeps.MustVersionFor("github.com/goforj/wire"))
-	if err := ensureDevTools(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Join(root, "go")); err != nil {
-		t.Fatal(err)
-	}
-	if err := ensureDevTools(t.Context()); err != nil {
-		t.Fatalf("reinstalled an available Wire: %v", err)
-	}
-}
-
 const (
 	devEnvironmentHelperKey        = "GO_WANT_DEV_ENVIRONMENT_HELPER"
 	devEnvironmentWatcherHelperKey = "GO_WANT_DEV_ENVIRONMENT_WATCHER_HELPER"
 )
+
+// TestDevWireVersion keeps development in sync with generated Apps and deployment builds.
+func TestDevWireVersion(t *testing.T) {
+	const module = "github.com/goforj/wire"
+	want := module + "/cmd/wire@" + coredeps.MustVersionFor(module)
+	if wireInstallTarget != want {
+		t.Fatalf("development installs %s, generated Apps require %s", wireInstallTarget, want)
+	}
+}
 
 func TestDevEnvironmentPreservesInheritedValuesAcrossLoadReloadAndChildren(t *testing.T) {
 	if os.Getenv(devEnvironmentWatcherHelperKey) == "1" {
