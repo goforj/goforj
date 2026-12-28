@@ -14,7 +14,7 @@ templ baseHead(title string) {
 	<meta charset="UTF-8"/>
 	<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 	<title>{ title } · { appName }</title>
-	<link rel="icon" href="/goforj-tile-light.svg" type="image/svg+xml" data-theme-icon/>
+	<link rel="icon" href="/goforj-icon.svg" type="image/svg+xml"/>
 	<link rel="apple-touch-icon" href="/goforj-touch-icon.png" sizes="180x180"/>
 	<script>
 		(() => {
@@ -24,7 +24,6 @@ templ baseHead(title string) {
 				const dark = theme === "dark" || ((!theme || theme === "system") && systemDark);
 				document.documentElement.classList.toggle("dark", dark);
 				document.documentElement.style.colorScheme = dark ? "dark" : "light";
-				document.querySelector("[data-theme-icon]").href = dark ? "/goforj-tile-dark.svg" : "/goforj-tile-light.svg";
 				if (localStorage.getItem("sidebar-collapsed") === "true") {
 					document.documentElement.classList.add("sidebar-collapsed");
 				}
