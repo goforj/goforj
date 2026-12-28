@@ -211,7 +211,7 @@ func (c *DevCmd) Run() (resultErr error) {
 		return err
 	}
 
-	if err := ensureDevTools(); err != nil {
+	if err := ensureDevTools(runCtx); err != nil {
 		return err
 	}
 	if err := ensureBinDir(); err != nil {
@@ -3397,10 +3397,15 @@ func (l *soundLimiter) Allow() bool {
 	return true
 }
 
-// ensureDevTools installs required dev binaries if they're missing.
-func ensureDevTools() error {
-	if err := ensureTool("wire", build.WireInstallTarget); err != nil {
-		return err
+// ensureDevTools respects an existing Wire installation on the developer's PATH.
+func ensureDevTools(ctx context.Context) error {
+	if _, err := exec.LookPath("wire"); err == nil {
+		return nil
+	}
+	cmd := build.WireInstallCommand(ctx)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("install wire: %w", err)
 	}
 	return nil
 }
@@ -3409,27 +3414,6 @@ func ensureDevTools() error {
 func ensureBinDir() error {
 	if err := os.MkdirAll("bin", 0755); err != nil {
 		return fmt.Errorf("ensure bin directory: %w", err)
-	}
-	return nil
-}
-
-// ensureTool installs a CLI if it is missing from PATH.
-func ensureTool(name, module string) error {
-	if _, err := exec.LookPath(name); err == nil {
-		return nil
-	}
-
-	res, err := execx.Command("go", "install", module).
-		EnvInherit().
-		StdinReader(os.Stdin).
-		StdoutWriter(os.Stdout).
-		StderrWriter(os.Stderr).
-		Run()
-	if err != nil {
-		return fmt.Errorf("install %s: %w", name, err)
-	}
-	if !res.OK() {
-		return fmt.Errorf("install %s failed with exit code %d", name, res.ExitCode)
 	}
 	return nil
 }

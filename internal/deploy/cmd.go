@@ -822,7 +822,7 @@ func deploymentBuildPath(ctx context.Context) (string, func(), error) {
 		return "", nil, err
 	}
 	remove := func() { os.RemoveAll(dir) }
-	deploymentProgress.Actionf("Preparing %s", build.WireInstallTarget)
+	deploymentProgress.Actionf("Preparing Wire for this build")
 	if _, err := build.InstallWire(ctx, dir); err != nil {
 		remove()
 		return "", nil, err

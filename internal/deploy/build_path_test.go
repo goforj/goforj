@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	"goforj.dev/internal/build"
+	"goforj.dev/internal/coredeps"
 )
 
 // TestDeploymentBuildPath verifies that CI receives the pinned host tool only for the duration of the build.
@@ -17,7 +17,7 @@ func TestDeploymentBuildPath(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("PATH", root)
 	t.Setenv("TMPDIR", root)
-	t.Setenv("PIN", build.WireInstallTarget)
+	t.Setenv("PIN", "github.com/goforj/wire/cmd/wire@"+coredeps.MustVersionFor("github.com/goforj/wire"))
 	const script = `#!/bin/sh
 test "$1" = install && test "$2" = "$PIN" || exit 1
 case "$MODE" in
