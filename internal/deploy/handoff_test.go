@@ -158,6 +158,7 @@ esac`
 		{"retry-multiple-ports", "", "list find drain deploy publish drain stop remove", false},
 		{"recovered-multiple", "", multiple + "promote up deploy recover publish drain stop remove", true},
 		{"first", "", "list deploy publish", false},
+		{"first", "edit-list", "list", true},
 		{"override", "", "deploy publish", false},
 		{"unchanged", "", "list find deploy publish", false},
 		{"stale", "", "list find drain stop remove " + strings.TrimPrefix(normal, "list find "), false},
@@ -204,6 +205,9 @@ esac`
 				}
 			}
 			write("docker", docker)
+			if tc.mode == "override" {
+				write(deploymentDir+"/compose.override.yaml", "")
+			}
 			routes := `[{"project":"shop","domain":"shop.example.com","upstream":"shop-web:3000"}]`
 			previous := deploymentRelease{Daemon: "daemon", Project: "shop", Manifest: deploymentHeader + "services: {}", Binding: deploymentHeader, Inputs: fixtureReleaseInputs(t)}
 			// Spare capacity exposes accidental in-place filtering of the historical App list.
@@ -254,8 +258,6 @@ esac`
 				routes = "invalid"
 			case "unchanged":
 				next = previous
-			case "override":
-				write(deploymentDir+"/compose.override.yaml", "")
 			case "stale":
 				write("exists", "")
 			case "retry", "retry-multiple", "retry-multiple-ports":

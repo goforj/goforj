@@ -62,6 +62,7 @@ case "$*" in
 "exec forj-ingress ingress list") step list;echo '[{"project":"shop","domain":"shop.example.com","upstream":"shop-web:3000"}]';;
 "ps -aq "*)
  step find
+ if [ "$FAIL" = missing-env ]; then /bin/rm -f "$ROOT/deploy/production/.env"; fi
  if [ -e "$ROOT/started" ];then echo "$ID";fi;;
 "compose -p shop -f compose.yaml -f - build $BUILDS")
  test -z "${DB_INPUT:-}"
@@ -111,6 +112,8 @@ esac`
 		{"success", "", complete, false},
 		{"managed database and ports", "", strings.Replace(complete, "promote-migration", "promote-ports promote-migration", 1), false},
 		{"build", "build", "list find build untag", true},
+		{"connection added during route lookup", "edit-find", "list find", true},
+		{"production file removed during route lookup", "missing-env", "list find", true},
 		{"connection added during build", "edit-build", "list find build untag", true},
 		{"connection added during migration", "edit-wait", prep + "untag", true},
 		{"connection added during drain", "edit-drain", ready + "switch drain recover untag", true},
@@ -172,6 +175,9 @@ esac`
 			}
 			if strings.HasPrefix(tc.fail, "edit-") && (!strings.Contains(err.Error(), ".env") || !strings.Contains(err.Error(), "run forj deploy")) {
 				t.Fatalf("missing connection change guidance: %v", err)
+			}
+			if tc.fail == "missing-env" && !strings.Contains(err.Error(), ".env") {
+				t.Fatalf("missing production file diagnostics: %v", err)
 			}
 			expected := next
 			if tc.restore {

@@ -46,6 +46,9 @@ func (s deploymentStack) httpPort() string {
 // activateRouted keeps the public route independent of Compose's stop-before-start replacement.
 func (s deploymentStack) activateRouted(ctx context.Context, args []string, previous, next deploymentRelease, verbose bool, activate func(images []handoffImage, prepared *exec.Cmd) error) error {
 	regular := func() error {
+		if err := next.checkInputs(); err != nil {
+			return err
+		}
 		if err := activate(nil, nil); err != nil {
 			return err
 		}
@@ -94,16 +97,22 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	var images []handoffImage
 	var migrated *exec.Cmd
 	if id == "" {
+		if len(s.Migrations) > 0 {
+			s.handoffInputs, err = compose.ResolveInputs([]byte(next.Manifest), filepath.Join(deploymentDir, ".env"), len(args) > 0)
+			if err != nil {
+				return err
+			}
+		}
+		// Route discovery can outlast a settings edit. Check the migration inputs against the original release.
+		if err := next.checkInputs(); err != nil {
+			return err
+		}
 		var tags []string
 		images, tags = s.handoffImages(next)
 		if len(tags) > 0 {
 			defer removeHandoffTags(ctx, args, tags...)
 		}
 		if len(s.Migrations) > 0 {
-			s.handoffInputs, err = compose.ResolveInputs([]byte(next.Manifest), filepath.Join(deploymentDir, ".env"), len(args) > 0)
-			if err != nil {
-				return err
-			}
 			migrated, err = s.prepareMigratedHandoff(ctx, args, images, next.runtimeServices(), verbose)
 			if err != nil {
 				return err
