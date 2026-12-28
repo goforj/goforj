@@ -120,13 +120,14 @@ func (c *Cmd) Define(cmd *command.Command) {
   forj deploy                   Choose a host once, then ship changes
   forj deploy --dry-run         Preview Apps, routing and migrations
   forj deploy:status            Check health, URLs and rollback
-  forj --env production --help  List App commands and service controls
+  forj use production           Open a console for the deployed Project
+  forj use production --help    List App commands and service controls
 
 Examples
   forj deploy --host deploy@server.example.com --domain shop.example.com
   forj deploy --publish 9000:7000/tcp --publish 9000:7000/udp
-  forj --env production about
-  forj --env production logs -f
+  forj use production about
+  forj use production logs -f
 
 New HTTPS hosts use native GoForj Ingress. With --domain, use --ingress native
 or --ingress pooled to require a specific engine.`)
@@ -161,7 +162,7 @@ func (c *Cmd) Run(ctx context.Context) error {
 	}
 	target, err := deploymentDestination()
 	if errors.Is(err, errCustomDeployment) {
-		return fmt.Errorf("%w. Run forj --env production deploy to apply your Compose files", err)
+		return fmt.Errorf("%w. Run forj use production deploy to apply your Compose files", err)
 	}
 	if err != nil {
 		return err
@@ -358,7 +359,7 @@ func (c Cmd) report(ctx context.Context, plan *deploymentPlan, engine deployment
 		deploymentProgress.Infof("Check public access with curl -fsS https://%s/-/ready", stack.Domain)
 	}
 	if err != nil {
-		deploymentProgress.Infof("Services are running but %v. Check forj --env production ps", err)
+		deploymentProgress.Infof("Services are running but %v. Check forj use production ps", err)
 	}
 	var forwards []string
 	for _, name := range stack.HTTPApps {
@@ -394,7 +395,7 @@ func (c Cmd) report(ctx context.Context, plan *deploymentPlan, engine deployment
 		console.Infof("Open locally with %s", report.Tunnel)
 	}
 	console.Infof("Inspect with forj deploy:status")
-	console.Infof("Check the running App with %s", deploymentAbout("forj --env production", plan.Apps))
+	console.Infof("Open the deployment console with forj use production")
 	return nil
 }
 
@@ -526,7 +527,7 @@ type deploymentTarget struct {
 	Domain  string
 }
 
-var errCustomDeployment = errors.New("deploy/production.yml is user-owned. Inspect services with forj --env production ps")
+var errCustomDeployment = errors.New("deploy/production.yml is user-owned. Inspect services with forj use production ps")
 
 // deploymentDestination preserves a previous SSH selection and protects hand-written bindings.
 func deploymentDestination() (deploymentTarget, error) {

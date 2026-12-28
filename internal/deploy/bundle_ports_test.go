@@ -61,7 +61,7 @@ esac
 	if _, _, err := Dispatch([]string{"up", "--help"}, &help); err != nil || !strings.Contains(help.String(), "replace a different release with this bundle, run forj deploy here") {
 		t.Fatalf("missing replacement guidance: %s %v", help.String(), err)
 	}
-	if options, ok := Completions([]string{"deploy"}, ""); !ok || !slices.Contains(options, "--publish=none") {
+	if options, ok := Completions([]string{"deploy"}); !ok || !slices.Contains(options, "--publish=none") {
 		t.Fatalf("missing port withdrawal option: %v", options)
 	}
 	if _, _, err := Dispatch([]string{"up"}, io.Discard); !errors.Is(err, os.ErrNotExist) {

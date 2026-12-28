@@ -98,7 +98,7 @@ forj deploy
 forj deploy:status
 ```
 
-Run `forj deploy` again to ship edits to the saved host. Use `forj --env production about` to inspect the running App and `forj --env production logs -f` to follow its logs.
+Run `forj deploy` again to ship edits. Open the deployment console with `forj use production`. Run `ps`, `about` or `logs -f` there. Type `exit` to return to your shell. For a single command, run `forj use production about`.
 
 Back up `deploy/production/.env` privately. Restore it before deploying the same stack from another checkout.
 

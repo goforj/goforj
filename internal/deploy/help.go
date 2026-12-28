@@ -36,15 +36,17 @@ func isDeploymentOperation(name string) bool {
 
 // reservedAppName keeps help and completion consistent when the CLI owns the same name.
 func reservedAppName(prefix, name string) bool {
-	return isDeploymentOperation(name) || name == "help" || prefix == "forj" && name == "completion"
+	return isDeploymentOperation(name) || name == "help" ||
+		prefix == "forj" && (name == "completion" || name == "use") ||
+		prefix == "" && (name == "exit" || name == "use" || name == "forj")
 }
 
 // deploymentAppPrefix adds the App selector only when the command would otherwise be ambiguous.
 func deploymentAppPrefix(prefix, name string) string {
 	if reservedAppName(prefix, name) {
-		return prefix + " -- " + name
+		return strings.TrimSpace(prefix + " -- " + name)
 	}
-	return prefix + " " + name
+	return strings.TrimSpace(prefix + " " + name)
 }
 
 // deploymentAbout picks an executable example even when a Project has only named Apps
@@ -57,7 +59,7 @@ func deploymentAbout[T any](prefix string, apps map[string]T) string {
 	} else if namedAbout {
 		prefix = deploymentAppPrefix(prefix, project.DefaultAppName)
 	}
-	return prefix + " about"
+	return strings.TrimSpace(prefix + " about")
 }
 
 // normalizeAppHelp matches source-mode help for named Apps. The default binary
@@ -89,62 +91,71 @@ func deploymentHelpRequest(args []string) (string, bool) {
 	return args[0], isDeploymentOperation(args[0]) && (slices.Contains(args[1:], "--help") || slices.Contains(args[1:], "-h"))
 }
 
-// sourceProject keeps help and tab completion focused on the command that ships source edits.
-func (d composeDeployment) sourceProject(prefix string) bool {
-	return d.generated && prefix == "forj --env production"
-}
-
-// help is available before the first start, even on a workstation without Docker.
-func (d composeDeployment) help(out io.Writer, prefix, operation string) error {
+// help shares operation descriptions across scripts, bundles and the interactive prompt.
+func (d selectedDeployment) help(out io.Writer, operation string) error {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Compose deployment · %s · %s\n", d.Project, targetLabel(d.Host))
-	source := d.sourceProject(prefix)
-	if source && (operation == "" || operation == "deploy" || operation == "up") {
+	prefix := d.prefix
+	if prefix != "" {
+		fmt.Fprintf(&b, "Compose deployment · %s · %s\n", d.Project, targetLabel(d.Host))
+		prefix += " "
+	}
+	if d.saved && (operation == "" || operation == "deploy" || operation == "up") {
 		fmt.Fprintln(&b, "Run forj deploy from the Project root to ship source changes.")
 		if operation != "up" {
-			fmt.Fprintf(&b, "%s up uses the saved release.\n", prefix)
+			fmt.Fprintf(&b, "%sup uses the saved release.\n", prefix)
 		}
 	}
 	if operation != "" {
 		for _, op := range deploymentOperations {
-			if op.name == operation {
-				fmt.Fprintf(&b, "\n%s\n  %s\n", strings.TrimSpace(prefix+" "+op.name+" "+op.usage), op.summary)
+			if op.name == operation && !(d.saved && op.name == "deploy") {
+				fmt.Fprintf(&b, "\n%s\n  %s\n", strings.TrimSpace(prefix+op.name+" "+op.usage), op.summary)
 				break
 			}
 		}
 	} else {
-		fmt.Fprintf(&b, "\n%s COMMAND\n", prefix)
+		if prefix == "" {
+			fmt.Fprintln(&b, "Commands")
+		} else {
+			fmt.Fprintf(&b, "\n%sCOMMAND\n", prefix)
+		}
 		for _, op := range deploymentOperations {
-			if source && op.name == "deploy" {
+			if d.saved && op.name == "deploy" {
 				continue
 			}
 			fmt.Fprintf(&b, "  %-9s %s\n", op.name, op.summary)
 		}
-		fmt.Fprintln(&b, "\nApp commands")
-		fmt.Fprintf(&b, "  %s\n", deploymentAbout(prefix, d.Apps))
-		for _, name := range slices.Sorted(maps.Keys(d.Apps)) {
-			fmt.Fprintf(&b, "  %s --help\n", deploymentAppPrefix(prefix, name))
+		if prefix == "" {
+			fmt.Fprintln(&b, "  exit      Return to your shell")
 		}
-		fmt.Fprintf(&b, "\nFollow logs with %s logs -f\n", prefix)
+		fmt.Fprintln(&b, "\nApp commands")
+		fmt.Fprintf(&b, "  %s\n", deploymentAbout(d.prefix, d.Apps))
+		for _, name := range slices.Sorted(maps.Keys(d.Apps)) {
+			fmt.Fprintf(&b, "  %s --help\n", deploymentAppPrefix(d.prefix, name))
+		}
+		if prefix == "" {
+			fmt.Fprintln(&b, "\nFollow logs with logs -f. Press Ctrl+C to return to the prompt.")
+		} else {
+			fmt.Fprintf(&b, "\nFollow logs with %slogs -f\n", prefix)
+			if strings.HasPrefix(d.prefix, "forj use ") {
+				fmt.Fprintf(&b, "Open a deployment console with %s\n", d.prefix)
+			}
+		}
 	}
 	if operation == "" || operation == "deploy" || operation == "up" {
-		if d.portable(prefix) {
+		if d.portable(d.prefix) {
 			fmt.Fprintln(&b, "Use forj up to start this release. To replace a different release with this bundle, run forj deploy here.")
 			fmt.Fprintln(&b, "To ship source changes, run forj deploy in the Project root.")
 			fmt.Fprintln(&b, "To close ports from a previous bundle, use forj deploy --publish none in the new bundle without port mappings.")
 		}
-		if source && operation == "deploy" {
-			fmt.Fprintln(&b, "This command rebuilds the saved bundle and leaves source edits out.")
-		}
 		if d.generated && d.Publish != "" {
 			fmt.Fprintln(&b, "Use forj deploy --publish from the Project root to replace the public ports. Use --publish none to remove them.")
 		}
-		if source && operation == "up" {
-			fmt.Fprintf(&b, "After a portable render, %s up uses the saved release if production settings still match.\n", prefix)
-		} else if source && operation == "" {
+		if d.saved && operation == "up" {
+			fmt.Fprintf(&b, "After a portable render, %sup uses the saved release if production settings still match.\n", prefix)
+		} else if d.saved && operation == "" && prefix != "" {
 			fmt.Fprintln(&b, "Check service health and release history with forj deploy:status")
-		} else if !source && len(d.Migrations) > 0 {
-			fmt.Fprintf(&b, "Use %s deploy to run migrations before replacing Apps.\n", prefix)
+		} else if !d.saved && len(d.Migrations) > 0 {
+			fmt.Fprintf(&b, "Use %sdeploy to run migrations before replacing Apps.\n", prefix)
 		}
 	}
 	_, err := io.WriteString(out, b.String())
@@ -155,21 +166,17 @@ func (d composeDeployment) help(out io.Writer, prefix, operation string) error {
 func Hint(args []string, bound bool) string {
 	original := args
 	prefix := "forj"
-	switch {
-	case len(args) > 1 && args[0] == "--env":
-		prefix += " --env " + args[1]
+	if len(args) > 1 && args[0] == "use" {
+		prefix += " use " + args[1]
 		args = args[2:]
-	case len(args) > 0 && strings.HasPrefix(args[0], "--env="):
-		prefix += " --env " + strings.TrimPrefix(args[0], "--env=")
-		args = args[1:]
 	}
 	if len(args) == 0 {
 		return ""
 	}
 	if bound && args[0] == "deploy:status" {
-		if prefix == "forj --env production" {
+		if prefix == "forj use production" {
 			if deployment, err := selectDeployment(original); err == nil && deployment != nil && !deployment.generated {
-				return "Run forj --env production ps to inspect this Compose project."
+				return "Run forj use production ps to inspect this Compose project."
 			}
 			return "Run forj deploy:status from the Project root."
 		}
@@ -188,13 +195,13 @@ func Hint(args []string, bound bool) string {
 		case "status", "rollback", "unroute", "render", "ci", "listen":
 			return "Run forj deploy:" + args[1]
 		case "logs":
-			return "Run forj --env production logs -f"
+			return "Run forj use production logs -f"
 		}
 	}
 	switch args[0] {
 	case "deploy:logs", "deploy:log":
 		if !bound {
-			prefix = "forj --env production"
+			prefix = "forj use production"
 		}
 		return "Run " + prefix + " logs -f"
 	case "migrate:status":
@@ -203,41 +210,50 @@ func Hint(args []string, bound bool) string {
 	return ""
 }
 
-// Completions only suggests names from disk. Tab must never start Docker or execute an App.
-func Completions(args []string, prefix string) ([]string, bool) {
-	if len(args) == 1 && args[0] == "--env" || len(args) == 0 && strings.HasPrefix(prefix, "--env=") {
-		entries, _ := os.ReadDir("deploy")
-		var names []string
-		for _, entry := range entries {
-			name, ok := strings.CutSuffix(entry.Name(), ".yml")
-			if !ok || !entry.Type().IsRegular() || !project.IsSafeAppName(name) {
-				continue
-			}
-			if len(args) == 0 {
-				name = "--env=" + name
-			}
+// targetNames keeps the offline target list and shell completion in the same order.
+func targetNames() ([]string, error) {
+	entries, err := os.ReadDir("deploy")
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		name, ok := strings.CutSuffix(entry.Name(), ".yml")
+		if ok && entry.Type().IsRegular() && project.IsSafeAppName(name) {
 			names = append(names, name)
 		}
-		return names, true
+	}
+	return names, nil
+}
+
+// Completions only suggests names from disk. Tab must never start Docker or execute an App.
+func Completions(args []string) ([]string, bool) {
+	if len(args) == 1 && args[0] == "use" {
+		names, _ := targetNames()
+		return append(names, "--help"), true
 	}
 	d, err := selectDeployment(args)
 	if err != nil || d == nil {
 		return nil, err != nil
 	}
-	args = d.args
+	return d.completions(d.args), true
+}
+
+// completions uses the same set of Apps throughout a console session.
+func (d selectedDeployment) completions(args []string) []string {
 	if len(args) > 0 && args[0] == "--" {
 		if len(args) == 1 {
-			return slices.Sorted(maps.Keys(d.Apps)), true
+			return slices.Sorted(maps.Keys(d.Apps))
 		}
 		if _, ok := d.Apps[args[1]]; ok && len(args) == 2 {
-			return []string{"--help", "about"}, true
+			return []string{"--help", "about"}
 		}
-		return nil, true
+		return nil
 	}
 	if len(args) == 0 || len(args) == 1 && args[0] == "help" {
 		names := []string{"--help"}
 		for _, op := range deploymentOperations {
-			if op.name == "deploy" && d.sourceProject(d.prefix) {
+			if op.name == "deploy" && d.saved {
 				continue
 			}
 			names = append(names, op.name)
@@ -260,16 +276,16 @@ func Completions(args []string, prefix string) ([]string, bool) {
 				names = append(names, "about")
 			}
 		}
-		return names, true
+		return names
 	}
 	if len(args) != 1 {
-		return nil, true
+		return nil
 	}
 	if !isDeploymentOperation(args[0]) {
 		if _, ok := d.Apps[args[0]]; ok {
-			return []string{"--help", "about"}, true
+			return []string{"--help", "about"}
 		}
-		return nil, true
+		return nil
 	}
 	options := []string{"--help"}
 	switch args[0] {
@@ -284,12 +300,12 @@ func Completions(args []string, prefix string) ([]string, bool) {
 		if d.portable(d.prefix) {
 			options = append(options, "--publish=none")
 		}
-		return options, true
+		return options
 	case "down":
-		return options, true
+		return options
 	}
 	for _, app := range d.Apps {
 		options = append(options, app.Service)
 	}
-	return options, true
+	return options
 }

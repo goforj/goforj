@@ -85,7 +85,7 @@ func TestSavedLifecycleChecksLiveRelease(t *testing.T) {
 		if op == "unroute" {
 			return (&UnrouteCmd{}).Run(t.Context())
 		}
-		cmd, handled, err := Dispatch([]string{"--env", "production", op}, io.Discard)
+		cmd, handled, err := Dispatch([]string{"use", "production", op}, io.Discard)
 		if cmd != nil || !handled {
 			t.Errorf("%s escaped the deployment lock", op)
 		}
@@ -164,28 +164,26 @@ func TestPrivateStartWithoutHistory(t *testing.T) {
 	if err := os.WriteFile(binding.EnvFile, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, op := range []string{"up", "deploy"} {
-		for _, tc := range []struct{ live, want string }{
-			{strings.Repeat("f", 64), "live app service differs"},
-			{"failed", "proxy ps"},
-			{build, ""},
-		} {
-			t.Setenv("BUILD", tc.live)
-			started := false
-			err := operateSaved(t.Context(), binding, op, func(string) error {
-				started = true
-				return nil
-			})
-			if tc.want == "" {
-				if err != nil || !started {
-					t.Fatalf("%s failed for a matching build: %v", op, err)
-				}
-			} else if started || err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("%s with build %s: started=%t, err=%v", op, tc.live, started, err)
+	for _, tc := range []struct{ live, want string }{
+		{strings.Repeat("f", 64), "live app service differs"},
+		{"failed", "proxy ps"},
+		{build, ""},
+	} {
+		t.Setenv("BUILD", tc.live)
+		started := false
+		err := operateSaved(t.Context(), binding, "up", nil, func(string) error {
+			started = true
+			return nil
+		})
+		if tc.want == "" {
+			if err != nil || !started {
+				t.Fatalf("up failed for a matching build: %v", err)
 			}
-			if _, err := os.Stat("owner"); !os.IsNotExist(err) {
-				t.Fatalf("%s leaked the host lock", op)
-			}
+		} else if started || err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("up with build %s: started=%t, err=%v", tc.live, started, err)
+		}
+		if _, err := os.Stat("owner"); !os.IsNotExist(err) {
+			t.Fatalf("up leaked the host lock")
 		}
 	}
 	if err := os.Remove(binding.Files[0]); err != nil {
@@ -637,11 +635,11 @@ esac`)
 	binding := compose.Binding{Project: "shop", Files: []string{deploymentDir + "/compose.yaml"}, EnvFile: deploymentDir + "/.env"}
 	started := false
 	activate := func(string) error { started = true; return nil }
-	if err := operateSaved(t.Context(), binding, "up", activate); err == nil || !strings.Contains(err.Error(), "cannot verify") || started {
+	if err := operateSaved(t.Context(), binding, "up", nil, activate); err == nil || !strings.Contains(err.Error(), "cannot verify") || started {
 		t.Fatalf("old history replaced a labeled release: %v", err)
 	}
 	t.Setenv("BUILD", "")
-	if err := operateSaved(t.Context(), binding, "up", activate); err != nil || !started {
+	if err := operateSaved(t.Context(), binding, "up", nil, activate); err != nil || !started {
 		t.Fatalf("old bundle failed to start: %v", err)
 	}
 	t.Setenv("BUILD", build)

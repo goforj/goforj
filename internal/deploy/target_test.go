@@ -47,10 +47,10 @@ echo "$DAEMON"
 	write(deploymentDir+".yml", "custom")
 	write(".goforj.yml", "project_name: shop\n")
 	check("user-owned")
-	if err := (&StatusCmd{}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj --env production ps") || strings.Contains(err.Error(), "--env production deploy") {
+	if err := (&StatusCmd{}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj use production ps") || strings.Contains(err.Error(), "use production deploy") {
 		t.Fatalf("expected read-only status advice, got %v", err)
 	}
-	if err := (&Cmd{DryRun: true}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj --env production deploy") {
+	if err := (&Cmd{DryRun: true}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj use production deploy") {
 		t.Fatalf("missing custom binding advice: %v", err)
 	}
 	stack := newDeploymentStack("shop")
@@ -91,11 +91,9 @@ func TestVerifyDeploymentTarget(t *testing.T) {
 		}
 	}
 	check("")
-	for _, operation := range []string{"up", "deploy"} {
-		managed := compose.Binding{Project: "shop", Domain: "shop.example.com"}
-		if _, err := verifyTarget(t.Context(), managed, operation); err == nil || !strings.Contains(err.Error(), "no matching release") {
-			t.Fatalf("missing managed history for %s: %v", operation, err)
-		}
+	managed := compose.Binding{Project: "shop", Domain: "shop.example.com"}
+	if _, err := verifyTarget(t.Context(), managed, "up"); err == nil || !strings.Contains(err.Error(), "no matching release") {
+		t.Fatalf("missing managed history for up: %v", err)
 	}
 	for data, want := range map[string]string{
 		"{": "read " + releaseHistoryPath,
@@ -114,7 +112,7 @@ func TestVerifyDeploymentTarget(t *testing.T) {
 	}
 	t.Setenv("DAEMON", "prod")
 	check("")
-	managed := compose.Binding{Project: "shop", Host: "deploy@host", Domain: "shop.example.com"}
+	managed.Host = "deploy@host"
 	if _, err := verifyTarget(t.Context(), managed, "up"); err == nil || !strings.Contains(err.Error(), "does not match the managed route") {
 		t.Fatalf("unrelated release accepted for managed up: %v", err)
 	}

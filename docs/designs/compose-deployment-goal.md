@@ -33,17 +33,19 @@ The [prototype guide](../context/compose-deployment.md) describes current behavi
 
 ## Completion evidence
 
+Command examples use the current CLI syntax. Results describe the revisions tested.
+
 Keep the tested revision, operating system, command transcript, prompt count, observed endpoint or job result, recovery evidence and cleanup outcome for each scenario. Use disposable guests for host changes. Preserve CI runner accounts, caches, other workloads and user data. Record any unavailable external prerequisite as an open check. Close the goal only after the full user journeys pass.
 
 ### Production bundle, 1e556e94
 
-- On macOS arm64 with a Linux Docker daemon, `forj deploy` took zero prompts for four generated Projects. Two HTTP Apps returned 200 from `/-/ready`. A SQLite Project with storage, jobs and scheduling started after migrations. A PostgreSQL Project reached readiness after fixing the internal database port. A Vue starter served its homepage and ran seven authentication migrations. `forj --env production migrate --dry-run` reported zero pending. Removed the four stacks, test volumes and local service images.
+- On macOS arm64 with a Linux Docker daemon, `forj deploy` took zero prompts for four generated Projects. Two HTTP Apps returned 200 from `/-/ready`. A SQLite Project with storage, jobs and scheduling started after migrations. A PostgreSQL Project reached readiness after fixing the internal database port. A Vue starter served its homepage and ran seven authentication migrations. `forj use production migrate --dry-run` reported zero pending. Removed the four stacks, test volumes and local service images.
 - Built the two-App Project with `forj deploy:render --arch amd64`. In a disposable Debian 13 guest with Compose 2.26.1, `docker compose up -d --build --wait` started both services healthy. `forj about --json` and `forj admin about --json` reported production. `forj deploy` left both container IDs unchanged. Removed the stack, guest and staging directory.
 - The integration tests for repeat Linux rendering and the full Vue multi-App build passed. Full production deployments are recorded below. Worker execution, scheduler ownership and failure recovery still need runtime checks.
 
 ### One-command provisioning
 
-A second disposable Debian 13 amd64 guest started without Docker. From a macOS arm64 checkout, `forj deploy --host deployer@HOST:PORT --provision --grant-docker-access` installed Docker, verified a fresh non-root SSH session and started two healthy Apps with zero prompts. The lab SSH relay kept the guest private. Both `forj --env production app about --json` and `forj --env production admin about --json` reported production. Both forwarded readiness URLs returned HTTP 200. Plain `forj deploy` reused the destination without prompting and retained both container IDs. A deliberately broken App build exited with the source location, preserved both IDs and left `about` working. The guest, disks, ephemeral SSH key and staging directory were removed.
+A second disposable Debian 13 amd64 guest started without Docker. From a macOS arm64 checkout, `forj deploy --host deployer@HOST:PORT --provision --grant-docker-access` installed Docker, verified a fresh non-root SSH session and started two healthy Apps with zero prompts. The lab SSH relay kept the guest private. Both `forj use production app about --json` and `forj use production admin about --json` reported production. Both forwarded readiness URLs returned HTTP 200. Plain `forj deploy` reused the destination without prompting and retained both container IDs. A deliberately broken App build exited with the source location, preserved both IDs and left `about` working. The guest, disks, ephemeral SSH key and staging directory were removed.
 
 ### Shared HTTPS
 
@@ -51,11 +53,11 @@ A disposable Debian 13 amd64 guest hosted two independent Projects. The first us
 
 ### Release recovery
 
-After the shared ingress change in `fbd579f9`, a two-App deployment on the local Linux arm64 daemon exercised two recovery paths. A deliberately failing health command caused `forj deploy` to exit nonzero, restore the prior generated definitions and return both services to healthy status. The admin container stayed up. The default App changed loopback ports during replacement. A subsequent healthy binary emitted a revision marker through `forj --env production about --json`. After `forj deploy:rollback`, that marker disappeared and the environment remained production. Recovery currently excludes migrations, changed inputs and topology changes. It rebuilds from saved contexts and allows downtime.
+After the shared ingress change in `fbd579f9`, a two-App deployment on the local Linux arm64 daemon exercised two recovery paths. A deliberately failing health command caused `forj deploy` to exit nonzero, restore the prior generated definitions and return both services to healthy status. The admin container stayed up. The default App changed loopback ports during replacement. A subsequent healthy binary emitted a revision marker through `forj use production about --json`. After `forj deploy:rollback`, that marker disappeared and the environment remained production. Recovery currently excludes migrations, changed inputs and topology changes. It rebuilds from saved contexts and allows downtime.
 
 ### Automation output
 
-Following release recovery commit `464f74ad`, a generated SQLite Project produced identical parseable reports with `forj deploy --json` and `forj deploy --json --verbose`. The reported loopback endpoint returned 200 and the HTTP, worker and scheduler roles matched startup logs. `forj --env production queue:hello-test` produced ten greetings using the command's local queue processing. This leaves cross-process delivery and scheduler ownership to verify. Removed the test stack and volume.
+Following release recovery commit `464f74ad`, a generated SQLite Project produced identical parseable reports with `forj deploy --json` and `forj deploy --json --verbose`. The reported loopback endpoint returned 200 and the HTTP, worker and scheduler roles matched startup logs. `forj use production queue:hello-test` produced ten greetings using the command's local queue processing. This leaves cross-process delivery and scheduler ownership to verify. Removed the test stack and volume.
 
 ### GitHub Actions and commit selection
 
@@ -67,13 +69,13 @@ Following GitHub workflow commit `8c245436`, launched `forj deploy:listen lab/pr
 
 ### External ingress and consumer compatibility
 
-GoForj owns the deployment contract. Ship is a downstream consumer. Keep framework behavior useful independently of Ship. A two-App fixture deployed with `forj deploy --ingress external` and then `forj deploy --json` kept both ports internal, reported 3000 and 3001, and routed `forj --env production admin about` to production. Both Apps kept their original environment file contract.
+GoForj owns the deployment contract. Ship is a downstream consumer. Keep framework behavior useful independently of Ship. A two-App fixture deployed with `forj deploy --ingress external` and then `forj deploy --json` kept both ports internal, reported 3000 and 3001, and routed `forj use production admin about` to production. Both Apps kept their original environment file contract.
 
 A temporary compatibility test against Ship `76d1352` ran the unchanged GoForj Compose definition and both image contexts through the existing Compose executor with a synthetic environment file. Both Apps reported production. Ship's full-profile focused Docker test passed using its normal Go module cache after the temporary module cache failed to resolve existing dependencies. Removed the test worktree. This verifies the executor only. End-user Ship integration belongs downstream.
 
 ### Existing PostgreSQL
 
-After external ingress commit `954bd50d`, deployed a PostgreSQL Project on Linux arm64 with a separately managed PostgreSQL 16 service. Only the migration and App services were in the generated stack. The external database contained the migrations table, the App returned 200 at `/-/ready` and `forj --env production migrate --dry-run` found no pending migrations. After removing the stack, the external service still accepted connections. Removed the isolated database and test network.
+After external ingress commit `954bd50d`, deployed a PostgreSQL Project on Linux arm64 with a separately managed PostgreSQL 16 service. Only the migration and App services were in the generated stack. The external database contained the migrations table, the App returned 200 at `/-/ready` and `forj use production migrate --dry-run` found no pending migrations. After removing the stack, the external service still accepted connections. Removed the isolated database and test network.
 
 ### Development lifecycle
 
@@ -89,13 +91,13 @@ Changing the Vue binary and forcing the migration entrypoint to exit 23 reproduc
 
 Following `301e9165`, two independent source checkouts targeted the same Linux arm64 Docker daemon. A 25-second migration held the first deployment open. The second refused to activate and the first finished and removed its lock. The same checks cover lock ownership changes and cancellation in the Docker fixture.
 
-In the Vue Project, a test job took nine seconds and the scheduler emitted a timestamp and container hostname every second. The log showed five consecutive ticks from one owner, one active job at `forj --env production stop app`, job completion and a clean exit. Retaining the completed migration container fixed a missing dependency during `start app`. The exit-23 test still preserved the old App. After restart, `about` failed while health was starting and succeeded once healthy. Removed the stack and its volumes.
+In the Vue Project, a test job took nine seconds and the scheduler emitted a timestamp and container hostname every second. The log showed five consecutive ticks from one owner, one active job at `forj use production stop app`, job completion and a clean exit. Retaining the completed migration container fixed a missing dependency during `start app`. The exit-23 test still preserved the old App. After restart, `about` failed while health was starting and succeeded once healthy. Removed the stack and its volumes.
 
-A fresh Debian 13 amd64 guest ran a SQLite Project with HTTP, worker and scheduler roles using one `forj deploy --host deployer@HOST:PORT --provision --grant-docker-access --json` command and no prompts. After reboot the kernel boot ID changed, the original container returned to healthy and a test file survived on its data volume. Source `forj --env production about --json` succeeded and `forj --env production migrate --dry-run` reported zero pending changes.
+A fresh Debian 13 amd64 guest ran a SQLite Project with HTTP, worker and scheduler roles using one `forj deploy --host deployer@HOST:PORT --provision --grant-docker-access --json` command and no prompts. After reboot the kernel boot ID changed, the original container returned to healthy and a test file survived on its data volume. Source `forj use production about --json` succeeded and `forj use production migrate --dry-run` reported zero pending changes.
 
 ### Interrupted upload and certificate renewal
 
-On the rebooted guest, interrupted a changed binary transfer after 512 KiB by closing the lab SSH relay during Compose build. BuildKit reported an unexpected EOF while loading the build context. The running App stayed healthy, the data marker remained and the lock was gone. One `forj deploy --json` retry installed the changed binary. The revision marker appeared in `forj --env production about --json` and the data marker survived. `forj deploy:rollback` refused the migration-backed history. In a separate clean two-App Git checkout, two deployments with the same `--revision` produced identical JSON reports. Removed the local stack and volumes.
+On the rebooted guest, interrupted a changed binary transfer after 512 KiB by closing the lab SSH relay during Compose build. BuildKit reported an unexpected EOF while loading the build context. The running App stayed healthy, the data marker remained and the lock was gone. One `forj deploy --json` retry installed the changed binary. The revision marker appeared in `forj use production about --json` and the data marker survived. `forj deploy:rollback` refused the migration-backed history. In a separate clean two-App Git checkout, two deployments with the same `--revision` produced identical JSON reports. Removed the local stack and volumes.
 
 Deployed with `--domain ledger.localhost` and verified HTTPS against Caddy's local root. Added a guest-only alias for the same route with a 45-second local certificate and a five-second renewal interval. Applying the interval by live reload let the test certificate expire. Starting the proxy with that interval renewed the certificate with 20 seconds remaining. The served serial changed and both trusted HTTPS probes returned 200. The short interval and alias were confined to the lab. Removed the guest, disks, ephemeral key and staging directory.
 
@@ -161,7 +163,7 @@ Built the pooled image from [GoForj Ingress 8e0f933](https://github.com/goforj/i
 
 Changed the response at `/api/v1/hello` and ran `forj deploy` without the image variable. A client opened a fresh verified TLS connection for each request. It received 400 responses from the first release and 304 from the second. All 704 returned HTTP 200. A repeat deployment preserved the App container ID and both release IDs. A candidate that exited before readiness left the second release healthy. The second Project reused the proxy and could not claim the first hostname.
 
-Ran `forj deploy:rollback` and checked the restored release ID and original response over HTTPS. The SSH tunnel printed by `forj deploy:status` reached the correct App before and after its port changed. Stopping the second App left the first ready. Running `forj --env production up` restored the second. Restarting the proxy preserved both routes and the first certificate's serial number. Withdrawing one route left its App accessible over SSH and the other Project reachable over HTTPS.
+Ran `forj deploy:rollback` and checked the restored release ID and original response over HTTPS. The SSH tunnel printed by `forj deploy:status` reached the correct App before and after its port changed. Stopping the second App left the first ready. Running `forj use production up` restored the second. Restarting the proxy preserved both routes and the first certificate's serial number. Withdrawing one route left its App accessible over SSH and the other Project reachable over HTTPS.
 
 This run exercised the native proxy with a private authority. The public Let's Encrypt checks above used the released GoForj Ingress image.
 
@@ -173,17 +175,17 @@ On December 25, 2026, tested the deployment changes in `8769f9b8` from macOS arm
 forj deploy --host deploy@server.example.com --provision --dry-run
 forj host:provision deploy@server.example.com --dry-run
 forj deploy --host deploy@server.example.com --provision --json
-forj --env production ps
-forj --env production about
-forj --env production app hello:world
-forj --env production route:list
+forj use production ps
+forj use production about
+forj use production app hello:world
+forj use production route:list
 ```
 
 The first command needed no Docker or SSH connection. The second inspected the host. The third took 39 seconds with no prompts or manual changes. The API returned `Hello, World!`. Three unchanged deployments kept the container and port. Their median time was 17.37 seconds. With OpenSSH connection sharing enabled for the test, the median of three more was 9.19 seconds. The CLI left the user's SSH settings alone.
 
-Copied the bundle and Linux CLI to the host without source. The bundle's `forj --help`, `forj ps`, `forj about --json`, `forj app route:list --json`, logs, stop, up and down commands worked. A checkout bound to a different Docker daemon rejected both `forj --env production ps` and a repeat `forj deploy`. An explicit SSH destination worked with conflicting development environment variables.
+Copied the bundle and Linux CLI to the host without source. The bundle's `forj --help`, `forj ps`, `forj about --json`, `forj app route:list --json`, logs, stop, up and down commands worked. A checkout bound to a different Docker daemon rejected both `forj use production ps` and a repeat `forj deploy`. An explicit SSH destination worked with conflicting development environment variables.
 
-With a native GoForj Ingress test image and a private CA, clients made 5,120 verified HTTPS requests during a local update on the Debian host, a failed startup, `forj --env production up`, and an update from macOS over SSH. All returned 200 with the expected release bodies. The rejected update preserved the serving container, image and descriptors. A separate local test exposed eight 502 responses during rollback. After the fix, three rollbacks served 3,500 successful requests, including two runs with broken source. The released v0.1.0 proxy also passed an update and rollback with 2,532 successful requests.
+With a native GoForj Ingress test image and a private CA, clients made 5,120 verified HTTPS requests during a local update on the Debian host, a failed startup, `forj use production up`, and an update from macOS over SSH. All returned 200 with the expected release bodies. The rejected update preserved the serving container, image and descriptors. A separate local test exposed eight 502 responses during rollback. After the fix, three rollbacks served 3,500 successful requests, including two runs with broken source. The released v0.1.0 proxy also passed an update and rollback with 2,532 successful requests.
 
 To repeat the HTTPS test on an isolated Docker daemon, load a trusted GoForj Ingress image and run the following from the framework checkout. The test creates a Project under `/tmp`, issues a private certificate, checks the response during replacement and rollback, withdraws the route, then removes its test resources. It publishes no host ports. It refuses to run alongside an existing managed proxy.
 
@@ -204,7 +206,7 @@ The script times a second deployment of the same Git revision. It checks that th
 On December 25, 2026, repeated the following checks from macOS arm64 against local Linux containers.
 
 - With `a5c455ce`, deployed a PostgreSQL Project that also ran a worker and scheduler. A conflicting shell setting did not override the generated database password. The migration exited successfully. Stopping and starting the App left the background roles running.
-- A separate named `admin` App connected to an existing PostgreSQL 16 container on a private network. The shell supplied conflicting host, port, username, database and password values. Both the migration and the App used the production file. The override still resolved the network name from the shell. The two HTTP Apps were healthy. Both `forj --env production admin migrate --dry-run` and the bundle's `forj admin migrate --dry-run` completed.
+- A separate named `admin` App connected to an existing PostgreSQL 16 container on a private network. The shell supplied conflicting host, port, username, database and password values. Both the migration and the App used the production file. The override still resolved the network name from the shell. The two HTTP Apps were healthy. Both `forj use production admin migrate --dry-run` and the bundle's `forj admin migrate --dry-run` completed.
 - A fresh deployment clone exposed a regression in the second revision check. The build created an image directory before its ignore rules were present. Commit `3c8e53de` creates the existing rules before staging the first image. The HTTPS test now clones a disposable Git repository, deploys the exact revision and checks for a clean worktree. With the fix, 452 verified requests succeeded on the native image built from [GoForj Ingress e263b5e](https://github.com/goforj/ingress/commit/e263b5e). Another 465 succeeded with the released v0.1.0 image.
 - From a dedicated clone, ran `forj deploy --revision "$(git rev-parse HEAD)" --json` and `forj deploy:listen example/ci-probe`. A local Git origin and signed GitHub workflow fixtures exercised the default successful-build trigger. A failed build returned 204. A superseded success returned 202 and left the live release unchanged. The current success returned 202 and deployed the exact commit. Redelivery during the build and after restarting the listener returned 204. Rollback and redeployment restored the expected response and revision each time.
 - In a separate private deployment without HTTPS, a startup failure returned exit status 1 and no JSON on stdout. The last healthy response returned after automatic recovery, with both release records unchanged. The complete failed attempt took 13.7 seconds.
@@ -219,7 +221,7 @@ Removed the test containers, volumes, networks and Project images. The signed ev
 On December 25, 2026, tested `607326d8` on macOS arm64 and Debian 13 amd64. The Debian node ran Docker 26.1.5 and Compose 2.26.1.
 
 - Put an older Project without the generated bundle ignore rules under `production apps/shop` in Git. The old revision check treated the generated bundle’s `.gitignore` as a local edit. With `b50111b8`, two local `forj deploy --revision "$(git rev-parse HEAD)" --json` runs returned identical reports. An uncommitted Compose override still blocked deployment. A dry run left the Git index byte-for-byte unchanged even after touching a tracked file.
-- Deployed that Project from a Mac to the Debian host with `--host` and `--revision`. From a second clone with no production credentials, the deployment stopped before activation. After restoring `deploy/production/.env`, the retry preserved the release ID, healthy container ID and published port. Both `forj --env production about --json` and the explicit `app about` form reported production. The SSH tunnel from status reached `/-/ready`.
+- Deployed that Project from a Mac to the Debian host with `--host` and `--revision`. From a second clone with no production credentials, the deployment stopped before activation. After restoring `deploy/production/.env`, the retry preserved the release ID, healthy container ID and published port. Both `forj use production about --json` and the explicit `app about` form reported production. The SSH tunnel from status reached `/-/ready`.
 - Before the change, a fresh controller could generate different credentials for existing data. After the change, removing the file from a known deployment blocked preview, render and deployment. A fresh clone with no history also stopped when only the Docker volume remained after `down`. Restoring the file was sufficient to deploy again.
 - The HTTPS test now checks this second checkout after `down`. The Debian run verified 370 HTTPS responses using native ingress `e263b5e`. Local Linux containers on macOS verified 456 responses with that image and 519 with v0.1.0. All three runs rejected the second checkout and restarted the original stack.
 
@@ -227,9 +229,9 @@ Verified removal of the disposable Projects' resources and deployment locks. The
 
 ### Managed restart after a portable render
 
-On December 25, 2026, a managed deployment reproduced a loss of HTTPS after `forj deploy:render` followed by `forj --env production up`. The App container was healthy, but the portable Compose definition had dropped the original host's ingress network.
+On December 25, 2026, a managed deployment reproduced a loss of HTTPS after `forj deploy:render` followed by `forj use production up`. The App container was healthy, but the portable Compose definition had dropped the original host's ingress network.
 
-With `87d41d7c`, the repeatable test rendered a bundle for an external proxy. The source checkout's `up` kept the healthy container and the original HTTPS response. After `down` and `up`, the recreated App served the same response. The portable Compose file remained byte-for-byte identical. An attempt to rebuild the different bundle with `forj --env production deploy` stopped and directed the operator to `forj deploy` at the Project root.
+With `87d41d7c`, the repeatable test rendered a bundle for an external proxy. The source checkout's `up` kept the healthy container and the original HTTPS response. After `down` and `up`, the recreated App served the same response. The portable Compose file remained byte-for-byte identical. An attempt to rebuild the different bundle stopped and directed the operator to `forj deploy` at the Project root.
 
 The rest of the test verified 365 HTTPS responses on Debian 13 with Compose 2.26.1 and native ingress `e263b5e`. On macOS with Linux containers, the same sequence verified 436 responses with the native build and 448 with v0.1.0. All three runs removed their disposable stacks.
 
@@ -248,7 +250,7 @@ Every repeat deploy used 16 Docker CLI calls, down from 18. GoForj skipped `dock
 
 Stopping the proxy after disconnecting its Project network exposed a delay in v0.1.0. NGINX served a valid certificate before it could resolve the App again. Three runs returned 502 immediately after deployment. With `d3f771a3`, all three returned 200 on the first request. During recovery the CLI checks `/-/ready` through the local HTTPS listener with the domain's certificate. Healthy repeat deploys skip that check.
 
-On Debian, `103d8949` verified 366 HTTPS responses during updates and rollback with v0.1.0 and 360 with native ingress. Both runs also checked that a stopped App suggested `forj --env production up` in the checkout and `forj up` in the bundle.
+On Debian, `103d8949` verified 366 HTTPS responses during updates and rollback with v0.1.0 and 360 with native ingress. Both runs also checked that a stopped App suggested `forj use production up` in the checkout and `forj up` in the bundle.
 
 ### Restoring a partial database backup
 
@@ -272,7 +274,7 @@ forj deploy --host deploy@shop.example.com --domain shop.example.com --ingress n
 
 The CLI verified [ingress 55c7aad](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3), built its native target and selected the resulting image by ID on Linux arm64 and Debian amd64 over SSH. A test adapter checked the bootstrap arguments and used an isolated network, private ACME directory and disposable storage in place of the public sockets and shared volume. Both deployments verified TLS and reused the proxy on the next `forj deploy`. These checks used a private issuer.
 
-The HTTPS test at `8a37ecaf` verified 465 responses locally and 1,018 over SSH during replacement, failed startup and rollback. It then served the same App through HTTPS and a private TCP test listener. After `forj deploy:unroute`, the TCP listener still reached the App through `forj --env production up`. The next `forj deploy --publish none` removed the listener and left the App running. A separate run with the released v0.1.0 proxy verified 482 HTTPS responses on arm64.
+The HTTPS test at `8a37ecaf` verified 465 responses locally and 1,018 over SSH during replacement, failed startup and rollback. It then served the same App through HTTPS and a private TCP test listener. After `forj deploy:unroute`, the TCP listener still reached the App through `forj use production up`. The next `forj deploy --publish none` removed the listener and left the App running. A separate run with the released v0.1.0 proxy verified 482 HTTPS responses on arm64.
 
 The [transport test](../../scripts/test-compose-ports.sh) starts a private Project, then publishes TCP and UDP on the same host port. It uses Compose's `!override` tag to bind only to loopback and Python 3 on the Docker host for the test client. The Debian run used Compose 2.26.1.
 
@@ -284,7 +286,7 @@ scripts/test-compose-ports.sh --soak-minutes 240 deploy@lab.example.com
 
 Use `--soak-minutes` to keep testing after the planned proxy restart. Each second, the client opens a new TCP connection and checks a UDP reply. A second UDP sender reuses one source port every ten seconds, longer than the proxy's five-second idle timeout. The test checks each sender's sequence number and fails if either container restarts or changes during the soak.
 
-Each host verified 50 TCP responses and 50 UDP replies across repeat deployment, restart and two rejected attempts to deploy without publication settings. One checkout had no history and the other had an earlier private release. The repeat kept the App, proxy and credentials unchanged. Removing the mappings left no transport container or network. The App still reported production through `forj --env production app about`.
+Each host verified 50 TCP responses and 50 UDP replies across repeat deployment, restart and two rejected attempts to deploy without publication settings. One checkout had no history and the other had an earlier private release. The repeat kept the App, proxy and credentials unchanged. Removing the mappings left no transport container or network. The App still reported production through `forj use production app about`.
 
 On both hosts, a second Project with a compile error tried to claim the same TCP and UDP ports. Each attempt reported the occupied port and Docker container before compilation. It left no deployment bundle, credentials or saved destination. The original Project kept both listeners. This check covers existing Docker bindings when the new Project has no Compose override. Docker resolves races and bindings held by other processes at startup.
 
@@ -311,7 +313,7 @@ The client verified 435 HTTPS responses on Linux arm64 and 1,021 on Debian amd64
 
 A separate fixture deployed a web App alongside a scheduler App named `game`. The game listened on port 7000 for both TCP and UDP. Each host verified 60 binary TCP exchanges of 131,079 bytes with a client half-close and 60 UDP echoes. Only `game` and `forj-ports` joined the transport network.
 
-The game kept answering when the web App stopped. `forj game about` selected the named App from the deployment directory and `forj --env production game about` did the same from the source checkout. After `forj deploy --publish none`, the game still ran privately.
+The game kept answering when the web App stopped. `forj game about` selected the named App from the deployment directory and `forj use production game about` did the same from the source checkout. After `forj deploy --publish none`, the game still ran privately.
 
 ### Two Projects during replacement and rollback
 
@@ -359,7 +361,7 @@ scripts/test-compose-deployment.sh --sqlite forj-ingress:native
 scripts/test-compose-deployment.sh --sqlite forj-ingress:native deploy@lab.example.com
 ```
 
-The test rejects a migration and an App that exits before readiness. It runs `forj --env production up` after each failure and checks that the original container still serves its response. Restoring the generated files leaves the database schema in place. Releases with migrations still require an explicit recovery plan.
+The test rejects a migration and an App that exits before readiness. It runs `forj use production up` after each failure and checks that the original container still serves its response. Restoring the generated files leaves the database schema in place. Releases with migrations still require an explicit recovery plan.
 
 ### Restore a native HTTPS host
 
@@ -368,7 +370,7 @@ On December 26, 2026, two disposable Debian 13 amd64 guests started without Dock
 ```sh
 forj deploy --host deploy@first.example.com --provision --grant-docker-access --domain shop.example.com --ingress native --json
 forj deploy:status
-forj --env production about
+forj use production about
 ```
 
 The first deployment took 68 seconds with no prompts or infrastructure edits. It installed Docker 26.1.5 and Compose 2.26.1, built native Ingress from the pinned Go module and obtained a trusted Let's Encrypt certificate. HTTP redirected with 308. An external client verified the certificate and readiness, then fetched the greeting over HTTP/1.1 and HTTP/2.
@@ -391,9 +393,9 @@ After a second checkout deployed a third release, the original checkout detected
 
 With SQLite, both the source and the copied bundle refused credentials from a new offline render against existing volumes, including a volume without Compose labels. Restoring the original production environment let the new checkout adopt the stack. A separate restore kept the original `dev.goforj.volume` identifier without Compose labels. Both the bundle and the source checkout started successfully.
 
-On a local Linux arm64 daemon, an old checkout without release history replaced a newer private HTTP App when given `forj --env production up --build`. The old HTTP response returned. After the fix, the [Compose test](../../scripts/test-compose-deployment.sh) checks that both the copied binding and the old bundle refuse that replacement. Replaying the commands preserved the newer container ID and response. An explicit `forj deploy` in the intended bundle still replaced the release.
+On a local Linux arm64 daemon, an old checkout without release history replaced a newer private HTTP App when given `forj use production up --build`. The old HTTP response returned. After the fix, the [Compose test](../../scripts/test-compose-deployment.sh) checks that both the copied binding and the old bundle refuse that replacement. Replaying the commands preserved the newer container ID and response. An explicit `forj deploy` in the intended bundle still replaced the release.
 
-A two-App deployment packaged an App named `deploy` and answered `forj --env production -- deploy about --json`. After stopping and removing that App, deploying the remaining App prevented the old checkout from restarting the retired container. A separate fresh checkout with the original environment replaced an unchanged binary and had no earlier release for rollback. Repeating the same revision in that checkout preserved the container ID.
+A two-App deployment packaged an App named `deploy` and answered `forj use production -- deploy about --json`. After stopping and removing that App, deploying the remaining App prevented the old checkout from restarting the retired container. A separate fresh checkout with the original environment replaced an unchanged binary and had no earlier release for rollback. Repeating the same revision in that checkout preserved the container ID.
 
 ### Interrupted rollbacks and database recovery
 
@@ -416,3 +418,21 @@ On December 26, 2026, the [managed HTTPS tests](https://github.com/goforj/ingres
 On the same host, the optional pooled build missed 27,883 of 681,000 requests under slow-upstream pressure. Matching the per-route connection limit to the listener's 2,048 connections eliminated misses in the follow-up trial. Both runs used the same two-CPU, 256 MiB limits.
 
 The CLI preserves existing proxies and warns about NGINX route changes. A [maintenance cutover](https://github.com/goforj/ingress/blob/960870e5b029ff52b99b2363ebdc46239f46c971/docs/migrate-nginx.md) on Linux arm64 with a private issuer served both domains after migration and after rollback. Go obtained new certificates. NGINX retained its original certificate cache.
+
+### Deployment console on macOS and Linux
+
+On December 28, 2026, a macOS arm64 client built from the console changes on top of `efa687f1` deployed a generated HTTP App to the Debian amd64 lab node over SSH. The test used external routing and published no host ports.
+
+```sh
+forj deploy --host docker@HOST --ingress external --no-interaction --json
+forj use
+forj use production ps
+forj use production about --json
+forj use production
+```
+
+Inside the console, `ps` showed the healthy App. Both `about --json` and `app about --json` reported `production` despite a different local `APP_ENV`. The console also ran `forj route:list`. Ctrl+C stopped `logs -f app` and returned to the same prompt. Enter canceled a restart. Typing the target name instead of the Compose project name canceled `down`. After an approved restart the App became healthy again. After `exit`, plain `forj about --json` reported `local`.
+
+Two independent local Compose projects, `qa-eu` and `qa-us`, both used `APP_ENV=staging`. The `about` command returned the expected region in each console. Both stacks were removed. On the SSH host, an approved `down` kept the App's named volume. After checking its ownership, the test removed the fixture volume and image and verified no fixture resources remained.
+
+The PTY tests also ran three times on the Linux host. They cover changing a target during confirmation, rejecting queued answers, and leaving the console with Ctrl+D.

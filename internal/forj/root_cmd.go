@@ -48,6 +48,7 @@ type RootCmd struct {
 	DeployUnrouteCmd          deploy.UnrouteCmd
 	DeployRenderCmd           deploy.RenderCmd
 	DeployCmd                 deploy.Cmd
+	UseCmd                    deploy.UseCmd
 	BuildBinaryCmd            BuildBinaryCmd
 	TestRenderCmd             TestRenderCmd
 	TestRendersCmd            TestRendersCmd
@@ -169,6 +170,7 @@ func (r *RootCmd) CommandList() []command.Definition {
 		&r.DeployRollbackCmd,
 		&r.DeployUnrouteCmd,
 		&r.DeployCmd,
+		&r.UseCmd,
 		&r.BuildBinaryCmd,
 		&r.TestRenderCmd,
 		&r.TestRendersCmd,

@@ -164,9 +164,6 @@ func TestDeploymentPortBinding(t *testing.T) {
 		t.Fatalf("changed ports: %v", err)
 	}
 	binding.Publish = release.Publish
-	if _, err := verifyTarget(t.Context(), binding, "deploy"); err == nil || !strings.Contains(err.Error(), "portable bundle") {
-		t.Fatalf("changed bundle: %v", err)
-	}
 	if _, err := verifyTarget(t.Context(), binding, "ps"); err != nil {
 		t.Fatal(err)
 	}
@@ -201,10 +198,8 @@ func TestDeploymentPrivateBinding(t *testing.T) {
 	if err := os.WriteFile(path, []byte(deploymentHeader+"services:\n  forj-ports:\n    labels:\n      dev.goforj.ports: shop\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, operation := range []string{"up", "deploy"} {
-		if _, err := verifyTarget(t.Context(), binding, operation); err == nil || !strings.Contains(err.Error(), "--publish") {
-			t.Fatalf("unconfirmed public ports on %s: %v", operation, err)
-		}
+	if _, err := verifyTarget(t.Context(), binding, "up"); err == nil || !strings.Contains(err.Error(), "--publish") {
+		t.Fatalf("unconfirmed public ports on up: %v", err)
 	}
 	if _, err := verifyTarget(t.Context(), binding, "ps"); err != nil {
 		t.Fatal(err)
@@ -261,24 +256,22 @@ esac
 				t.Fatal(err)
 			}
 		}
-		for _, op := range []string{"up", "deploy"} {
-			t.Setenv("PROXY", "unavailable")
-			if _, err := verifyTarget(t.Context(), binding, op); err == nil || !strings.Contains(err.Error(), "proxy ps") {
-				t.Fatalf("%s accepted an inconclusive port check (saved=%t): %v", op, saved, err)
-			}
-			t.Setenv("PROXY", "running")
-			if _, err := verifyTarget(t.Context(), binding, op); err == nil || !strings.Contains(err.Error(), "already publishes ports") {
-				t.Fatalf("%s ignored the active proxy (saved=%t): %v", op, saved, err)
-			}
-			t.Setenv("PROXY", "")
-			t.Setenv("ROUTE", "running forj-ingress go-v1")
-			if _, err := verifyTarget(t.Context(), binding, op); err == nil || !strings.Contains(err.Error(), "shop.test") {
-				t.Fatalf("%s ignored managed HTTPS (saved=%t): %v", op, saved, err)
-			}
-			t.Setenv("ROUTE", "")
-			if _, err := verifyTarget(t.Context(), binding, op); err != nil {
-				t.Fatal(err)
-			}
+		t.Setenv("PROXY", "unavailable")
+		if _, err := verifyTarget(t.Context(), binding, "up"); err == nil || !strings.Contains(err.Error(), "proxy ps") {
+			t.Fatalf("up accepted an inconclusive port check (saved=%t): %v", saved, err)
+		}
+		t.Setenv("PROXY", "running")
+		if _, err := verifyTarget(t.Context(), binding, "up"); err == nil || !strings.Contains(err.Error(), "already publishes ports") {
+			t.Fatalf("up ignored the active proxy (saved=%t): %v", saved, err)
+		}
+		t.Setenv("PROXY", "")
+		t.Setenv("ROUTE", "running forj-ingress go-v1")
+		if _, err := verifyTarget(t.Context(), binding, "up"); err == nil || !strings.Contains(err.Error(), "shop.test") {
+			t.Fatalf("up ignored managed HTTPS (saved=%t): %v", saved, err)
+		}
+		t.Setenv("ROUTE", "")
+		if _, err := verifyTarget(t.Context(), binding, "up"); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

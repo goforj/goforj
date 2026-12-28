@@ -154,7 +154,7 @@ echo "$COUNTS"`
 		var out strings.Builder
 		status.print(&out, apps)
 		status.printLogHint(&out)
-		for _, hint := range []string{"restarts 3", "restarts 5", "forj --env production logs -f worker"} {
+		for _, hint := range []string{"restarts 3", "restarts 5", "forj use production logs -f worker"} {
 			if !strings.Contains(out.String(), hint) {
 				t.Fatal(out.String())
 			}
@@ -173,7 +173,7 @@ func TestDeploymentStatusHistory(t *testing.T) {
 	if err := json.NewEncoder(&out).Encode(s); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"missing", "Current", "Previous", "abcd", "https://shop.test/-/ready", "certificate unavailable", "2026-12-24", "forj --env production up"} {
+	for _, want := range []string{"missing", "Current", "Previous", "abcd", "https://shop.test/-/ready", "certificate unavailable", "2026-12-24", "forj use production up"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in %s", want, out.String())
 		}
@@ -191,7 +191,7 @@ func TestDeploymentRecoveryAcrossCheckouts(t *testing.T) {
 		{"different", "checkout that deployed the live release"},
 		{"incomplete", "Repair   forj deploy"},
 		{"mixed", "Repair   forj deploy"},
-		{"missing", "Start    forj --env production up"},
+		{"missing", "Start    forj use production up"},
 	} {
 		status := deploymentStatus{LiveState: tc.state, Services: []serviceStatus{{Service: "app", State: "missing"}}}
 		var out strings.Builder
@@ -224,7 +224,7 @@ func TestDeploymentRecoveryHints(t *testing.T) {
 			status := deploymentStatus{Services: tc.services}
 			status.print(&out, []string{"app"})
 			status.printLogHint(&out)
-			if strings.Contains(out.String(), "forj --env production up") != tc.start || strings.Contains(out.String(), "forj deploy:status --logs") != tc.logs {
+			if strings.Contains(out.String(), "forj use production up") != tc.start || strings.Contains(out.String(), "forj deploy:status --logs") != tc.logs {
 				t.Fatal(out.String())
 			}
 		})
@@ -247,7 +247,7 @@ func TestDeploymentIngressHints(t *testing.T) {
 			var out strings.Builder
 			s.print(&out, []string{"app"})
 			if strings.Contains(out.String(), "Repair   forj deploy") != tc.repair ||
-				strings.Contains(out.String(), "forj --env production up") == tc.repair ||
+				strings.Contains(out.String(), "forj use production up") == tc.repair ||
 				strings.Contains(out.String(), "ports 80 and 443") != tc.dns {
 				t.Fatal(out.String())
 			}

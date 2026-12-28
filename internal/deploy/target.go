@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"reflect"
 	"strings"
 	"time"
 
@@ -215,11 +216,11 @@ func (p deploymentPlan) checkVolumeCredentials(volume, owner string) error {
 
 // verifyTarget returns the release verified against the selected daemon, if this checkout has one.
 func verifyTarget(ctx context.Context, binding compose.Binding, operation string) (*deploymentRelease, error) {
-	return savedDeployment(ctx, binding, operation, nil)
+	return savedDeployment(ctx, binding, operation, nil, nil)
 }
 
 // operateSaved serializes service changes with source deployments and portable renders.
-func operateSaved(ctx context.Context, binding compose.Binding, operation string, activate func(string) error) error {
+func operateSaved(ctx context.Context, binding compose.Binding, operation string, pinned *deploymentRelease, activate func(string) error) error {
 	// A source checkout can render a new bundle during startup. Acquire the same
 	// checkout lock as deploy before inspecting history, then take the host lock.
 	if _, err := os.Stat(".goforj.yml"); err == nil {
@@ -231,17 +232,20 @@ func operateSaved(ctx context.Context, binding compose.Binding, operation string
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	_, err := savedDeployment(ctx, binding, operation, activate)
+	_, err := savedDeployment(ctx, binding, operation, pinned, activate)
 	return err
 }
 
 // savedDeployment verifies daemon identity before any mutation, including taking the host lock.
-func savedDeployment(ctx context.Context, binding compose.Binding, operation string, activate func(string) error) (_ *deploymentRelease, runErr error) {
+func savedDeployment(ctx context.Context, binding compose.Binding, operation string, pinned *deploymentRelease, activate func(string) error) (_ *deploymentRelease, runErr error) {
 	history, err := readDeploymentHistory()
 	if err != nil {
 		return nil, err
 	}
-	start := operation == "up" || operation == "deploy"
+	if pinned != nil && !reflect.DeepEqual(*pinned, history.Active) {
+		return nil, errors.New("the saved release changed. Exit and reopen the deployment console")
+	}
+	start := operation == "up"
 	managedStart := start && (binding.Domain != "" || binding.Publish != "" || history.Active.Publish != "")
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -299,7 +303,7 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 		if binding.Publish != history.Active.Publish {
 			return nil, errors.New("the saved ports differ from the active release. Run forj deploy from the Project root")
 		}
-		manifest, err = history.Active.routedManifest(binding.Domain, operation)
+		manifest, err = history.Active.routedManifest(binding.Domain)
 		if err != nil {
 			return nil, err
 		}
@@ -317,7 +321,7 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 	}
 	if !managedStart && len(history.Active.Apps) == 0 {
 		// A copied private binding may have no local history. Its bundle still
-		// identifies the services that up or deploy would replace on this host.
+		// identifies the services that up would replace on this host.
 		err = checkBundleControls(ctx, args, binding.Project, privateManifest)
 	} else {
 		err = history.Active.verifyLive(ctx, args)

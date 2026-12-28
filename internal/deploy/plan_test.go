@@ -104,17 +104,17 @@ func TestDeploymentAboutGuidance(t *testing.T) {
 		apps []string
 		want string
 	}{
-		{[]string{"app", "admin"}, "forj --env production about"},
-		{[]string{"app", "about"}, "forj --env production app about"},
-		{[]string{"logs", "worker"}, "forj --env production -- logs about"},
-		{[]string{"about"}, "forj --env production about about"},
-		{[]string{"help"}, "forj --env production -- help about"},
+		{[]string{"app", "admin"}, "forj use production about"},
+		{[]string{"app", "about"}, "forj use production app about"},
+		{[]string{"logs", "worker"}, "forj use production -- logs about"},
+		{[]string{"about"}, "forj use production about about"},
+		{[]string{"help"}, "forj use production -- help about"},
 	} {
 		apps := make(map[string]struct{})
 		for _, name := range tc.apps {
 			apps[name] = struct{}{}
 		}
-		if got := deploymentAbout("forj --env production", apps); got != tc.want {
+		if got := deploymentAbout("forj use production", apps); got != tc.want {
 			t.Errorf("%v: got %q, want %q", tc.apps, got, tc.want)
 		}
 	}
@@ -233,14 +233,14 @@ func TestDeploymentAuxiliaryCommands(t *testing.T) {
 		t.Fatalf("missing resource defaults or skipped Apps: %+v", report)
 	}
 	output := deploymentPreviewOutput(t, "--domain", "demo.test")
-	for _, want := range []string{"importer (CLI only)", "in-memory cache", "in-process queue", "in-process events", "local storage", "forj --env production about", "new host uses native GoForj Ingress"} {
+	for _, want := range []string{"importer (CLI only)", "in-memory cache", "in-process queue", "in-process events", "local storage", "forj use production about", "new host uses native GoForj Ingress"} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("missing %q in %s", want, output)
 		}
 	}
 	write("cli", "cli, jobs")
 	p, err := planDeployment()
-	if err != nil || deploymentAbout("forj --env production", p.Apps) != "forj --env production importer about" || strings.Join(p.excluded, ",") != "app" {
+	if err != nil || deploymentAbout("forj use production", p.Apps) != "forj use production importer about" || strings.Join(p.excluded, ",") != "app" {
 		t.Fatalf("named runtime: %+v, %v", p, err)
 	}
 	write("cli", "cli")

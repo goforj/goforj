@@ -19,16 +19,30 @@ On a supported fresh SSH host, review the Docker installation plan and confirm i
 
 For private HTTP, start the printed SSH tunnel if needed, then open the link. A Web UI links to its homepage. For an API without a Web UI, look for `"status":"ready"` at `/-/ready`. For public HTTPS, run the printed `curl` command to verify access from outside the host.
 
-Run `forj deploy` again to ship edits to the saved host. Use `forj deploy:status` to inspect it and `forj --env production` for commands against the running stack.
+Run `forj deploy` again to ship edits. To work with the running stack, open a console in your terminal.
+
+```text
+$ forj use production
+[production] shop-production · deploy@shop.example.com > ps
+[production] shop-production · deploy@shop.example.com > about
+[production] shop-production · deploy@shop.example.com > logs -f
+```
+
+Press Ctrl+C to stop following logs. Type `help` for service controls and App names. Use `app about` for the default App or `admin about` for an App named `admin`. Type `exit` or press Ctrl+D to return to your shell. Other terminals keep their own context.
+
+The console asks before changing services. Pressing Enter cancels. To run `down` or an unfamiliar App command, type the Compose project name shown in the prompt. Commands such as `ps`, `route:list` and `migrate --dry-run` run directly.
+
+For a single command or a script, include the command after the target. This form runs without the console's confirmation prompts.
 
 | From the Project root | What happens |
 | --- | --- |
 | `forj deploy --dry-run` | Preview services, migrations and routing offline. |
 | `forj deploy` | Build the source and deploy it to the selected host. |
+| `forj use` | List deployment targets, Compose projects and hosts without connecting. |
 | `forj deploy:status` | Compare the live services with this checkout's release history. |
-| `forj --env production about` | Run `about` in the default App. |
-| `forj --env production admin about` | Run the same command in an App named `admin`. |
-| `forj --env production logs -f admin` | Follow that service's logs. |
+| `forj use production about` | Run `about` in the default App. |
+| `forj use production admin about` | Run the same command in an App named `admin`. |
+| `forj use production logs -f admin` | Follow that service's logs. |
 
 An explicit target or routing flag skips the questions. In scripts, `--no-interaction` uses the saved settings or the active Docker context. CI, `--json`, `--revision` and redirected input or standard error also skip questions. With `forj deploy | tee deploy.log`, the prompts still appear on an interactive terminal.
 
@@ -46,8 +60,8 @@ To target a Docker host over SSH, run the following commands from your checkout.
 
 ```sh
 forj deploy --host deploy@shop.example.com
-forj --env production ps
-forj --env production about
+forj use production ps
+forj use production about
 ```
 
 Run the printed `ssh -N` command in a separate terminal to open the private HTTP URLs on your workstation. Leave that terminal open while you use the Apps.
@@ -99,7 +113,7 @@ Host shop.example.com
 
 ## Inspect production
 
-Run `forj deploy:status` in the checkout used to deploy. It verifies the Docker daemon and reports services, health and ports. To start a stopped service, use `forj --env production up admin` for a service named `admin`, or omit the name to start the stack. For restarting services, check the restart count and follow the suggested logs command.
+Run `forj deploy:status` in the checkout used to deploy. It verifies the Docker daemon and reports services, health and ports. To start a stopped service, use `forj use production up admin` for a service named `admin`, or omit the name to start the stack. For restarting services, check the restart count and follow the suggested logs command.
 
 For GoForj Ingress, read the route and TLS lines separately. A valid certificate can outlive a broken connection to the App. If ingress is disconnected, wait for any deployment in progress to finish. Run `forj deploy` in the intended checkout to reconnect it. If an interrupted rollback still has a verified temporary App, follow the rollback hint.
 
@@ -123,15 +137,15 @@ The live ID comes from build labels on the App containers and any managed port p
 
 JSON output omits logs. Read `services[].http_addresses` for current private HTTP addresses and `tunnel` for the SSH command when available. A successful status command means the inspection completed. Check service states and health to decide whether to send traffic. The separate `--logs` option prints the last 20 lines per container. Review them for secrets before sharing.
 
-With a generated binding and release history, GoForj checks the Docker daemon ID before a repeat deployment to the same destination and before running `forj --env production` commands. If the daemon changed, check `docker context show`, `DOCKER_HOST`, `DOCKER_CONTEXT` and the saved SSH alias. Use a separate checkout for another host. Hand-written bindings and portable directories select their own destination.
+With a generated binding and release history, GoForj checks the Docker daemon ID before a repeat deployment to the same destination and before running `forj use production` commands. If the daemon changed, check `docker context show`, `DOCKER_HOST`, `DOCKER_CONTEXT` and the saved SSH alias. Use a separate checkout for another host. Hand-written bindings and portable directories select their own destination.
 
 Use the checkout or bundle that deployed the current release to start, stop, restart or remove services. If another checkout deployed a new release, you can still inspect the services and logs. If `down` stopped partway through, you can retry it when the remaining services match your saved release.
 
-You can still run `forj --env production ps`, `logs` and App commands such as `about` while editing `deploy/production/.env` or `compose.override.yaml`. If either file differs from the saved release, GoForj finds containers by Project name. In that case, a misspelled service name can return an empty result. Run `ps` without a filter to see the service names.
+You can still run `forj use production ps`, `logs` and App commands such as `about` while editing `deploy/production/.env` or `compose.override.yaml`. If either file differs from the saved release, GoForj finds containers by Project name. In that case, a misspelled service name can return an empty result. Run `ps` without a filter to see the service names.
 
 The offline preview and deployment help show a named `DOCKER_CONTEXT` or identify a `DOCKER_HOST` override without printing its URL. If both variables are set, unset the one you do not intend to use and check `docker info`. An explicit SSH destination takes precedence over both.
 
-Run `forj --env production --help` to see the stack commands and App names offline. Run `forj --env production app --help` to see commands from the running App. For help with a specific command in an App named `admin`, run `forj --env production help admin about`. For an App with database migrations, `forj --env production migrate --dry-run` shows pending work.
+Run `forj use production --help` to see the stack commands and App names offline. Run `forj use production app --help` to see commands from the running App. For help with a specific command in an App named `admin`, run `forj use production help admin about`. For an App with database migrations, `forj use production migrate --dry-run` shows pending work.
 
 ## Deploy from GitHub Actions
 
@@ -315,7 +329,7 @@ If the host has only Docker Compose, you can run `docker compose up -d --build -
 
 Each `image-*` directory holds a Dockerfile and a Linux executable. If either file is missing, rerun `forj deploy:render` with the same inputs. GoForj restores missing files when the build matches. If a file has changed, move that directory aside and retry.
 
-A portable render targets an independent host and leaves out the shared HTTPS network. In the original checkout, `forj --env production up` can start the recorded release when its build, production settings and live state still match. The portable files stay intact. The compatibility command `forj --env production deploy` rebuilds the saved bundle and refuses a different render. To ship source edits, run `forj deploy` from the Project root.
+A portable render targets an independent host and leaves out the shared HTTPS network. In the original checkout, `forj use production up` can start the recorded release when its build, production settings and live state still match. The portable files stay intact. To ship source edits, run `forj deploy` from the Project root.
 
 The generator preserves `.env` and reads `compose.override.yaml` on each render. Put custom ports, proxy configuration and other service overrides there. The generated stack uses named volumes for data and runs migrations before starting each database-backed App. It supports SQLite and Compose-managed PostgreSQL and MariaDB.
 
@@ -361,27 +375,29 @@ For a root SSH login, use `forj host:provision root@shop.example.com`. Append a 
 
 ## Use existing Compose files
 
-If you manage your own stack, create `deploy/production.yml` in the directory where you run `forj`. Give each deployment on the daemon a unique Compose project name. Paths in this file start at the working directory.
+To manage an existing stack, add `deploy/<target>.yml` in the directory where you run `forj`. The filename selects a target independently of `APP_ENV`. For example, `deploy/qa-eu.yml` and `deploy/qa-us.yml` can both run with `APP_ENV=staging`. Give each stack on a daemon its own Compose project name.
+
+Save this example as `deploy/qa-eu.yml`. Paths start at the working directory. The source deployment command manages `deploy/production.yml` separately.
 
 ```yaml
-project: shop-production
-host: deploy@shop.example.com
-files: [docker-compose.yml, compose.production.yml]
-env_file: production.env
+project: shop-qa-eu
+host: deploy@eu.example.com
+files: [docker-compose.yml, compose.staging.yml]
+env_file: staging.env
 apps:
   app: {service: api, binary: /app}
   admin: {service: staff, binary: /admin}
 ```
 
-In this example, the production Compose layer defines services named `api` and `staff`. Each service runs its App binary at the absolute path shown above. Configure a readiness health check for each service that should gate startup. Keep production credentials outside Git and the Docker build context.
+In this example, the staging Compose layer defines services named `api` and `staff`. Each service runs its App binary at the absolute path shown above. Configure a readiness health check for each service that should gate startup. Keep production credentials outside Git and the Docker build context.
 
 Omit `host` to use the active Docker context. With `host`, Docker uses SSH to reach the remote daemon. The client reads Compose files and sends build contexts. Bind mount paths must exist on the daemon host. The CLI filters inherited `COMPOSE_*` settings and uses an empty interpolation file when `env_file` is absent. Shell variables still participate in Compose interpolation.
 
 ```sh
-forj --env production deploy
-forj --env production ps
-forj --env production about --json
-forj --env production admin route:list
+forj use qa-eu deploy
+forj use qa-eu ps
+forj use qa-eu about --json
+forj use qa-eu admin route:list
 ```
 
 Check the project and service names in `ps` and the environment in the JSON output. The CLI selects one running replica with a passing health check or no configured check. A missing replica fails the command. The CLI forwards arguments and the exit code and makes one execution attempt.
@@ -390,7 +406,7 @@ Check the project and service names in `ps` and the environment in the JSON outp
 
 Run `forj up` in a source checkout to start the development Compose services selected by the Project. It skips other setup tasks, migrations and watchers. Use `forj dev` for the complete development session. Use `forj down` for configured development teardown.
 
-In a production directory or with `forj --env production up`, the same command starts the deployed stack and waits for readiness.
+In a production directory or with `forj use production up`, the same command starts the deployed stack and waits for readiness.
 
 ## Run on the host
 
@@ -410,19 +426,19 @@ forj logs --tail 20
 
 `start`, `stop`, `restart`, `logs`, and `ps` use Compose service names. `down` removes the stack and preserves named volumes. Use an explicit App prefix for App commands that share a lifecycle command name.
 
-When the **App name** itself matches a command, put `--` before it. For an App named `logs`, run `forj -- logs about` in the bundle or `forj --env production -- logs about` in the source checkout. Plain `forj logs` in the bundle still reads service logs.
+When the **App name** itself matches a command, put `--` before it. For an App named `logs`, run `forj -- logs about` in the bundle or `forj use production -- logs about` in the source checkout. Plain `forj logs` in the bundle still reads service logs.
 
 ## Stop and restart an App
 
-Use `forj --env production stop app` to send the stop signal. Generated Apps get 35 seconds to exit, which covers the default 30-second App shutdown timeout. Increase `stop_grace_period` in your override if you configure longer shutdown timeouts. Keep one replica of an App that owns a scheduler unless you provide coordination between replicas.
+Use `forj use production stop app` to send the stop signal. Generated Apps get 35 seconds to exit, which covers the default 30-second App shutdown timeout. Increase `stop_grace_period` in your override if you configure longer shutdown timeouts. Keep one replica of an App that owns a scheduler unless you provide coordination between replicas.
 
-Run `forj --env production start app` to start the existing container. Compose can run its migration dependency again. Check `forj --env production ps` for readiness before running App commands. Use `forj --env production up` to wait for the whole stack.
+Run `forj use production start app` to start the existing container. Compose can run its migration dependency again. Check `forj use production ps` for readiness before running App commands. Use `forj use production up` to wait for the whole stack.
 
 ## Coordinate deployments
 
 Different Projects can deploy to the same host at the same time. If two first deployments both try to install GoForj Ingress, Docker reserves the shared name for one proxy. The other deployment checks its ownership, compatibility and health before adding a route. Choose the same proxy for both Projects when setting up a fresh host.
 
-During activation, GoForj locks the Project on the target Docker daemon with an empty volume named `forj-deploy-lock-<project>`. This covers source deploys, rollbacks and route removal, plus `up`, `deploy`, `start`, `stop`, `restart` and `down` on generated bindings and copied bundles. A concurrent deployment from another checkout exits with the lock name. Retry after the first command finishes. Plain Compose bypasses this lock.
+During activation, GoForj locks the Project on the target Docker daemon with an empty volume named `forj-deploy-lock-<project>`. This covers source deploys, rollbacks and route removal, plus `up`, `start`, `stop`, `restart` and `down` on generated bindings and copied bundles. A portable bundle also takes the lock for `forj deploy`. A concurrent deployment from another checkout exits with the lock name. Retry after the first command finishes. Plain Compose bypasses this lock.
 
 If the client is killed or loses its connection, a lock can remain. Check running CI jobs, other operators and target containers first. Confirm the exact volume has the `dev.goforj.deploy.owner` label and no deployment is running. Only then remove that lock volume on the target daemon with `docker volume rm <lock-name>` and retry. Leave all data volumes intact.
 
@@ -439,7 +455,7 @@ If you need a new certificate, point DNS at the replacement host and make ports 
 ```sh
 forj deploy --host deploy@replacement.example.com --domain shop.example.com --ingress native
 forj deploy:status
-forj --env production about
+forj use production about
 ```
 
 Check the running release, a known record or file, and the certificate expiry. Repeat for each Project. Direct public traffic to the replacement host and check `curl -fsS https://shop.example.com/-/ready` from another machine.

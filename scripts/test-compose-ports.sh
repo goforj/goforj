@@ -217,8 +217,8 @@ cmp "$work/before" "$work/after"
 cmp "$work/first.env" "$bundle/.env"
 forj deploy:status --json >"$work/status"
 check_listeners "$work/status"
-forj --env production restart forj-ports
-forj --env production up
+forj use production restart forj-ports
+forj use production up
 probe_ports 20
 if [[ $soak_minutes != 0 ]]; then
   service_instances >"$work/started"
@@ -249,14 +249,14 @@ mv "$bundle/compose.yaml" "$work/live-compose"
 mv "$bundle/compose.override.yaml" "$work/live-override"
 cp "$work/private-bundle/compose.yaml" "$bundle/compose.yaml"
 for operation in up deploy; do
-  if forj --env production "$operation" >"$work/stale-$operation.log" 2>&1; then
+  if forj use production "$operation" >"$work/stale-$operation.log" 2>&1; then
     echo "A stale checkout started the private release while the proxy was still bound" >&2
     exit 1
   fi
   grep -Fq "already publishes ports" "$work/stale-$operation.log"
 done
 rm _data/forj/production-releases.json
-if forj --env production up >"$work/copied.log" 2>&1; then
+if forj use production up >"$work/copied.log" 2>&1; then
   echo "A copied binding missed the live proxy after losing its local history" >&2
   exit 1
 fi
@@ -296,6 +296,6 @@ if grep -q '"listeners"' "$work/status" "$work/private"; then
 fi
 check_withdrawal
 cmp "$work/first.env" "$bundle/.env"
-forj --env production app about --json >"$work/about"
+forj use production app about --json >"$work/about"
 grep -Eq '"environment":[[:space:]]*"production"' "$work/about"
 echo "Verified private deployment, publication, port conflicts, restart, missing or stale settings, bundle and source port removal, and private App access."

@@ -41,36 +41,36 @@ func selectDeployment(args []string) (*selectedDeployment, error) {
 		switch args[0] {
 		case "__complete", "completion", "--version", "host:provision":
 			return nil, nil
-		}
-	}
-	path, prefix := "forj.deploy.yml", "forj"
-	explicit := len(args) > 0 && (args[0] == "--env" || strings.HasPrefix(args[0], "--env="))
-	if explicit {
-		name := strings.TrimPrefix(args[0], "--env=")
-		if args[0] == "--env" {
-			if len(args) < 2 {
-				return nil, errors.New("expected an environment after --env, for example forj --env production ps")
+		case "use":
+			if len(args) == 1 {
+				return nil, nil
 			}
-			name = args[1]
-			args = args[1:]
+			return selectTarget(args[1], args[2:])
 		}
-		if !project.IsSafeAppName(name) {
-			return nil, fmt.Errorf("invalid deployment environment %q", name)
-		}
-		path = filepath.Join("deploy", name+".yml")
-		prefix += " --env " + name
-		args = args[1:]
 	}
+	return loadDeployment("forj.deploy.yml", "forj", args)
+}
+
+// selectTarget confines named targets to this checkout, independently of APP_ENV.
+func selectTarget(name string, args []string) (*selectedDeployment, error) {
+	if !project.IsSafeAppName(name) {
+		return nil, fmt.Errorf("invalid deployment target %q. Run forj use to list targets", name)
+	}
+	return loadDeployment(filepath.Join("deploy", name+".yml"), "forj use "+name, args)
+}
+
+// loadDeployment allows only a missing implicit bundle to fall through to local commands.
+func loadDeployment(path, prefix string, args []string) (*selectedDeployment, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		if explicit {
+		if path != "forj.deploy.yml" {
 			if _, statErr := os.Stat("forj.deploy.yml"); statErr == nil {
-				return nil, fmt.Errorf("no deployment binding at %s. Run forj --help in this bundle without --env", path)
+				return nil, fmt.Errorf("no deployment binding at %s. Run forj --help in this bundle", path)
 			}
 			if path == filepath.Join("deploy", "production.yml") {
 				return nil, fmt.Errorf("no production deployment in this checkout (%s). Preview with forj deploy --dry-run, then run forj deploy", path)
 			}
-			return nil, fmt.Errorf("no deployment binding at %s. Check the environment name or run forj --env production --help after deploying", path)
+			return nil, fmt.Errorf("no deployment binding at %s. Run forj use to list targets", path)
 		}
 		// A dangling deployment binding must never fall back to local execution.
 		if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
@@ -94,8 +94,12 @@ func selectDeployment(args []string) (*selectedDeployment, error) {
 	}, nil
 }
 
-// Dispatch resolves explicit environments before any source or dotenv discovery.
+// Dispatch routes one-off commands before any source or dotenv discovery.
 func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
+	// The native use command owns discovery, help and opening a console.
+	if len(args) > 0 && len(args) < 3 && args[0] == "use" {
+		return nil, false, nil
+	}
 	deployment, err := selectDeployment(args)
 	if err != nil {
 		return nil, true, err
@@ -103,27 +107,41 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 	if deployment == nil {
 		return nil, false, nil
 	}
-	args = deployment.args
+	cmd, err := deployment.dispatch(context.Background(), out, nil)
+	return cmd, true, err
+}
+
+// dispatch shares the execution path between one-off commands and a pinned console session.
+func (deployment selectedDeployment) dispatch(ctx context.Context, out io.Writer, pinned *deploymentRelease) (*exec.Cmd, error) {
+	args := deployment.args
 	if operation, help := deploymentHelpRequest(args); help {
-		return nil, true, deployment.help(out, deployment.prefix, operation)
+		return nil, deployment.help(out, operation)
+	}
+	if deployment.saved && args[0] == "deploy" {
+		return nil, errors.New("this target uses a saved release. Run forj deploy from the Project root to ship changes, or forj use production up to start it")
 	}
 	if args[0] == "deploy" && slices.Contains(args[1:], "--dry-run") {
-		return nil, true, errors.New("preview a deployment from the Project root with forj deploy --dry-run")
+		return nil, errors.New("preview a deployment from the Project root with forj deploy --dry-run")
 	}
 	if changesStack(args[0]) && (deployment.saved || deployment.portable(deployment.prefix)) {
-		return nil, true, deployment.runLocked(out)
+		return nil, deployment.runLocked(ctx, out, pinned)
 	}
 	if deployment.saved {
-		release, err := verifyTarget(context.Background(), deployment.Binding, args[0])
+		release, err := savedDeployment(ctx, deployment.Binding, args[0], pinned, nil)
 		if err != nil {
-			return nil, true, err
+			return nil, err
 		}
 		if release != nil {
 			deployment.prepareInspection(*release)
 		}
 	}
-	cmd, err := deployment.command(args, deployment.prefix)
-	return cmd, true, err
+	if pinned != nil && !deployment.saved {
+		target := deploymentTarget{Project: deployment.Project, Host: deployment.Host}
+		if _, err := target.verifiedDocker(ctx, *pinned); err != nil {
+			return nil, err
+		}
+	}
+	return deployment.command(args, deployment.prefix)
 }
 
 // prepareInspection keeps ps, logs and App selection independent of the next bundle.
@@ -157,8 +175,7 @@ func changesStack(operation string) bool {
 }
 
 // runLocked keeps the host lock until Compose has finished changing the selected services.
-func (d selectedDeployment) runLocked(out io.Writer) error {
-	ctx := context.Background()
+func (d selectedDeployment) runLocked(ctx context.Context, out io.Writer, pinned *deploymentRelease) error {
 	activate := func() error {
 		cmd, err := d.command(d.args, d.prefix)
 		if err != nil {
@@ -175,11 +192,8 @@ func (d selectedDeployment) runLocked(out io.Writer) error {
 		return err
 	}
 	if d.saved {
-		return operateSaved(ctx, d.Binding, d.args[0], func(manifest string) error {
+		return operateSaved(ctx, d.Binding, d.args[0], pinned, func(manifest string) error {
 			d.savedManifest = manifest
-			if d.args[0] == "deploy" {
-				fmt.Fprintln(os.Stderr, "Rebuilding the saved bundle. To ship source changes, run forj deploy from the Project root.")
-			}
 			return activate()
 		})
 	}
@@ -251,18 +265,41 @@ func (d composeDeployment) validate() error {
 	return nil
 }
 
-// command separates stack operations from application arguments before selecting a replica.
-func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, error) {
+// invocation resolves App names and the explicit -- escape before deciding which safeguards apply.
+func (d composeDeployment) invocation(args []string, prefix string) (string, []string, error) {
 	args = d.normalizeAppHelp(args)
 	appOnly := len(args) > 0 && args[0] == "--"
 	if appOnly {
 		args = args[1:]
 		if len(args) == 0 {
-			return nil, fmt.Errorf("expected an App name after --. Try %s -- APP --help", prefix)
+			return "", nil, fmt.Errorf("expected an App name after --. Try %s -- APP --help", prefix)
 		}
 		if _, ok := d.Apps[args[0]]; !ok {
-			return nil, fmt.Errorf("unknown deployment App %q after --", args[0])
+			return "", nil, fmt.Errorf("unknown deployment App %q after --", args[0])
 		}
+	}
+	if !appOnly && isDeploymentOperation(args[0]) {
+		return "", args, nil
+	}
+	name := project.DefaultAppName
+	if _, ok := d.Apps[args[0]]; ok {
+		name, args = args[0], args[1:]
+	}
+	_, ok := d.Apps[name]
+	if !ok {
+		return "", nil, fmt.Errorf("deployment has no default App. Specify an App name, for example %s", deploymentAbout(prefix, d.Apps))
+	}
+	if len(args) == 0 {
+		return "", nil, fmt.Errorf("expected a command for App %q. Try %s --help", name, deploymentAppPrefix(prefix, name))
+	}
+	return name, args, nil
+}
+
+// command separates stack operations from application arguments before selecting a replica.
+func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, error) {
+	name, args, err := d.invocation(args, prefix)
+	if err != nil {
+		return nil, err
 	}
 	base := []string{"compose", "--project-name", d.Project}
 	if d.EnvFile == "" {
@@ -289,25 +326,15 @@ func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, err
 	for _, file := range files {
 		base = append(base, "--file", file)
 	}
-	if !appOnly && isDeploymentOperation(args[0]) {
+	if name == "" {
 		cmd, err := d.lifecycle(base, args)
-		if err == nil && d.savedManifest != "" && (args[0] == "up" || args[0] == "deploy") {
+		if err == nil && d.savedManifest != "" && args[0] == "up" {
 			fmt.Fprintln(os.Stderr, "Using the last deployed Compose file. To ship changes, run forj deploy from the Project root.")
 		}
 		return cmd, err
 	}
 
-	name := project.DefaultAppName
-	if _, ok := d.Apps[args[0]]; ok {
-		name, args = args[0], args[1:]
-	}
-	app, ok := d.Apps[name]
-	if !ok {
-		return nil, fmt.Errorf("deployment has no default App. Specify an App name, for example %s", deploymentAbout(prefix, d.Apps))
-	}
-	if len(args) == 0 {
-		return nil, fmt.Errorf("expected a command for App %q. Try %s --help", name, deploymentAppPrefix(prefix, name))
-	}
+	app := d.Apps[name]
 	return d.execApp(base, app.Service, app.Binary, args, prefix)
 }
 

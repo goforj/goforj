@@ -462,7 +462,7 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 func (s deploymentStatus) printLogHint(out io.Writer) {
 	for _, svc := range s.Services {
 		if svc.State == "restarting" || svc.RestartCount != nil && *svc.RestartCount > 0 {
-			fmt.Fprintf(out, "Logs     forj --env production logs -f %s\n", svc.Service)
+			fmt.Fprintf(out, "Logs     forj use production logs -f %s\n", svc.Service)
 			return
 		}
 	}
@@ -493,7 +493,7 @@ func (s deploymentStatus) printRecovery(out io.Writer, apps []string) {
 		if !slices.ContainsFunc(s.Services, func(svc serviceStatus) bool {
 			return svc.Service == app && svc.State != "missing" && svc.State != "exited" && svc.State != "created"
 		}) {
-			fmt.Fprintln(out, "Start    forj --env production up")
+			fmt.Fprintln(out, "Start    forj use production up")
 			return
 		}
 	}

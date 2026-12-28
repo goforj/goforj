@@ -271,8 +271,13 @@ func TestIsReservedAppName(t *testing.T) {
 	}
 }
 
+// TestIsNativeFrameworkCommandName keeps generated App names clear of framework commands.
 func TestIsNativeFrameworkCommandName(t *testing.T) {
-	for _, name := range []string{"build", "completion", "dev", "render", "run", "x", "help", "version"} {
+	for _, name := range []string{
+		"build", "completion", "dev", "render", "run", "x", "help", "version",
+		"deploy", "deploy:ci", "deploy:listen", "deploy:render", "deploy:rollback",
+		"deploy:status", "deploy:unroute", "host:provision", "use",
+	} {
 		if !IsNativeFrameworkCommandName(name) {
 			t.Fatalf("expected %q to be a native framework command", name)
 		}

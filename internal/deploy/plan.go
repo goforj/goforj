@@ -311,7 +311,7 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 		fmt.Fprintf(&b, "\n  Skipped    %s (CLI only)\n", strings.Join(p.excluded, ", "))
 	}
 	if hasDefaults {
-		fmt.Fprintf(&b, "\nProduction settings can override defaults. Check with %s after deployment.\n", deploymentAbout("forj --env production", p.Apps))
+		fmt.Fprintf(&b, "\nProduction settings can override defaults. Check with %s after deployment.\n", deploymentAbout("forj use production", p.Apps))
 	}
 	if p.Domain != "" && !goIngress(p.Ingress) {
 		fmt.Fprintln(&b, "GoForj reuses the host's managed proxy. A new host uses native GoForj Ingress by default.")

@@ -147,49 +147,47 @@ func TestDeploymentRoutedManifest(t *testing.T) {
 	}
 	build := rollbackFixtureImage()
 	release := deploymentRelease{Domain: "shop.example.com", Apps: []string{"app"}, Manifest: deploymentHeader + "services: {app: {build: ./" + build + "}}\n"}
-	check := func(action, want, problem string) {
+	check := func(want, problem string) {
 		t.Helper()
-		manifest, err := release.routedManifest("shop.example.com", action)
+		manifest, err := release.routedManifest("shop.example.com")
 		if manifest != want || (err == nil) != (problem == "") || err != nil && !strings.Contains(err.Error(), problem) {
-			t.Fatalf("%s: expected %q, got manifest %q and err %v", action, problem, manifest, err)
+			t.Fatalf("expected %q, got manifest %q and err %v", problem, manifest, err)
 		}
 	}
-	if _, err := release.routedManifest("another.example.com", "up"); err == nil {
+	if _, err := release.routedManifest("another.example.com"); err == nil {
 		t.Fatal("used a release for a different route")
 	}
 	if err := os.Mkdir(deploymentDir+"/compose.yaml", 0700); err != nil {
 		t.Fatal(err)
 	}
-	check("up", "", "compose.yaml")
+	check("", "compose.yaml")
 	if err := os.Remove(deploymentDir + "/compose.yaml"); err != nil {
 		t.Fatal(err)
 	}
 	write("compose.yaml", release.Manifest)
-	check("up", "", "")
-	check("deploy", "", "")
+	check("", "")
 	write("compose.yaml", deploymentHeader+"services: {}\n")
-	check("deploy", "", "Run forj deploy from the Project root")
-	check("up", "", ".env")
+	check("", ".env")
 	write(".env", "APP_KEY=one\n")
-	check("up", "", "production settings have changed")
+	check("", "production settings have changed")
 	inputs, err := releaseInputs()
 	if err != nil {
 		t.Fatal(err)
 	}
 	release.Inputs = inputs
-	check("up", "", "saved build for app is incomplete")
+	check("", "saved build for app is incomplete")
 	if err := os.Mkdir(filepath.Join(deploymentDir, build), 0700); err != nil {
 		t.Fatal(err)
 	}
 	write(build+"/app", "binary")
 	write(build+"/Dockerfile", "FROM scratch")
-	check("up", release.Manifest, "")
+	check(release.Manifest, "")
 	if err := os.Remove(deploymentDir + "/compose.yaml"); err != nil {
 		t.Fatal(err)
 	}
-	check("up", release.Manifest, "")
+	check(release.Manifest, "")
 	write("compose.override.yaml", "services: {}\n")
-	check("up", "", "production settings have changed")
+	check("", "production settings have changed")
 }
 
 // TestDeploymentHistory preserves an actual rollback target when the same revision is redeployed.

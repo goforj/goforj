@@ -157,7 +157,7 @@ func runDeployment(ctx context.Context, host, action string, verbose bool) error
 
 // routedManifest keeps an offline render for another machine from replacing a recorded release.
 // The controller can reuse a recorded release without rewriting the portable files on disk.
-func (r deploymentRelease) routedManifest(domain, operation string) (string, error) {
+func (r deploymentRelease) routedManifest(domain string) (string, error) {
 	// Unroute disconnects HTTPS without changing the last deployed manifest or its transport ports.
 	if (domain != "" && domain != r.Domain) || !strings.HasPrefix(r.Manifest, deploymentHeader) {
 		return "", errors.New("the saved release does not match the managed route. Run forj deploy from the Project root")
@@ -167,9 +167,6 @@ func (r deploymentRelease) routedManifest(domain, operation string) (string, err
 		return "", err
 	}
 	unchanged := string(current) == r.Manifest
-	if !unchanged && operation == "deploy" {
-		return "", errors.New("the portable bundle differs from the saved release. Run forj deploy from the Project root to ship changes")
-	}
 	if unchanged && r.Inputs == "" {
 		return "", nil
 	}

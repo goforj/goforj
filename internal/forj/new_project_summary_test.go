@@ -86,7 +86,7 @@ func TestDeploymentReadme(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, hint := range []string{"forj deploy --dry-run", "forj deploy:status", "forj --env production about", "deploy/production/.env"} {
+		for _, hint := range []string{"forj deploy --dry-run", "forj deploy:status", "forj use production`", "forj use production about", "deploy/production/.env"} {
 			if strings.Contains(string(readme), hint) != components.HasRuntime() {
 				t.Fatalf("unexpected deployment instructions for %q: %s", hint, readme)
 			}

@@ -30,12 +30,12 @@ func TestDeploymentOfflineHelp(t *testing.T) {
 	}{
 		{nil, []string{"ops@host", "shop-prod", "forj about", "forj app --help", "forj admin --help", "forj logs -f", "forj deploy to run migrations"}},
 		{[]string{"--help"}, []string{"ops@host", "forj COMMAND", "ps", "down"}},
-		{[]string{"--env=production"}, []string{"forj --env production about", "forj --env production admin --help"}},
-		{[]string{"--env", "production", "-h"}, []string{"forj --env production logs -f", "Run forj deploy from the Project root", "forj deploy:status"}},
-		{[]string{"--env", "production", "up", "--help"}, []string{"After a portable render", "uses the saved release"}},
-		{[]string{"--env", "production", "deploy", "--help"}, []string{"rebuilds the saved bundle", "ship source changes"}},
+		{[]string{"use", "production", "--help"}, []string{"forj use production about", "forj use production admin --help"}},
+		{[]string{"use", "production", "-h"}, []string{"forj use production logs -f", "Run forj deploy from the Project root", "forj deploy:status"}},
+		{[]string{"use", "production", "up", "--help"}, []string{"After a portable render", "uses the saved release"}},
+		{[]string{"use", "production", "deploy", "--help"}, []string{"Run forj deploy from the Project root", "ship source changes"}},
 		{[]string{"help", "ps"}, []string{"forj ps [--all]", "--format json"}},
-		{[]string{"--env", "production", "logs", "--help"}, []string{"forj --env production logs", "--tail", "--since"}},
+		{[]string{"use", "production", "logs", "--help"}, []string{"forj use production logs", "--tail", "--since"}},
 		{[]string{"deploy", "-h"}, []string{"forj deploy to run migrations"}},
 		{[]string{"up", "--help"}, []string{"--wait-timeout", "forj deploy to run migrations"}},
 	} {
@@ -72,7 +72,7 @@ func TestDeploymentHints(t *testing.T) {
 	if err := os.WriteFile("deploy/production.yml", []byte(deploymentFixture), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got := Hint([]string{"--env", "production", "deploy:status"}, true); !strings.Contains(got, "--env production ps") {
+	if got := Hint([]string{"use", "production", "deploy:status"}, true); !strings.Contains(got, "use production ps") {
 		t.Fatal(got)
 	}
 	if err := os.WriteFile("deploy/production.yml", []byte(compose.GeneratedHeader+deploymentFixture), 0600); err != nil {
@@ -86,18 +86,18 @@ func TestDeploymentHints(t *testing.T) {
 		{"", false, ""},
 		{"deploy status", false, "Run forj deploy:status"},
 		{"deploy rollback", false, "Run forj deploy:rollback"},
-		{"deploy logs", false, "Run forj --env production logs -f"},
-		{"deploy:log", false, "Run forj --env production logs -f"},
+		{"deploy logs", false, "Run forj use production logs -f"},
+		{"deploy:log", false, "Run forj use production logs -f"},
 		{"deploy:logs", true, "Run forj logs -f"},
-		{"--env staging deploy:logs", true, "Run forj --env staging logs -f"},
-		{"--env=production deploy:status", true, "Run forj deploy:status from the Project root."},
-		{"--env production deploy:rollback", true, "Run forj deploy:rollback from the Project root in the checkout that deployed this release."},
+		{"use staging deploy:logs", true, "Run forj use staging logs -f"},
+		{"use production deploy:status", true, "Run forj deploy:status from the Project root."},
+		{"use production deploy:rollback", true, "Run forj deploy:rollback from the Project root in the checkout that deployed this release."},
 		{"deploy:unroute", true, "Run forj deploy:unroute from the Project root in the checkout that deployed this release."},
 		{"deploy:ci", true, "Run forj deploy:ci --help from the Project root."},
-		{"--env=production deploy:listen", true, "Run forj deploy:listen --help from the Project root."},
+		{"use production deploy:listen", true, "Run forj deploy:listen --help from the Project root."},
 		{"deploy:status", true, "Run forj ps here. Release history lives in the deploying checkout."},
-		{"--env production migrate:status", true, "Preview pending migrations with forj --env production migrate --dry-run"},
-		{"--env production admin custom", true, ""},
+		{"use production migrate:status", true, "Preview pending migrations with forj use production migrate --dry-run"},
+		{"use production admin custom", true, ""},
 		{"deploy --host", false, ""},
 		{"deploy:status", false, ""},
 	} {
@@ -129,7 +129,7 @@ func TestDeploymentHelpTarget(t *testing.T) {
 	} {
 		t.Setenv("DOCKER_HOST", tc.host)
 		t.Setenv("DOCKER_CONTEXT", tc.context)
-		for _, args := range [][]string{{"--help"}, {"--env=production", "up", "--help"}} {
+		for _, args := range [][]string{{"--help"}, {"use", "production", "up", "--help"}} {
 			var out strings.Builder
 			cmd, handled, err := Dispatch(args, &out)
 			if err != nil || cmd != nil || !handled || !strings.Contains(out.String(), tc.want) || strings.Contains(out.String(), endpoint) {
@@ -147,15 +147,15 @@ func TestDeploymentHelpSelection(t *testing.T) {
 			t.Errorf("captured unbound %v: %v", args, err)
 		}
 	}
-	for name, hint := range map[string]string{"production": "forj deploy --dry-run", "staging": "environment name"} {
-		if _, handled, err := Dispatch([]string{"--env", name, "about"}, io.Discard); !handled || err == nil || !strings.Contains(err.Error(), hint) {
+	for name, hint := range map[string]string{"production": "forj deploy --dry-run", "staging": "forj use to list targets"} {
+		if _, handled, err := Dispatch([]string{"use", name, "about"}, io.Discard); !handled || err == nil || !strings.Contains(err.Error(), hint) {
 			t.Errorf("missing %s: %v", name, err)
 		}
 	}
 	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Dispatch([]string{"--env", "other", "about"}, io.Discard); err == nil || !strings.Contains(err.Error(), "without --env") {
+	if _, _, err := Dispatch([]string{"use", "other", "about"}, io.Discard); err == nil || !strings.Contains(err.Error(), "Run forj --help in this bundle") {
 		t.Fatalf("expected bundle-specific help: %v", err)
 	}
 	if _, handled, err := Dispatch([]string{"deploy", "--dry-run"}, io.Discard); !handled || err == nil || !strings.Contains(err.Error(), "Project root") {
@@ -176,10 +176,10 @@ func TestDeploymentCompletionAppHelp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, selection := range [][]string{nil, {"--env", "production"}, {"--env=production"}} {
+	for _, selection := range [][]string{nil, {"use", "production"}} {
 		prefix := "forj"
 		if len(selection) > 0 {
-			prefix += " --env production"
+			prefix += " use production"
 		}
 		var out strings.Builder
 		args := append(append([]string{}, selection...), "--help")
@@ -193,12 +193,12 @@ func TestDeploymentCompletionAppHelp(t *testing.T) {
 		if !strings.Contains(out.String(), want) || !strings.Contains(out.String(), prefix+" -- logs --help") || !strings.Contains(out.String(), prefix+" -- help --help") {
 			t.Fatalf("unusable App help examples: %s", out.String())
 		}
-		names, handled := Completions(selection, "")
+		names, handled := Completions(selection)
 		if !handled || slices.Contains(names, "completion") != (len(selection) > 0) || len(selection) == 0 && !slices.Contains(names, "--") {
 			t.Errorf("root App suggestions for %v: %v", selection, names)
 		}
 		helpArgs := append(slices.Clone(selection), "help")
-		names, handled = Completions(helpArgs, "")
+		names, handled = Completions(helpArgs)
 		if !handled || !slices.Contains(names, "admin") || slices.Contains(names, "help") || slices.Contains(names, "--") {
 			t.Errorf("App help suggestions for %v: %v", selection, names)
 		}
@@ -206,13 +206,13 @@ func TestDeploymentCompletionAppHelp(t *testing.T) {
 			{[]string{"--"}, []string{"admin", "app", "completion", "help", "logs"}},
 			{[]string{"--", "completion"}, []string{"--help", "about"}},
 		} {
-			names, handled := Completions(append(append([]string{}, selection...), tc.args...), "")
+			names, handled := Completions(append(append([]string{}, selection...), tc.args...))
 			if !handled || !slices.Equal(names, tc.want) {
 				t.Errorf("escaped App suggestions for %v: %v", selection, names)
 			}
 		}
 		if len(selection) > 0 {
-			names, handled := Completions(append(append([]string{}, selection...), "completion"), "")
+			names, handled := Completions(append(append([]string{}, selection...), "completion"))
 			if !handled || !slices.Equal(names, []string{"--help", "about"}) {
 				t.Errorf("explicit completion App suggestions: %v", names)
 			}
@@ -228,7 +228,7 @@ func TestDeploymentCompletionAppHelp(t *testing.T) {
 	if _, _, err := Dispatch([]string{"--", "completion"}, io.Discard); err == nil || !strings.Contains(err.Error(), "Try forj -- completion --help") {
 		t.Fatalf("completion App recovery: %v", err)
 	}
-	if _, _, err := Dispatch([]string{"--env", "production", "completion"}, io.Discard); err == nil || !strings.Contains(err.Error(), "Try forj --env production completion --help") {
+	if _, _, err := Dispatch([]string{"use", "production", "completion"}, io.Discard); err == nil || !strings.Contains(err.Error(), "Try forj use production completion --help") {
 		t.Fatalf("explicit completion App recovery: %v", err)
 	}
 }
@@ -265,7 +265,7 @@ func TestDeploymentDatabaseEnvironment(t *testing.T) {
 		}
 	}
 	check(false, "ps")
-	check(false, "--env", "production", "ps")
+	check(false, "use", "production", "ps")
 	if runtime.GOOS != "windows" {
 		bin := t.TempDir()
 		t.Setenv("PATH", bin)
@@ -281,7 +281,7 @@ esac`
 		if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(docker), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if cmd, handled, err := Dispatch([]string{"--env", "production", "up"}, io.Discard); !handled || cmd != nil || err != nil {
+		if cmd, handled, err := Dispatch([]string{"use", "production", "up"}, io.Discard); !handled || cmd != nil || err != nil {
 			t.Fatalf("start with private database settings: %v", err)
 		}
 		if _, err := os.Stat("started"); err != nil {
@@ -313,7 +313,7 @@ func TestDeploymentSavedStart(t *testing.T) {
 	if err := os.WriteFile(binding.EnvFile, []byte("ADMIN_DB_HOST=production-db\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	const prefix = "forj --env production"
+	const prefix = "forj use production"
 	manifest := compose.GeneratedHeader + "DB_HOST: " + compose.FileValue("ADMIN_DB_HOST")
 	d := composeDeployment{Binding: binding, generated: true, savedManifest: manifest}
 	cmd, err := d.command([]string{"up", "--wait-timeout", "30"}, prefix)
@@ -332,9 +332,10 @@ func TestDeploymentSavedStart(t *testing.T) {
 	if _, err := d.command([]string{"up", "--unsupported"}, prefix); err == nil {
 		t.Fatal("accepted unsupported options for a saved deployment")
 	}
+	selection := selectedDeployment{composeDeployment: d, prefix: prefix, saved: true}
 	for _, operation := range []string{"", "up", "deploy", "ps"} {
 		var out strings.Builder
-		if err := d.help(&out, prefix, operation); err != nil {
+		if err := selection.help(&out, operation); err != nil {
 			t.Fatal(err)
 		}
 		if strings.Contains(out.String(), "uses the saved release") != (operation != "ps") {
@@ -374,28 +375,28 @@ esac
 	write(history, `{"Active":{"Project":"shop-prod","Daemon":"saved"}}`)
 	write(binding, compose.GeneratedHeader+deploymentFixture)
 	t.Setenv("DAEMON", "other")
-	for _, action := range []string{"down", "about", "up", "logs", "ps", "deploy", "restart", "start", "stop"} {
-		cmd, handled, err := Dispatch([]string{"--env=production", action}, io.Discard)
+	for _, action := range []string{"down", "about", "up", "logs", "ps", "restart", "start", "stop"} {
+		cmd, handled, err := Dispatch([]string{"use", "production", action}, io.Discard)
 		if !handled || cmd != nil || err == nil || !strings.Contains(err.Error(), "docker context show") {
 			t.Errorf("%s expected context check, got %v %v", action, cmd, err)
 		}
 	}
 	write(binding, compose.GeneratedHeader+deploymentFixture+"host: ops@host\n")
-	if _, _, err := Dispatch([]string{"--env=production", "ps"}, io.Discard); err == nil || !strings.Contains(err.Error(), "ops@host") {
+	if _, _, err := Dispatch([]string{"use", "production", "ps"}, io.Discard); err == nil || !strings.Contains(err.Error(), "ops@host") {
 		t.Fatalf("missing SSH guidance: %v", err)
 	}
 	t.Setenv("DAEMON", "saved")
-	if cmd, _, err := Dispatch([]string{"--env=production", "ps"}, io.Discard); err != nil || cmd == nil {
+	if cmd, _, err := Dispatch([]string{"use", "production", "ps"}, io.Discard); err != nil || cmd == nil {
 		t.Fatalf("matching target: %v", err)
 	}
 	write(history, "{")
-	if _, _, err := Dispatch([]string{"--env=production", "ps"}, io.Discard); err == nil || !strings.Contains(err.Error(), history) {
+	if _, _, err := Dispatch([]string{"use", "production", "ps"}, io.Discard); err == nil || !strings.Contains(err.Error(), history) {
 		t.Fatalf("corrupt history: %v", err)
 	}
 	write("calls", "")
 	write(binding, deploymentFixture)
 	write("forj.deploy.yml", compose.GeneratedHeader+deploymentFixture)
-	for _, args := range [][]string{{"--env=production", "ps"}, {"up"}} {
+	for _, args := range [][]string{{"use", "production", "ps"}, {"up"}} {
 		if cmd, _, err := Dispatch(args, io.Discard); cmd == nil || err != nil {
 			t.Errorf("unexpected history dependency for %v: %v", args, err)
 		}

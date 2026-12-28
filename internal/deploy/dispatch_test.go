@@ -41,14 +41,14 @@ printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "
 			t.Fatal(err)
 		}
 	}
-	for _, selection := range [][]string{nil, {"--env", "production"}, {"--env=production"}} {
+	for _, selection := range [][]string{nil, {"use", "production"}} {
 		var help bytes.Buffer
 		if _, handled, err := Dispatch(append(append([]string{}, selection...), "--help"), &help); !handled || err != nil {
 			t.Fatalf("root help: handled=%v, error=%v", handled, err)
 		}
 		prefix := "forj"
 		if len(selection) > 0 {
-			prefix += " --env production"
+			prefix += " use production"
 		}
 		for _, op := range deploymentOperations {
 			if !strings.Contains(help.String(), prefix+" -- "+op.name+" --help") {
@@ -139,7 +139,7 @@ esac`
 		}
 	}
 	for _, args := range [][]string{{"ps", "staff"}, {"logs", "staff"}, {"admin", "about"}} {
-		cmd, handled, err := Dispatch(append([]string{"--env", "production"}, args...), io.Discard)
+		cmd, handled, err := Dispatch(append([]string{"use", "production"}, args...), io.Discard)
 		if err != nil || !handled || cmd == nil {
 			t.Fatalf("%v: handled=%v, cmd=%v, error=%v", args, handled, cmd, err)
 		}
@@ -204,7 +204,7 @@ esac`
 	if err := (deploymentHistory{}).record(release); err != nil {
 		t.Fatal(err)
 	}
-	cmd, handled, err := Dispatch([]string{"--env", "production", "ps"}, io.Discard)
+	cmd, handled, err := Dispatch([]string{"use", "production", "ps"}, io.Discard)
 	if err != nil || !handled || cmd == nil {
 		t.Fatalf("ps: handled=%v, cmd=%v, error=%v", handled, cmd, err)
 	}
@@ -214,7 +214,7 @@ esac`
 	check := func() {
 		t.Helper()
 		for _, args := range [][]string{{"ps", "--all"}, {"logs", "companion"}, {"about"}} {
-			cmd, handled, err := Dispatch(append([]string{"--env", "production"}, args...), io.Discard)
+			cmd, handled, err := Dispatch(append([]string{"use", "production"}, args...), io.Discard)
 			if err != nil || !handled || cmd == nil {
 				t.Fatalf("%v: handled=%v, cmd=%v, error=%v", args, handled, cmd, err)
 			}
@@ -253,17 +253,15 @@ func TestDeploymentSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("COMPOSE_PROFILES", "unrelated")
-	for _, args := range [][]string{{"--env", "prod", "deploy"}, {"--env=prod", "deploy"}} {
-		cmd, _, err := Dispatch(args, io.Discard)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := []string{"docker", "--host", "ssh://deploy@host", "compose", "--project-name", "shop-prod", "--env-file", "production.env", "--file", "compose.yml", "--file", "production.yml", "up", "--detach", "--wait", "--build"}
-		if !reflect.DeepEqual(cmd.Args, want) || strings.Contains(strings.Join(cmd.Env, "\n"), "COMPOSE_PROFILES=") {
-			t.Fatalf("wrong Compose invocation: %q", cmd.Args)
-		}
+	cmd, _, err := Dispatch([]string{"use", "prod", "deploy"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"--env"}, {"--env", "../prod", "ps"}, {"--env", "missing", "about"}, {"--env=prod", "down", "-v"}, {"--env=prod", "up", "-f", "other.yml"}, {"--env=prod", "admin"}} {
+	want := []string{"docker", "--host", "ssh://deploy@host", "compose", "--project-name", "shop-prod", "--env-file", "production.env", "--file", "compose.yml", "--file", "production.yml", "up", "--detach", "--wait", "--build"}
+	if !reflect.DeepEqual(cmd.Args, want) || strings.Contains(strings.Join(cmd.Env, "\n"), "COMPOSE_PROFILES=") {
+		t.Fatalf("wrong Compose invocation: %q", cmd.Args)
+	}
+	for _, args := range [][]string{{"use", "", "ps"}, {"use", "../prod", "ps"}, {"use", "missing", "about"}, {"use", "prod", "down", "-v"}, {"use", "prod", "up", "-f", "other.yml"}, {"use", "prod", "admin"}} {
 		if _, _, err := Dispatch(args, io.Discard); err == nil {
 			t.Errorf("accepted %q", args)
 		}
@@ -333,8 +331,8 @@ func TestDeploymentAppRecovery(t *testing.T) {
 		args, rows, want string
 	}{
 		{"about", "", "no running container for shop-prod/api. Start the service with forj up api"},
-		{"--env production admin about", "[]", "no running container for shop-prod/staff. Start the service with forj --env production up staff"},
-		{"--env production about", `{"Project":"shop-prod","Service":"api","State":"running","Health":"unhealthy","ID":"one"}`, "no ready container for shop-prod/api. Check forj --env production ps --all and forj --env production logs api"},
+		{"use production admin about", "[]", "no running container for shop-prod/staff. Start the service with forj use production up staff"},
+		{"use production about", `{"Project":"shop-prod","Service":"api","State":"running","Health":"unhealthy","ID":"one"}`, "no ready container for shop-prod/api. Check forj use production ps --all and forj use production logs api"},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
 			t.Setenv("PS_ROWS", tc.rows)
@@ -413,7 +411,7 @@ printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "
 	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(docker), 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, selection := range [][]string{nil, {"--env", "production"}, {"--env=production"}} {
+	for _, selection := range [][]string{nil, {"use", "production"}} {
 		for _, tc := range []struct {
 			args, want []string
 		}{
@@ -446,7 +444,7 @@ printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "
 	if cmd, handled, err := Dispatch([]string{"completion", "--help"}, io.Discard); cmd != nil || handled || err != nil {
 		t.Fatalf("framework completion captured: %v, %v, %v", cmd, handled, err)
 	}
-	cmd, handled, err := Dispatch([]string{"--env", "production", "completion", "--help"}, io.Discard)
+	cmd, handled, err := Dispatch([]string{"use", "production", "completion", "--help"}, io.Discard)
 	if err != nil || !handled || cmd == nil || !reflect.DeepEqual(cmd.Args[1:], []string{"exec", "-i", "one", "/completion", "--help"}) {
 		t.Fatalf("explicit environment completion App: %v, %v, %v", cmd, handled, err)
 	}

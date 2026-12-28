@@ -35,7 +35,7 @@ func completions(root *command.Help, words []string, generated bool) []string {
 		return nil
 	}
 	prefix, args := words[len(words)-1], words[:len(words)-1]
-	if candidates, bound := deploy.Completions(args, prefix); bound {
+	if candidates, bound := deploy.Completions(args); bound {
 		return matchingSuggestions(candidates, prefix)
 	}
 	if slices.Contains(args, "--") {
@@ -72,9 +72,6 @@ func completions(root *command.Help, words []string, generated bool) []string {
 			}
 		}
 		if strings.HasPrefix(prefix, "-") {
-			if generated && !scoped {
-				candidates = append(candidates, "--env")
-			}
 			candidates = append(candidates, root.Complete([]string{prefix})...)
 		}
 	} else {

@@ -198,13 +198,13 @@ grep -Fq "\"revision\":\"$revision\"" "$work/first.json"
 grep -Fq '"route_state":"connected"' "$work/first.json"
 grep -Fq '"readiness":"ready"' "$work/first.json"
 test -z "$(git status --porcelain --untracked-files=all)"
-forj --env production about --json >"$work/about"
+forj use production about --json >"$work/about"
 grep -Eq '"environment":[[:space:]]*"production"' "$work/about"
 if [[ -n "$target" ]]; then
   grep -Fq "\"host\":\"$target\"" "$work/first.json"
   # A saved SSH binding must still reach the App with a conflicting workstation configuration.
   DOCKER_HOST="unix://$work/missing.sock" DOCKER_CONTEXT="$project-missing" \
-    forj --env production app about --json >"$work/saved-host.json"
+    forj use production app about --json >"$work/saved-host.json"
   grep -Eq '"environment":[[:space:]]*"production"' "$work/saved-host.json"
   echo "Verified the saved SSH destination with conflicting Docker overrides."
 fi
@@ -297,16 +297,16 @@ echo "Verified that a repeat deploy restarted ingress and reconnected the Projec
 # A bundle rendered for a different proxy must not detach the live App from ingress.
 forj deploy:render --ingress external
 cp "$bundle/compose.yaml" "$work/portable.yaml"
-if forj --env production deploy >"$work/unsafe.out" 2>"$work/unsafe.err"; then
+if forj use production deploy >"$work/unsafe.out" 2>"$work/unsafe.err"; then
   echo "Expected a managed update to require forj deploy from source" >&2
   exit 1
 fi
 grep -F 'Run forj deploy from the Project root' "$work/unsafe.err"
-forj --env production up
+forj use production up
 test "$(service_id)" = "$first"
 test "$(read_app)" = 'Hello, World!'
-forj --env production down
-forj --env production up
+forj use production down
+forj use production up
 test "$(read_app)" = 'Hello, World!'
 cmp "$bundle/compose.yaml" "$work/portable.yaml"
 echo "Verified HTTPS after rendering a portable bundle and recreating the deployed stack."
@@ -378,7 +378,7 @@ if $sqlite; then
   cmp "$bundle/compose.yaml" "$work/serving.yaml"
   test "$(docker image inspect --format '{{.Id}}' "$project-app")" = "$app_image"
   test "$(docker image inspect --format '{{.Id}}' "$project-migrate_app")" = "$app_image"
-  forj --env production up
+  forj use production up
   test "$(service_id)" = "$serving"
   test "$(read_app)" = 'Second release'
   git show "$revision:$migration" >"$migration"
@@ -393,7 +393,7 @@ fi
 test ! -s "$work/rejected"
 grep -F 'HTTPS still points to the previous service' "$work/error"
 cmp "$bundle/compose.yaml" "$work/serving.yaml"
-forj --env production up
+forj use production up
 test "$(service_id)" = "$serving"
 test "$(read_app)" = 'Second release'
 
@@ -406,7 +406,7 @@ if $sqlite; then
   git show "$revision:$launcher" >"$launcher"
   git show "$revision:$controller" >"$controller"
   verify_handoff deploy --json
-  forj --env production migrate --dry-run
+  forj use production migrate --dry-run
 elif [[ "$owner" == go-v1 ]]; then
   # Simulate losing the drain acknowledgment after each switch. All other Docker
   # commands, including traffic switches, run on the real daemon with a broken checkout.
@@ -483,8 +483,8 @@ if ! $sqlite; then
   forj deploy:status --json >"$work/stale.json"
   grep -Fq '"live_state":"different"' "$work/stale.json"
   grep -Fq '"rollback_available":false' "$work/stale.json"
-  for action in deploy:rollback deploy:unroute '--env production up' '--env production deploy' \
-    '--env production start' '--env production stop' '--env production restart' '--env production down'; do
+  for action in deploy:rollback deploy:unroute 'use production up' \
+    'use production start' 'use production stop' 'use production restart' 'use production down'; do
     read -ra args <<<"$action"
     if forj "${args[@]}" >"$work/stale.log" 2>&1; then
       echo "A stale checkout ran $action against the CI release" >&2
@@ -537,7 +537,7 @@ if grep -Eq '"domain":|"ingress":"(native|pooled)"' "$work/unrouted.json"; then
 fi
 if [[ "$owner" == go-v1 ]]; then
   grep -Fq '"tcp:9000":"app:3000"' "$work/unrouted.json"
-  forj --env production up
+  forj use production up
   test "$(docker exec "$issuer" curl --max-time 5 -fsS http://forj-ports:9000/api/v1/hello)" = 'Hello, World!'
   docker network disconnect "${project}_ports" "$issuer"
   rm "$bundle/compose.override.yaml"
@@ -547,24 +547,24 @@ if [[ "$owner" == go-v1 ]]; then
 fi
 
 # After down the App has no logs. Follow the command shown by status.
-forj --env production down
-if forj --env production about --json >"$work/down.json" 2>"$work/down.log"; then exit 1; fi
+forj use production down
+if forj use production about --json >"$work/down.json" 2>"$work/down.log"; then exit 1; fi
 test ! -s "$work/down.json"
-grep -F 'Start the service with forj --env production up app' "$work/down.log"
+grep -F 'Start the service with forj use production up app' "$work/down.log"
 if (cd "$bundle" && forj about --json) >"$work/bundle-down.json" 2>"$work/bundle-down.log"; then exit 1; fi
 test ! -s "$work/bundle-down.json"
 grep -F 'Start the service with forj up app' "$work/bundle-down.log"
 forj deploy:status >"$work/stopped"
-grep -F 'forj --env production up' "$work/stopped"
+grep -F 'forj use production up' "$work/stopped"
 if grep -Fq 'deploy:status --logs' "$work/stopped"; then exit 1; fi
 # A second checkout has no history, but down has preserved the first App's data.
 git clone -q --local "$work/source" "$work/fresh"
 (cd "$work/fresh" && expect_missing_environment && expect_offline_refusal)
-forj --env production up
+forj use production up
 test -n "$(service_id)"
 forj deploy:status >"$work/restarted"
 grep -F 'forj deploy:status --logs' "$work/restarted"
-if grep -Fq 'forj --env production up' "$work/restarted"; then exit 1; fi
+if grep -Fq 'forj use production up' "$work/restarted"; then exit 1; fi
 
 # Restoring the private settings is enough to adopt the same named volumes from a fresh checkout.
 (
@@ -578,14 +578,14 @@ if grep -Fq 'forj --env production up' "$work/restarted"; then exit 1; fi
 )
 restored_app=$(service_id)
 test -n "$restored_app"
-if forj --env production up app >"$work/stale-private.log" 2>&1; then
+if forj use production up app >"$work/stale-private.log" 2>&1; then
   echo "An old private release replaced the restored App" >&2
   exit 1
 fi
 grep -Fq 'This checkout last deployed' "$work/stale-private.log"
 test "$(service_id)" = "$restored_app"
 mv _data/forj/production-releases.json "$work/old-releases.json"
-if forj --env production up --build >"$work/stale-copy.log" 2>&1; then
+if forj use production up --build >"$work/stale-copy.log" 2>&1; then
   echo "A copied binding without history replaced the restored App" >&2
   exit 1
 fi

@@ -39,9 +39,6 @@ func TestCompletionNativeGrammar(t *testing.T) {
 			t.Errorf("%q = %q, want %q", tc.words, got, tc.want)
 		}
 	}
-	if got := completions(&model, []string{"--en"}, true); !slices.Contains(got, "--env") {
-		t.Fatalf("missing environment selector: %q", got)
-	}
 	for _, invalid := range []string{"", "a b", "cmd\nnext", "$(echo bad)", "a\x1b[0m"} {
 		if validCandidate(invalid) {
 			t.Errorf("unsafe completion %q", invalid)
@@ -92,25 +89,24 @@ func TestDeploymentCompletions(t *testing.T) {
 		words []string
 		want  []string
 	}{
-		{[]string{"--env", "pr"}, []string{"preview", "production"}},
-		{[]string{"--env=prod"}, []string{"--env=production"}},
-		{[]string{"--env", ""}, []string{"preview", "production"}},
-		{[]string{"--env=production", "a"}, []string{"about", "admin", "app"}},
-		{[]string{"--env=production", "--", ""}, []string{"admin", "app"}},
-		{[]string{"--env=production", "--", "admin", ""}, []string{"--help", "about"}},
-		{[]string{"--env=production", "--", "unknown", ""}, nil},
-		{[]string{"--env=production", "--", "admin", "about", ""}, nil},
-		{[]string{"--env=production", "d"}, []string{"deploy", "down"}},
-		{[]string{"--env", "production", "help", "s"}, []string{"start", "stop"}},
-		{[]string{"--env=production", "logs", ""}, []string{"--follow", "--help", "--since", "--tail", "-f", "api", "migrate_app", "staff"}},
-		{[]string{"--env=production", "up", "--w"}, []string{"--wait-timeout"}},
-		{[]string{"--env=production", "ps", "--"}, []string{"--all", "--format", "--help", "--quiet"}},
-		{[]string{"--env=production", "stop", "s"}, []string{"staff"}},
-		{[]string{"--env=production", "admin", "a"}, []string{"about"}},
-		{[]string{"--env=production", "deploy", "--"}, []string{"--help"}},
-		{[]string{"--env=production", "admin", "run", ""}, nil},
-		{[]string{"--env=production", "unknown", ""}, nil},
-		{[]string{"--env=missing", ""}, nil},
+		{[]string{"use", "pr"}, []string{"preview", "production"}},
+		{[]string{"use", ""}, []string{"--help", "preview", "production"}},
+		{[]string{"use", "production", "a"}, []string{"about", "admin", "app"}},
+		{[]string{"use", "production", "--", ""}, []string{"admin", "app"}},
+		{[]string{"use", "production", "--", "admin", ""}, []string{"--help", "about"}},
+		{[]string{"use", "production", "--", "unknown", ""}, nil},
+		{[]string{"use", "production", "--", "admin", "about", ""}, nil},
+		{[]string{"use", "production", "d"}, []string{"deploy", "down"}},
+		{[]string{"use", "production", "help", "s"}, []string{"start", "stop"}},
+		{[]string{"use", "production", "logs", ""}, []string{"--follow", "--help", "--since", "--tail", "-f", "api", "migrate_app", "staff"}},
+		{[]string{"use", "production", "up", "--w"}, []string{"--wait-timeout"}},
+		{[]string{"use", "production", "ps", "--"}, []string{"--all", "--format", "--help", "--quiet"}},
+		{[]string{"use", "production", "stop", "s"}, []string{"staff"}},
+		{[]string{"use", "production", "admin", "a"}, []string{"about"}},
+		{[]string{"use", "production", "deploy", "--"}, []string{"--help"}},
+		{[]string{"use", "production", "admin", "run", ""}, nil},
+		{[]string{"use", "production", "unknown", ""}, nil},
+		{[]string{"use", "missing", ""}, nil},
 	} {
 		if got := completions(nil, tc.words, false); !slices.Equal(got, tc.want) {
 			t.Errorf("%q: got %q want %q", tc.words, got, tc.want)
@@ -142,7 +138,7 @@ func TestDeploymentOfflineCompletions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, words := range [][]string{{"--env", "production", "d"}, {"--env=production", "help", "d"}} {
+	for _, words := range [][]string{{"use", "production", "d"}, {"use", "production", "help", "d"}} {
 		if got := completions(nil, words, false); !slices.Equal(got, []string{"down"}) {
 			t.Errorf("source completion %v: %v", words, got)
 		}
