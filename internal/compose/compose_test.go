@@ -196,7 +196,7 @@ func TestProtectedEnvironmentComposeConfig(t *testing.T) {
 	t.Setenv("DB_SERVER", "workstation-db")
 	t.Setenv("CUSTOM_SETTING", "shell-custom")
 	envPath := filepath.Join(dir, ".env")
-	if err := os.WriteFile(envPath, []byte("DB_SERVER=production-db\nDB_ALIAS=${DB_SERVER}\nADMIN_DB_HOST=${DB_ALIAS}\nADMIN_DB_PASSWORD='literal $DB_SERVER # value'\n"), 0600); err != nil {
+	if err := os.WriteFile(envPath, []byte("DB_SERVER=production-db\nDB_ALIAS=${DB_SERVER}\nADMIN_DB_HOST=${DB_ALIAS}\nADMIN_DB_PASSWORD='literal $DB_SERVER # value'\nADMIN_DB_DSN=postgres://${DB_SERVER}/app\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	manifest := []byte(GeneratedHeader + `services:
@@ -208,6 +208,7 @@ func TestProtectedEnvironmentComposeConfig(t *testing.T) {
       ADMIN_DB_HOST: ` + FileValue("ADMIN_DB_HOST") + `
       DB_PASSWORD: ` + FileValue("ADMIN_DB_PASSWORD") + `
       ADMIN_DB_PASSWORD: ` + FileValue("ADMIN_DB_PASSWORD") + `
+      ADMIN_DB_DSN: ` + FileValue("ADMIN_DB_DSN") + `
       CUSTOM_SETTING: ${CUSTOM_SETTING}
 `)
 	path := filepath.Join(dir, "compose.yaml")
@@ -244,7 +245,7 @@ func TestProtectedEnvironmentComposeConfig(t *testing.T) {
 		if values["DB_HOST"] != "production-db" || values["DB_PASSWORD"] != "literal $$DB_SERVER # value" || values["CUSTOM_SETTING"] != "shell-custom" {
 			t.Fatal("Compose resolved unexpected protected or custom values")
 		}
-		if values["ADMIN_DB_HOST"] != values["DB_HOST"] || values["ADMIN_DB_PASSWORD"] != values["DB_PASSWORD"] {
+		if values["ADMIN_DB_HOST"] != values["DB_HOST"] || values["ADMIN_DB_PASSWORD"] != values["DB_PASSWORD"] || values["ADMIN_DB_DSN"] != "postgres://production-db/app" {
 			t.Fatal("the App environment overlay would replace the protected connection")
 		}
 	}

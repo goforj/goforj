@@ -11,6 +11,7 @@ import (
 
 	"goforj.dev/internal/compose"
 	"goforj.dev/internal/descriptor"
+	"goforj.dev/internal/envfile"
 	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
@@ -180,7 +181,7 @@ func TestDeploymentDatabase(t *testing.T) {
 				port = 3306
 			}
 			requirement := descriptor.ServiceRequirement{Kind: "database", Owner: "compose", Driver: driver, Consumers: []string{"app"}, Endpoints: []descriptor.ServiceEndpoint{{NativePort: port}}}
-			if err := stack.database("app", c, []descriptor.ServiceRequirement{requirement}); err != nil {
+			if err := stack.database("app", c, []descriptor.ServiceRequirement{requirement}, nil); err != nil {
 				t.Fatal(err)
 			}
 			env := stack.Services["app"]["environment"].(map[string]string)
@@ -213,10 +214,10 @@ func TestDeploymentDatabase(t *testing.T) {
 				t.Fatal("missing password reference")
 			}
 			requirement.Owner = "external"
-			if err := stack.database("app", c, []descriptor.ServiceRequirement{requirement}); err == nil {
+			if err := stack.database("app", c, []descriptor.ServiceRequirement{requirement}, nil); err == nil {
 				t.Fatal("adopted an external database")
 			}
-			if err := stack.database("app", c, nil); err == nil {
+			if err := stack.database("app", c, nil, nil); err == nil {
 				t.Fatal("ignored an unresolved database")
 			}
 		})
@@ -291,10 +292,6 @@ func TestDeploymentTunnel(t *testing.T) {
 
 // TestDeploymentExternalDatabase ensures migration and runtime share production settings without embedding values.
 func TestDeploymentExternalDatabase(t *testing.T) {
-	t.Chdir(t.TempDir())
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
 	c := project.Components{DatabasePostgres: true, WebAPI: true}
 	for _, name := range []string{"app", "admin"} {
 		prefix := ""
@@ -304,13 +301,11 @@ func TestDeploymentExternalDatabase(t *testing.T) {
 		req := descriptor.ServiceRequirement{Owner: "compose", Kind: "database", Driver: "postgres", Consumers: []string{name}}
 		run := func(values string) (deploymentStack, error) {
 			t.Helper()
-			if err := os.WriteFile(deploymentDir+"/.env", []byte(strings.ReplaceAll(values, "DB_", prefix+"DB_")), 0600); err != nil {
-				t.Fatal(err)
-			}
+			settings := envfile.Values(strings.Split(strings.ReplaceAll(values, "DB_", prefix+"DB_"), "\n"))
 			stack := newDeploymentStack("fixture")
 			stack.addApp(descriptor.App{Name: name}, c)
 			stack.setImage(name, "./app", "amd64")
-			err := stack.database(name, c, []descriptor.ServiceRequirement{req})
+			err := stack.database(name, c, []descriptor.ServiceRequirement{req}, settings)
 			return stack, err
 		}
 		values := "DB_HOST=private.test\nDB_PORT=5432\nDB_DATABASE=private_fixture\nDB_USERNAME=example\nDB_PASSWORD=synthetic-secret\n"

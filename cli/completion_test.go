@@ -147,3 +147,29 @@ func TestDeploymentOfflineCompletions(t *testing.T) {
 		t.Errorf("bundle completion: %v", got)
 	}
 }
+
+// TestCompletionExplicitSourceApp keeps native-named Apps discoverable without executing them.
+func TestCompletionExplicitSourceApp(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	previous := cliNativeCommandNames
+	t.Cleanup(func() { cliNativeCommandNames = previous })
+	cliNativeCommandNames = []string{"deploy"}
+	writeSourceApp(t, "deploy")
+	writeDiscoveryFile(t, "go.mod", "module example.org/sample\n")
+	writeDiscoveryFile(t, "app/deploy/root.go", "package deploy\ntype RootCmd struct{ About AboutCmd `cmd:\"\"` }\ntype AboutCmd struct{}\n// Signature keeps the fixture command discoverable from source.\nfunc (*AboutCmd) Signature() string { return `name:\"about\"` }")
+	root := &command.Help{Commands: []command.Help{{Name: "deploy"}}}
+	for _, tc := range []struct{ words, want []string }{
+		{[]string{""}, []string{"--", "app", "deploy", "help"}},
+		{[]string{"--", "de"}, []string{"deploy"}},
+		{[]string{"--", "deploy", ""}, []string{"about", "deploy"}},
+		{[]string{"--", "deploy", "about", "--h"}, []string{"--help"}},
+		{[]string{"deploy", "about", ""}, nil},
+		{[]string{"--", "missing", ""}, nil},
+		{[]string{"--", "deploy", "about", "--", ""}, nil},
+	} {
+		if got := completions(root, tc.words, true); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: got %q, want %q", tc.words, got, tc.want)
+		}
+	}
+}

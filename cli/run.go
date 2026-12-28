@@ -519,13 +519,10 @@ func appendConventionalBinaryHelpApps(apps *[]string, seen map[string]struct{}, 
 	}
 }
 
-// appendConventionalAppHelpApp applies the same safety and native-command precedence rules as app dispatch.
+// appendConventionalAppHelpApp includes safe Apps even when they require an explicit selector.
 func appendConventionalAppHelpApp(apps *[]string, seen map[string]struct{}, appName string) {
 	appName = strings.TrimSpace(appName)
 	if appName == "" || !project.IsSafeAppName(appName) || project.IsReservedAppName(appName) {
-		return
-	}
-	if appName != project.DefaultAppName && isNativeCommandName(appName) {
 		return
 	}
 	if _, ok := seen[appName]; ok {
@@ -658,22 +655,33 @@ func appRootHelpArgs() []string {
 	return []string{"--help"}
 }
 
-// printAppUsageHelp explains app prefixing once when a project has multiple apps.
+// printAppUsageHelp explains App selection when a Project has multiple or native-named Apps.
 func printAppUsageHelp(apps []string) {
-	if len(apps) <= 1 {
+	var escaped []string
+	for _, app := range apps {
+		if isNativeCommandName(app) {
+			escaped = append(escaped, app)
+		}
+	}
+	if len(apps) <= 1 && len(escaped) == 0 {
 		return
 	}
 	fmt.Println()
 	fmt.Println(console.Colorize(console.StyleBold, "app usage"))
-	renderAppUsageRow("forj <app> <command>", "Run a command for a specific app")
-	renderAppUsageRow("forj <app> build", "Build a specific app binary")
-	renderAppUsageRow("forj dev", "Build and run all apps in development")
+	if len(apps) > 1 {
+		renderAppUsageRow("forj <app> <command>", "Run a command for a specific app")
+		renderAppUsageRow("forj <app> build", "Build a specific app binary")
+		renderAppUsageRow("forj dev", "Build and run all apps in development")
+	}
+	for _, app := range escaped {
+		renderAppUsageRow(appCommandPrefix(app)+" --help", "Show help for the "+app+" app")
+	}
 }
 
 // renderAppUsageRow prints one compact root help example row.
 func renderAppUsageRow(command string, help string) {
 	const width = 23
-	spacing := strings.Repeat(" ", width-len(command)+2)
+	spacing := strings.Repeat(" ", max(2, width-len(command)+2))
 	fmt.Printf("  %s%s%s\n",
 		console.Colorize(console.ColorCyan, command),
 		spacing,

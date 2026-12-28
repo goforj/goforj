@@ -65,10 +65,10 @@ func buildSetID(builds map[string]string) string {
 	return fmt.Sprintf("%x", digest.Sum(nil))
 }
 
-// activeApp excludes stopped Apps that an operator has already retired. The
-// transport proxy has its own explicit withdrawal flow.
+// activeApp excludes stopped Apps and the Project's transport proxy. An App can
+// also be named forj-ports when the Project has no published listeners.
 func (s serviceStatus) activeApp() bool {
-	return s.Service != portProxyService && (s.State == "running" || s.State == "restarting" || s.State == "paused")
+	return !s.portProxy && (s.State == "running" || s.State == "restarting" || s.State == "paused")
 }
 
 // checkRetiredApps prevents a renamed worker or scheduler from running twice.
@@ -180,7 +180,7 @@ func checkServiceBuilds(raw []byte, services []serviceStatus) error {
 			continue
 		}
 		spec, planned := manifest.Services[service.Service]
-		if !planned && !service.activeApp() && service.Service != portProxyService {
+		if !planned && !service.activeApp() && !service.portProxy {
 			continue
 		}
 		if service.build != spec.Labels[deploymentBuildLabel] {

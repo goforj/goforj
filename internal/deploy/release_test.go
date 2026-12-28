@@ -39,7 +39,7 @@ func TestDeploymentRejectedCandidate(t *testing.T) {
 		if err := next.writeDescriptors(); err != nil {
 			t.Fatal(err)
 		}
-		err := history.deploy(t.Context(), "", nil, &stack, next, false)
+		err := history.deploy(t.Context(), nil, &stack, next, false, runOnHost("", false))
 		if err == nil || !strings.Contains(err.Error(), "route unavailable") {
 			t.Fatalf("did not preserve rejection: %v", err)
 		}
@@ -55,7 +55,7 @@ func TestDeploymentRejectedCandidate(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(deploymentDir, "compose.yaml"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	err := (deploymentHistory{Active: active}).deploy(t.Context(), "", nil, &stack, next, false)
+	err := (deploymentHistory{Active: active}).deploy(t.Context(), nil, &stack, next, false, runOnHost("", false))
 	if err == nil || !strings.Contains(err.Error(), "route unavailable") || !strings.Contains(err.Error(), "compose.yaml") {
 		t.Fatalf("missing restore failure: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestDeploymentRollbackBuilds(t *testing.T) {
 	check("has changed")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := r.restore(ctx, "", false); err == nil || !strings.Contains(err.Error(), "has changed") {
+	if err := r.restore(ctx, runOnHost("", false)); err == nil || !strings.Contains(err.Error(), "has changed") {
 		t.Fatalf("automatic recovery accepted a changed build: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(deploymentDir, "compose.yaml")); !os.IsNotExist(err) {
@@ -467,13 +467,16 @@ case "$*" in
   if [ "$9" = "label=$SAVED_LABEL" ]; then echo "$CANDIDATE"; fi;;
 "container inspect "*" forj-ingress") echo go-v1;;
 "exec forj-ingress ingress drain --domain shop.test") test "$MODE" = finished || exit 1;;
+"ps -a "*) printf '{"service":"app","state":"running","status":"Up (healthy)","build":"%s"}\n' "$BUILD";;
 "stop $CANDIDATE"|"rm $CANDIDATE") echo "$1" >>retired;;
 *) echo "$*" >>unexpected;exit 1;;
 esac`
 	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
 		t.Fatal(err)
 	}
-	previous := deploymentRelease{ID: strings.Repeat("a", 64), Project: "shop", Domain: "shop.test", Manifest: deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}
+	build := strings.Repeat("a", 64)
+	t.Setenv("BUILD", build)
+	previous := deploymentRelease{ID: buildSetID(map[string]string{"app": build}), Apps: []string{"app"}, Project: "shop", Domain: "shop.test", Manifest: deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}
 	h := deploymentHistory{Active: deploymentRelease{ID: strings.Repeat("b", 64)}, Previous: previous}
 	candidate := strings.Repeat("c", 64)
 	t.Setenv("CANDIDATE", candidate)
@@ -624,7 +627,7 @@ func TestRollbackRecordsBeforeRemoval(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}
-	for _, failure := range []string{"", "history", "remove", "prior-removal"} {
+	for _, failure := range []string{"", "history", "remove", "prior-removal", "inspect", "changed", "exited", "unhealthy", "starting"} {
 		t.Run(failure, func(t *testing.T) {
 			root := t.TempDir()
 			t.Chdir(root)
@@ -643,11 +646,25 @@ case "$*" in
 "ps -q --no-trunc "*)
   test ! -f stopped && echo "$CANDIDATE";;
 "container inspect "*" forj-ingress") echo go-v1;;
-"exec forj-ingress ingress drain --domain shop.test") :;;
+"exec forj-ingress ingress drain --domain shop.test") : > drained;;
+"ps -a "*)
+  test -f drained || exit 2
+  state=running health=healthy
+  case "$FAIL" in
+    inspect) exit 1;;
+    changed) BUILD=$CANDIDATE;;
+    exited) state=exited;;
+    unhealthy) health=unhealthy;;
+    starting) health='health: starting';;
+  esac
+  printf '{"service":"app","state":"%s","status":"Up (%s)","build":"%s"}\n' "$state" "$health" "$BUILD";;
+"compose -p shop -f compose.yaml up --detach --wait --no-build --no-recreate --pull never")
+  : > ../../waited
+  test "$FAIL" != unhealthy;;
 "stop $CANDIDATE") : > stopped;;
 "rm $CANDIDATE")
   test -f stopped || exit 3
-  /usr/bin/grep -q '"Active":{"ID":"aaaaaaaa' _data/forj/production-releases.json || exit 4
+  /usr/bin/grep -Fq '"Active":{"ID":"'"$PREVIOUS"'"' _data/forj/production-releases.json || exit 4
   : > removed
   test "$FAIL" != remove && test "$FAIL" != prior-removal || exit 1
   /bin/rm exists;;
@@ -658,7 +675,10 @@ esac`
 			}
 			candidate := strings.Repeat("c", 64)
 			t.Setenv("CANDIDATE", candidate)
-			previous := deploymentRelease{ID: strings.Repeat("a", 64), Project: "shop", Domain: "shop.test", Manifest: deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}
+			build := strings.Repeat("a", 64)
+			previous := deploymentRelease{ID: buildSetID(map[string]string{"app": build}), Apps: []string{"app"}, Project: "shop", Domain: "shop.test", Manifest: deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}
+			t.Setenv("BUILD", build)
+			t.Setenv("PREVIOUS", previous.ID)
 			h := deploymentHistory{Active: deploymentRelease{ID: strings.Repeat("b", 64), Project: "shop", Manifest: deploymentHeader + "active"}, Previous: previous}
 			if err := os.WriteFile("exists", nil, 0600); err != nil {
 				t.Fatal(err)
@@ -686,10 +706,24 @@ esac`
 				}
 			}
 			err := h.rollback(t.Context(), "", nil, rollbackSwitch{candidate: candidate, promoted: true})
-			if (err != nil) != (failure != "" && failure != "prior-removal") {
+			wantWait := failure == "unhealthy" || failure == "starting" || failure == "exited"
+			if _, waitErr := os.Stat("waited"); (waitErr == nil) != wantWait {
+				t.Fatalf("wait for Compose readiness: %v, rollback: %v", waitErr, err)
+			}
+			if (err != nil) != (failure != "" && failure != "prior-removal" && failure != "exited" && failure != "starting") {
 				t.Fatalf("record rollback: %v", err)
 			}
 			switch failure {
+			case "inspect", "changed", "unhealthy":
+				for _, path := range []string{"stopped", "removed", releaseHistoryPath} {
+					if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+						t.Fatalf("premature rollback cleanup at %s: %v", path, statErr)
+					}
+				}
+				if failure == "unhealthy" && !strings.Contains(err.Error(), "retry forj deploy:rollback") {
+					t.Fatalf("missing recovery step: %v", err)
+				}
+				return
 			case "history":
 				if _, err := os.Stat("removed"); !os.IsNotExist(err) {
 					t.Fatal("removed proof before recording history")

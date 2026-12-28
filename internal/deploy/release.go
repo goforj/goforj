@@ -139,23 +139,28 @@ func (r deploymentRelease) sameTarget(next deploymentRelease) bool {
 		strings.HasPrefix(r.Manifest, deploymentHeader) && strings.HasPrefix(r.Binding, deploymentHeader)
 }
 
-// runDeployment keeps activation and recovery on the same Docker host and portable binding.
-func runDeployment(ctx context.Context, host, action string, verbose bool) error {
-	executable, err := os.Executable()
-	if err != nil {
-		return err
+// releaseRunner keeps promotion and recovery on the same Docker host and portable binding.
+type releaseRunner func(ctx context.Context, action string) error
+
+// runOnHost binds the destination once, allowing recovery to set its own timeout.
+func runOnHost(host string, verbose bool) releaseRunner {
+	return func(ctx context.Context, action string) error {
+		executable, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		cmd := exec.CommandContext(ctx, executable, action)
+		cmd.Dir = deploymentDir
+		cmd.Stdin = os.Stdin
+		if host != "" {
+			cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+host)
+		} else if name := compose.DockerContext(ctx); name != "" {
+			cmd.Env = append(os.Environ(), "DOCKER_CONTEXT="+name)
+		}
+		// The controller already checks and reconciles ports under the Project lock.
+		cmd.Env = append(cmd.Environ(), deploymentParent+"="+strconv.Itoa(os.Getpid()))
+		return activateDeployment(cmd, verbose)
 	}
-	cmd := exec.CommandContext(ctx, executable, action)
-	cmd.Dir = deploymentDir
-	cmd.Stdin = os.Stdin
-	if host != "" {
-		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+host)
-	} else if name := compose.DockerContext(ctx); name != "" {
-		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT="+name)
-	}
-	// The controller already checks and reconciles ports under the Project lock.
-	cmd.Env = append(cmd.Environ(), deploymentParent+"="+strconv.Itoa(os.Getpid()))
-	return activateDeployment(cmd, verbose)
 }
 
 // routedManifest keeps an offline render for another machine from replacing a recorded release.
@@ -208,14 +213,8 @@ func (r deploymentRelease) writeDescriptors() error {
 // A previous build on the host alone cannot distinguish a retry from a stale checkout.
 func (h deploymentHistory) restoredLocally(liveID string, services []serviceStatus) bool {
 	if liveID != h.Previous.ID || liveID == h.Active.ID || !validDockerID(liveID) || !validDockerID(h.Active.ID) ||
-		h.Active.Manifest == h.Previous.Manifest || len(services) == 0 {
+		h.Active.Manifest == h.Previous.Manifest || !h.Previous.servicesReady(services) {
 		return false
-	}
-	expected := h.Previous.runtimeServices()
-	for _, service := range services {
-		if slices.Contains(expected, service.Service) && (service.State != "running" || service.Health != "" && service.Health != "healthy") {
-			return false
-		}
 	}
 	for name, want := range h.Previous.descriptors() {
 		got, err := os.ReadFile(filepath.Join(deploymentDir, name))
@@ -226,29 +225,51 @@ func (h deploymentHistory) restoredLocally(liveID string, services []serviceStat
 	return true
 }
 
+// servicesReady checks each replica after release identity has established the full service set.
+func (r deploymentRelease) servicesReady(services []serviceStatus) bool {
+	expected := r.runtimeServices()
+	for _, service := range services {
+		if slices.Contains(expected, service.Service) && (service.State != "running" || service.Health != "" && service.Health != "healthy") {
+			return false
+		}
+	}
+	return len(services) > 0
+}
+
 // restore uses the saved build contexts so a broken checkout cannot prevent recovery.
-func (r deploymentRelease) restore(ctx context.Context, host string, verbose bool) error {
+func (r deploymentRelease) restore(ctx context.Context, run releaseRunner) error {
 	if err := r.checkBuildFiles(); err != nil {
 		return err
 	}
 	if err := r.writeDescriptors(); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	// Closing the original request must not leave rejected tags under the saved release.
+	// The caller still holds the deployment lock until this bounded repair finishes.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
 	defer cancel()
 	// Always rebuild from the saved manifest, even if activation reused a handoff image.
-	return runDeployment(ctx, host, "deploy", verbose)
+	return run(ctx, "deploy")
 }
 
 // deploy leaves the previous bundle usable when ingress rejects a candidate before Compose starts.
-func (h deploymentHistory) deploy(ctx context.Context, host string, args []string, stack *deploymentStack, next deploymentRelease, verbose bool) error {
+func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *deploymentStack, next deploymentRelease, verbose bool, run releaseRunner) error {
 	started := false
-	err := stack.activateRouted(ctx, args, h.Active, next, verbose, func(action string, prepared *exec.Cmd) error {
+	err := stack.activateRouted(ctx, args, h.Active, next, verbose, func(candidate string, prepared *exec.Cmd) error {
+		action := "deploy"
+		if candidate != "" {
+			// A failed multi-service build can leave some Compose tags pointing at rejected images.
+			if err := stack.promoteHandoff(ctx, args, candidate, next, verbose); err != nil {
+				return h.recoverActivation(ctx, next, run, err)
+			}
+			action = "up"
+		}
 		started = true
 		if prepared != nil {
 			return activateDeployment(prepared, verbose)
 		}
-		return h.activate(ctx, host, action, next, verbose)
+		err := run(ctx, action)
+		return h.recoverActivation(ctx, next, run, err)
 	})
 	if err != nil && !started && h.Active.sameTarget(next) {
 		return errors.Join(err, h.Active.writeDescriptors())
@@ -256,14 +277,13 @@ func (h deploymentHistory) deploy(ctx context.Context, host string, args []strin
 	return err
 }
 
-// activate returns the original failure even when the last healthy release recovers.
-func (h deploymentHistory) activate(ctx context.Context, host, action string, next deploymentRelease, verbose bool) error {
-	err := runDeployment(ctx, host, action, verbose)
-	if err == nil || !h.Active.compatible(next) || ctx.Err() != nil {
+// recoverActivation returns the original failure even when the last healthy release recovers.
+func (h deploymentHistory) recoverActivation(ctx context.Context, next deploymentRelease, run releaseRunner, err error) error {
+	if err == nil || !h.Active.compatible(next) {
 		return err
 	}
 	deploymentProgress.Actionf("Restoring the last healthy release of %s", next.Project)
-	if recovery := h.Active.restore(ctx, host, verbose); recovery != nil {
+	if recovery := h.Active.restore(ctx, run); recovery != nil {
 		return errors.Join(err, fmt.Errorf("restore last healthy release: %w", recovery))
 	}
 	return fmt.Errorf("%w\nRestored the last healthy release of %s", err, next.Project)
@@ -470,8 +490,22 @@ func (h deploymentHistory) resumeRollback(ctx context.Context, host string, args
 		if err := stack.drainHandoff(ctx, args, stack.Name+"-web"); err != nil {
 			return err
 		}
+		// An interrupted client can return long after the replacement stopped serving.
+		services, err := inspectDeploymentServices(ctx, args, stack.Name, h.Previous.runtimeServices())
+		if err != nil {
+			return fmt.Errorf("check the restored services before retiring the temporary App: %w", err)
+		}
+		if err := h.Previous.releaseMismatch(h.Previous.identifyRelease(services)); err != nil {
+			return err
+		}
 		if err := h.Previous.writeDescriptors(); err != nil {
 			return err
+		}
+		if !h.Previous.servicesReady(services) {
+			cmd := stack.handoffCommand(ctx, args, "", "up", "--detach", "--wait", "--no-build", "--no-recreate", "--pull", "never")
+			if err := activateDeployment(cmd, false); err != nil {
+				return fmt.Errorf("restored services are not ready. Kept the temporary App. Check forj deploy:status --logs and retry forj deploy:rollback: %w", err)
+			}
 		}
 		return stopHandoff(ctx, args, stack.rollbackState.candidate)
 	}
@@ -486,15 +520,17 @@ func (h deploymentHistory) applyRollback(ctx context.Context, host string, args 
 	if err := h.Previous.writeDescriptors(); err != nil {
 		return errors.Join(err, h.Active.writeDescriptors())
 	}
+	run := runOnHost(host, false)
 	if stack != nil {
 		image := newHandoffTag()
 		defer removeHandoffTag(ctx, args, image)
 		if stack.checkRollbackApp(ctx, args, image) {
-			return h.deploy(ctx, host, args, stack, h.Previous, false)
+			return h.deploy(ctx, args, stack, h.Previous, false, run)
 		}
 		deploymentProgress.Infof("Could not confirm an HTTP-only App. Replacing without overlap.")
 	}
-	return h.activate(ctx, host, "deploy", h.Previous, false)
+	err := run(ctx, "deploy")
+	return h.recoverActivation(ctx, h.Previous, run, err)
 }
 
 // RollbackCmd reactivates the prior compatible release from the current checkout.

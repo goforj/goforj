@@ -55,6 +55,7 @@ test "$1" = --host && test "$2" = ssh://docker@fixture.test
 shift 2
 step() {
  echo "$1" >>"$ROOT/steps"
+ if [ "$FAIL" = "edit-$1" ]; then echo 'DB_DSN=${DB_SERVER}' >> "$ROOT/deploy/production/.env";fi
  if [ "$FAIL" = "$1" ]; then exit 1;fi
 }
 case "$*" in
@@ -108,6 +109,9 @@ esac`
 		{"success", "", complete, false},
 		{"managed database and ports", "", complete, false},
 		{"build", "build", "list find build untag", true},
+		{"connection added during build", "edit-build", "list find build untag", true},
+		{"connection added during migration", "edit-wait", prep + "untag", true},
+		{"connection added during drain", "edit-drain", ready + "switch drain recover untag", true},
 		{"migration", "schema", prep + "logs untag", true},
 		{"start candidate", "candidate", prep + "candidate untag", true},
 		{"unhealthy", "ready", ready + "state stop remove untag", true},
@@ -148,7 +152,7 @@ esac`
 				t.Fatal(err)
 			}
 			next := previous
-			next.Manifest = deploymentHeader + compose.FileValue("DB_INPUT")
+			next.Manifest = deploymentHeader + "services:\n  app:\n    environment:\n      FORJ_APP: app\n      DB_DRIVER: sqlite\n      DB_INPUT: " + compose.FileValue("DB_INPUT")
 			next.Binding = deploymentHeader + "new"
 			if err := next.writeDescriptors(); err != nil {
 				t.Fatal(err)
@@ -158,13 +162,16 @@ esac`
 			}
 			history := deploymentHistory{Active: previous}
 			args := []string{"--host", "ssh://docker@fixture.test"}
-			err := history.deploy(t.Context(), "docker@fixture.test", args, &stack, next, false)
+			err := history.deploy(t.Context(), args, &stack, next, false, runOnHost("docker@fixture.test", false))
 			data, readErr := os.ReadFile("steps")
 			if readErr != nil {
 				t.Fatal(readErr)
 			}
 			if (err != nil) != (tc.fail != "") || strings.Join(strings.Fields(string(data)), " ") != tc.steps {
 				t.Fatalf("steps %s, error %v", data, err)
+			}
+			if strings.HasPrefix(tc.fail, "edit-") && !strings.Contains(err.Error(), "changed during deployment") {
+				t.Fatalf("missing connection change guidance: %v", err)
 			}
 			expected := next
 			if tc.restore {

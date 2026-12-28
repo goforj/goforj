@@ -496,7 +496,7 @@ func TestDeploymentAppHelpDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"forj.deploy.yml", "deploy/production.yml"} {
-		if err := os.WriteFile(path, []byte(deploymentFixture+"  completion: {service: complete, binary: /completion}\n"), 0600); err != nil {
+		if err := os.WriteFile(path, []byte(deploymentFixture+"  completion: {service: complete, binary: /completion}\n  use: {service: app-use, binary: /use}\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -519,8 +519,10 @@ func TestDeploymentAppHelpDispatch(t *testing.T) {
 			{[]string{"about", "help"}, []string{"/app", "about", "help"}},
 			{[]string{"admin", "help", "about", "--", "two words"}, []string{"/admin", "help", "about", "--", "two words"}},
 			{[]string{"help", "admin", "--", "about"}, []string{"/app", "help", "admin", "--", "about"}},
+			{[]string{"help", "completion", "--", "about"}, []string{"/app", "help", "completion", "--", "about"}},
 			{[]string{"--", "admin", "help", "about"}, []string{"/admin", "help", "about"}},
 			{[]string{"--", "completion", "--help"}, []string{"/completion", "--help"}},
+			{[]string{"--", "use", "--help"}, []string{"/use", "--help"}},
 		} {
 			args := append(append([]string{}, selection...), tc.args...)
 			cmd, handled, err := Dispatch(args, io.Discard)
@@ -535,6 +537,12 @@ func TestDeploymentAppHelpDispatch(t *testing.T) {
 	}
 	if cmd, handled, err := Dispatch([]string{"completion", "--help"}, io.Discard); cmd != nil || handled || err != nil {
 		t.Fatalf("framework completion captured: %v, %v, %v", cmd, handled, err)
+	}
+	for _, tc := range []struct{ name, binary string }{{"completion", "/completion"}, {"use", "/use"}} {
+		cmd, handled, err := Dispatch([]string{"use", "production", "help", tc.name}, io.Discard)
+		if err != nil || !handled || cmd == nil || !reflect.DeepEqual(cmd.Args[1:], []string{"exec", "-i", fixtureContainerID, tc.binary, "--help"}) {
+			t.Errorf("target App help %s: %v, %v, %v", tc.name, cmd, handled, err)
+		}
 	}
 	cmd, handled, err := Dispatch([]string{"use", "production", "completion", "--help"}, io.Discard)
 	if err != nil || !handled || cmd == nil || !reflect.DeepEqual(cmd.Args[1:], []string{"exec", "-i", fixtureContainerID, "/completion", "--help"}) {
@@ -566,7 +574,7 @@ func TestDeploymentMigrationGate(t *testing.T) {
 printf '%s\n' "$*" >> calls
 case "$*" in
  *"config --services") [ "$MODE" != inspect ] || exit 1; printf '%s\n' "$SERVICES" ;;
- *build) [ "$MODE" != build ] || exit 2 ;;
+ *build) [ "$MODE" != build ] || exit 2; if [ "$MODE" = edited ]; then echo DB_DSN=other >> .env; fi ;;
  *"--force-recreate migrate_app") [ "$MODE" != start ] || exit 1 ;;
  *"ps --all --quiet migrate_app") [ "$MODE" != missingID ] || exit 1; echo container ;;
  "wait container") [ "$MODE" != wait ] || exit 1; if [ "$MODE" = migrate ]; then echo 23; else echo 0; fi ;;
@@ -584,6 +592,7 @@ esac
 		{"missing", "api", "unavailable"},
 		{"empty", "migrate_app", "no runtime"},
 		{"build", "api migrate_app", "build release"},
+		{"edited", "api migrate_app", "changed during deployment"},
 		{"start", "api migrate_app", "start migration"},
 		{"missingID", "api migrate_app", "expected one container"},
 		{"wait", "api migrate_app", "wait for migration"},
@@ -595,6 +604,17 @@ esac
 			t.Setenv("SERVICES", tc.services)
 			if err := os.WriteFile("calls", nil, 0600); err != nil {
 				t.Fatal(err)
+			}
+			d := d
+			if tc.mode == "edited" {
+				if err := os.WriteFile(".env", nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+				inputs, err := compose.ResolveInputs([]byte(deploymentHeader+"services: {app: {environment: {DB_DRIVER: sqlite}}}"), ".env", false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				d.inputs = inputs
 			}
 			cmd, err := d.lifecycle(t.Context(), []string{"compose"}, []string{"deploy"})
 			if tc.want != "" {
@@ -617,5 +637,24 @@ esac
 				t.Fatalf("unexpected calls: %s", data)
 			}
 		})
+	}
+}
+
+// TestDeploymentNativeHelpAliases keeps host CLI help independent of bundle validity and Docker.
+func TestDeploymentNativeHelpAliases(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	for _, fixture := range []string{deploymentFixture, "invalid binding"} {
+		if err := os.WriteFile("forj.deploy.yml", []byte(fixture), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"use", "completion", "host:provision"} {
+			for _, args := range [][]string{{"help", name}, {name, "--help"}} {
+				cmd, handled, err := Dispatch(args, io.Discard)
+				if cmd != nil || handled || err != nil {
+					t.Errorf("native help %v delegated: %v, %v, %v", args, cmd, handled, err)
+				}
+			}
+		}
 	}
 }

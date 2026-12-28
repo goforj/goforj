@@ -287,7 +287,7 @@ func (c Cmd) apply(ctx context.Context, plan *deploymentPlan, engine deploymentE
 		deploymentProgress.Infof("Migrations run before App replacement. Keep schema changes compatible with the running release. Automatic rollback is disabled.")
 	}
 	deploymentProgress.Actionf("Starting %s", stack.Name)
-	if err := history.deploy(ctx, c.Host, engine.args, stack, release, c.Verbose); err != nil {
+	if err := history.deploy(ctx, engine.args, stack, release, c.Verbose, runOnHost(c.Host, c.Verbose)); err != nil {
 		return err
 	}
 	if slices.Equal(c.Publish, []string{"none"}) {
@@ -668,7 +668,7 @@ type deploymentStack struct {
 	Listeners     deploymentListeners `yaml:"-"`
 	passwordKeys  map[string]string   // Compose volume to its password variable in the production .env.
 	rollbackState *rollbackSwitch
-	handoffEnv    []string
+	handoffInputs compose.Inputs
 	legacyProxy   bool
 	nativeProxy   bool
 	probeNGINX    bool

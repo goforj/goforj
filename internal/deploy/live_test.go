@@ -278,11 +278,37 @@ func TestPartialServiceBuilds(t *testing.T) {
 		{"app", "running", "", true},
 		{"app", "missing", "", false},
 		{"override", "running", "", false},
-		{portProxyService, "exited", "older", true},
+		{portProxyService, "exited", "older", false},
 	} {
 		err := checkServiceBuilds(spec, []serviceStatus{{Service: tc.service, State: tc.state, build: tc.build}})
 		if (err != nil) != tc.refuse {
 			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}
+
+// TestPortProxyOwnership keeps the proxy's independent withdrawal flow from hiding a retired worker.
+func TestPortProxyOwnership(t *testing.T) {
+	for _, tc := range []struct {
+		service, owner string
+		proxy          bool
+	}{
+		{portProxyService, "shop", true},
+		{portProxyService, "", false},
+		{portProxyService, "other", false},
+		{"worker", "shop", false},
+	} {
+		raw := `{"project":"shop","service":"` + tc.service + `","proxy":"` + tc.owner + `","state":"running","build":"older"}`
+		rows, err := deploymentServices(raw, nil)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("parse service: %v, %v", rows, err)
+		}
+		if err := checkRetiredApps(rows, []string{"app"}, nil); (err == nil) != tc.proxy {
+			t.Errorf("retiring %+v: %v", tc, err)
+		}
+		rows[0].State = "exited"
+		if err := checkServiceBuilds([]byte("services: {}"), rows); (err != nil) != tc.proxy {
+			t.Errorf("stopped service %+v: %v", tc, err)
 		}
 	}
 }
@@ -426,7 +452,7 @@ func TestDeploymentRetiredApps(t *testing.T) {
 		{"still planned", "app", "running", build, original, false},
 		{"custom service", "sidecar", "running", "", original, false},
 		{"database", "database_app", "running", "", original, false},
-		{"ports handled separately", portProxyService, "running", build, original, false},
+		{"App named forj-ports", portProxyService, "running", build, original, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := serviceStatus{Service: tc.service, State: tc.state, ID: "abc123", build: tc.label}

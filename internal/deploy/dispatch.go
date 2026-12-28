@@ -23,7 +23,7 @@ type composeDeployment struct {
 	compose.Binding
 	generated     bool
 	withdrawPorts bool
-	fileEnv       []string
+	inputs        compose.Inputs
 	savedManifest string
 }
 
@@ -37,6 +37,12 @@ type selectedDeployment struct {
 
 // selectDeployment resolves the target without contacting Docker or reading development settings.
 func selectDeployment(args []string) (*selectedDeployment, error) {
+	if len(args) > 1 && args[0] == "help" && !slices.Contains(args, "--") {
+		switch args[1] {
+		case "use", "completion", "host:provision":
+			return nil, nil
+		}
+	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "__complete", "completion", "--version", "host:provision":
@@ -250,8 +256,8 @@ func (d composeDeployment) docker(ctx context.Context, args ...string) *exec.Cmd
 		// connected to the caller's stdin for interactive App commands.
 		cmd.Stdin = strings.NewReader(d.savedManifest)
 	}
-	if d.fileEnv != nil {
-		cmd.Env = d.fileEnv
+	if d.inputs.Env != nil {
+		cmd.Env = d.inputs.Env
 	}
 	cmd.Stderr = os.Stderr
 	return cmd
@@ -319,27 +325,35 @@ func (d composeDeployment) command(ctx context.Context, args []string) (*exec.Cm
 	}
 	base = append(base, "--env-file", d.EnvFile)
 	files := d.Files
+	saved := d.savedManifest != ""
+	if saved || d.generated && len(d.Migrations) > 0 {
+		manifest := []byte(d.savedManifest)
+		if !saved {
+			raw, err := os.ReadFile(files[0])
+			if err != nil {
+				return nil, err
+			}
+			manifest = raw
+		}
+		inputs, err := compose.ResolveInputs(manifest, d.EnvFile, d.Host != "")
+		if err != nil {
+			return nil, err
+		}
+		d.inputs = inputs
+		if inputs.Manifest != "" {
+			d.savedManifest = inputs.Manifest
+		}
+	}
 	if d.savedManifest != "" {
 		// Compose resolves relative build and env paths from the bundle, even with -f -.
 		base = append(base, "--project-directory", filepath.Dir(files[0]), "--file", "-")
 		files = files[1:]
-		env, err := compose.ManifestEnvironment([]byte(d.savedManifest), d.EnvFile, d.Host != "")
-		if err != nil {
-			return nil, err
-		}
-		d.fileEnv = env
-	} else if d.generated && len(d.Migrations) > 0 {
-		env, err := compose.FileEnvironment(files[0], d.EnvFile, d.Host != "")
-		if err != nil {
-			return nil, err
-		}
-		d.fileEnv = env
 	}
 	for _, file := range files {
 		base = append(base, "--file", file)
 	}
 	cmd, err := d.lifecycle(ctx, base, args)
-	if err == nil && d.savedManifest != "" && args[0] == "up" {
+	if err == nil && saved && args[0] == "up" {
 		fmt.Fprintln(os.Stderr, "Using the last deployed Compose file. To ship changes, run forj deploy from the Project root.")
 	}
 	return cmd, err
@@ -424,6 +438,7 @@ func (d composeDeployment) lifecycle(ctx context.Context, base, args []string) (
 // migrateBeforeReplace uses the same migration order for a portable bundle and a routed update.
 func (d composeDeployment) migrateBeforeReplace(ctx context.Context, base, enabled []string) (*exec.Cmd, error) {
 	plan := compose.MigrationPlan{
+		Inputs:  d.inputs,
 		Compose: func(args ...string) *exec.Cmd { return d.docker(ctx, append(base, args...)...) },
 		Docker:  func(args ...string) *exec.Cmd { return d.docker(ctx, args...) },
 		Run: func(cmd *exec.Cmd) error {

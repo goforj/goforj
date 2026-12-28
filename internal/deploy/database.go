@@ -19,7 +19,7 @@ import (
 )
 
 // database keeps the App's migration and combined runtime on the same connection.
-func (s *deploymentStack) database(name string, c project.Components, requirements []descriptor.ServiceRequirement) error {
+func (s *deploymentStack) database(name string, c project.Components, requirements []descriptor.ServiceRequirement, settings map[string]string) error {
 	if !c.HasDatabase() {
 		return nil
 	}
@@ -27,7 +27,7 @@ func (s *deploymentStack) database(name string, c project.Components, requiremen
 		if requirement.Kind != "database" || !slices.Contains(requirement.Consumers, name) {
 			continue
 		}
-		external, err := s.externalDatabase(name, requirement)
+		external, err := s.externalDatabase(name, requirement, settings)
 		if err != nil || external {
 			return err
 		}
@@ -71,12 +71,7 @@ func pinAppDatabase(name string, env map[string]string) {
 }
 
 // externalDatabase selects an existing database only from the production file, never the developer's shell.
-func (s *deploymentStack) externalDatabase(name string, requirement descriptor.ServiceRequirement) (bool, error) {
-	data, err := os.ReadFile(filepath.Join(deploymentDir, ".env"))
-	if err != nil && !os.IsNotExist(err) {
-		return false, err
-	}
-	values := envfile.Values(strings.Split(string(data), "\n"))
+func (s *deploymentStack) externalDatabase(name string, requirement descriptor.ServiceRequirement, values map[string]string) (bool, error) {
 	prefix := project.AppEnvironmentPrefix(name)
 	if prefix != "" {
 		prefix += "_"

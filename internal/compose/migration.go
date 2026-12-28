@@ -11,6 +11,7 @@ import (
 
 // MigrationPlan uses the caller's Docker destination, Compose files and progress policy.
 type MigrationPlan struct {
+	Inputs Inputs
 	// BuildServices limits builds when a migration shares its image with a runtime service.
 	BuildServices []string
 	Compose       func(...string) *exec.Cmd
@@ -40,6 +41,9 @@ func (plan MigrationPlan) Prepare(migrations, enabled []string) ([]string, error
 		return nil, fmt.Errorf("build release: %w", err)
 	}
 	for _, migration := range migrations {
+		if err := plan.Inputs.CheckEnvironment(); err != nil {
+			return nil, err
+		}
 		// Compose start needs the completed service container after a stop.
 		if err := run("up", "--detach", "--no-build", "--force-recreate", migration); err != nil {
 			return nil, fmt.Errorf("start migration %s: %w", migration, err)
@@ -58,6 +62,9 @@ func (plan MigrationPlan) Prepare(migrations, enabled []string) ([]string, error
 			_ = logs.Run()
 			return nil, fmt.Errorf("migration %s failed before App replacement: exit status %s", migration, code)
 		}
+	}
+	if err := plan.Inputs.CheckEnvironment(); err != nil {
+		return nil, err
 	}
 	// Explicit service selection prevents Compose from scheduling a second migration.
 	args := []string{"up", "--detach", "--wait", "--no-build", "--no-deps"}

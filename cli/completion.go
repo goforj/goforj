@@ -38,7 +38,10 @@ func completions(root *command.Help, words []string, generated bool) []string {
 	if candidates, bound := deploy.Completions(args); bound {
 		return matchingSuggestions(candidates, prefix)
 	}
-	if slices.Contains(args, "--") {
+	if len(args) == 1 && args[0] == "--" {
+		return matchingSuggestions(conventionalAppHelpApps(generated), prefix)
+	}
+	if slices.Contains(args, "--") && args[0] != "--" {
 		return nil
 	}
 	if len(args) > 0 && args[0] == "help" {
@@ -49,6 +52,9 @@ func completions(root *command.Help, words []string, generated bool) []string {
 		app = project.DefaultAppName
 	}
 	args = remaining
+	if slices.Contains(args, "--") {
+		return nil
+	}
 	if len(args) > 0 && args[0] == "help" {
 		args = args[1:]
 	}
@@ -62,7 +68,13 @@ func completions(root *command.Help, words []string, generated bool) []string {
 	}
 	if len(args) == 0 {
 		if !scoped {
-			candidates = append(candidates, conventionalAppHelpApps(generated)...)
+			for _, name := range conventionalAppHelpApps(generated) {
+				if isNativeCommandName(name) {
+					candidates = append(candidates, "--")
+				} else {
+					candidates = append(candidates, name)
+				}
+			}
 			candidates = append(candidates, "help")
 		}
 		for _, node := range nodes {

@@ -397,6 +397,7 @@ func TestResolveAppPrefixPreservesNativeCommandPrecedenceOverBinary(t *testing.T
 	}
 }
 
+// TestConventionalAppHelpIncludesSourceAndBinaryApps keeps native-named Apps discoverable through explicit selection.
 func TestConventionalAppHelpIncludesSourceAndBinaryApps(t *testing.T) {
 	restore := chdirTemp(t)
 	defer restore()
@@ -416,7 +417,7 @@ func TestConventionalAppHelpIncludesSourceAndBinaryApps(t *testing.T) {
 	cliNativeCommandNames = []string{"build"}
 
 	apps := conventionalAppHelpApps(true)
-	want := []string{"admin", "app", "billing", "reporting"}
+	want := []string{"admin", "app", "billing", "build", "reporting"}
 	if len(apps) != len(want) {
 		t.Fatalf("help apps = %#v, want %#v", apps, want)
 	}
@@ -970,6 +971,19 @@ func TestDevConsoleInlineMarks(t *testing.T) {
 		}
 		if console.SuccessMark() != marks.Success || console.InfoMark() != marks.Info || console.ErrorMark() != "Error" {
 			t.Fatalf("unexpected inline marks %q %q %q", console.SuccessMark(), console.InfoMark(), console.ErrorMark())
+		}
+	}
+}
+
+// TestPrintNativeAppUsageHelp keeps explicit selectors visible even for a single App.
+func TestPrintNativeAppUsageHelp(t *testing.T) {
+	previous := cliNativeCommandNames
+	t.Cleanup(func() { cliNativeCommandNames = previous })
+	cliNativeCommandNames = []string{"deploy", "completion"}
+	for _, name := range cliNativeCommandNames {
+		output := captureStdout(t, func() { printAppUsageHelp([]string{name}) })
+		if !strings.Contains(output, "forj -- "+name+" --help") {
+			t.Errorf("App selector missing from help: %s", output)
 		}
 	}
 }

@@ -74,6 +74,7 @@ type deploymentCertificate struct {
 type serviceStatus struct {
 	project       string
 	build         string
+	portProxy     bool
 	RestartCount  *int     `json:"restart_count,omitempty"`
 	ID            string   `json:"id,omitempty"`
 	Service       string   `json:"service"`
@@ -266,7 +267,16 @@ func (s *deploymentStatus) inspectRestarts(ctx context.Context, args, apps []str
 
 // serviceQuery selects only the Compose labels and runtime fields needed for release checks and App commands.
 func serviceQuery(project string) []string {
-	return []string{"ps", "-a", "--filter", "label=com.docker.compose.project=" + project, "--format", `{"project":{{json (.Label "com.docker.compose.project")}},"id":{{json .ID}},"service":{{json (.Label "com.docker.compose.service")}},"state":{{json .State}},"status":{{json .Status}},"ports":{{json .Ports}},"oneoff":{{json (.Label "com.docker.compose.oneoff")}},"build":{{json (.Label "dev.goforj.build")}}}`}
+	const format = `{"project":{{json (.Label "com.docker.compose.project")}},` +
+		`"id":{{json .ID}},` +
+		`"service":{{json (.Label "com.docker.compose.service")}},` +
+		`"state":{{json .State}},` +
+		`"status":{{json .Status}},` +
+		`"ports":{{json .Ports}},` +
+		`"oneoff":{{json (.Label "com.docker.compose.oneoff")}},` +
+		`"build":{{json (.Label "dev.goforj.build")}},` +
+		`"proxy":{{json (.Label "dev.goforj.ports")}}}`
+	return []string{"ps", "-a", "--filter", "label=com.docker.compose.project=" + project, "--format", format}
 }
 
 // inspectDeploymentServices shares a single Docker snapshot between release and health checks.
@@ -355,6 +365,7 @@ func deploymentServices(raw string, apps []string) ([]serviceStatus, error) {
 			Project string `json:"project"`
 			Build   string `json:"build"`
 			OneOff  string `json:"oneoff"`
+			Proxy   string `json:"proxy"`
 		}
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
 			return nil, fmt.Errorf("read Docker services: %w", err)
@@ -364,6 +375,7 @@ func deploymentServices(raw string, apps []string) ([]serviceStatus, error) {
 		}
 		row.project = row.Project
 		row.build = row.Build
+		row.portProxy = row.Service == portProxyService && row.Proxy != "" && row.Proxy == row.Project
 		switch {
 		case strings.HasSuffix(row.Status, "(healthy)"):
 			row.Health = "healthy"

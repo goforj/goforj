@@ -1,10 +1,12 @@
 package deploy
 
 import (
+	"context"
 	"errors"
+	"maps"
 	"os"
-	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,6 +57,8 @@ func TestHandoffLifecycle(t *testing.T) {
 	}
 	const docker = `#!/bin/sh
 set -eu
+test "$1" = --host && test "$2" = ssh://docker@fixture.test
+shift 2
 step() {
  echo "$1" >> "$ROOT/steps"
  if [ "$FAIL" = "$1" ]; then exit 1; fi
@@ -71,6 +75,10 @@ case "$*" in
 "compose -p shop -f compose.yaml -f - run --no-deps --detach --name shop-handoff --label dev.goforj.handoff=shop --label $ROLLBACK_LABEL app")
  /bin/cat > "$ROOT/override"
  step reuse; : > "$ROOT/exists";;
+"compose -p shop -f compose.yaml build $SIBLINGS")
+ test -n "$SIBLINGS"
+ test -z "${COMPOSE_FILE:-}"
+ step siblings;;
 "image tag forj.local/handoff:"*" shop-app")
  /usr/bin/grep -Fq "\"image\":\"$3\"" "$ROOT/override"
  step promote;;
@@ -101,7 +109,16 @@ esac`
 		{"rollback", "stop", strings.TrimSuffix(strings.Replace(normal, " start ", " reuse ", 1), " remove"), true},
 		{"native", "", strings.ReplaceAll(normal, " drain", " native-drain"), false},
 		{"native", "native-drain", "list find start find ready switch native-drain", true},
-		{"multiple", "", strings.Replace(normal, " promote up ", " deploy ", 1), false},
+		{"multiple", "", strings.Replace(normal, " promote ", " siblings promote ", 1), false},
+		{"ports", "", strings.Replace(normal, " promote ", " siblings promote ", 1), false},
+		{"multiple-ports", "", strings.Replace(normal, " promote ", " siblings promote ", 1), false},
+		{"multiple-ports", "siblings", "list find start find ready switch drain siblings deploy recover", true},
+		{"recovered-build-multiple", "siblings", "list find start find ready switch drain siblings deploy recover publish drain stop remove", true},
+		{"rollback-multiple", "", strings.TrimSuffix(strings.Replace(strings.Replace(normal, " start ", " reuse ", 1), " promote ", " siblings promote ", 1), " remove"), false},
+		{"rollback-multiple-ports", "", strings.TrimSuffix(strings.Replace(strings.Replace(normal, " start ", " reuse ", 1), " promote ", " siblings promote ", 1), " remove"), false},
+		{"retry-multiple", "", "list find drain deploy publish drain stop remove", false},
+		{"retry-multiple-ports", "", "list find drain deploy publish drain stop remove", false},
+		{"recovered-multiple", "", "list find start find ready switch drain siblings promote up deploy recover publish drain stop remove", true},
 		{"first", "", "list deploy publish", false},
 		{"override", "", "deploy publish", false},
 		{"unchanged", "", "list find deploy publish", false},
@@ -121,9 +138,9 @@ esac`
 		{"stale", "drain", "list find drain", true},
 		{"republished", "final-drain", strings.TrimSuffix(normal, " stop remove"), true},
 		{"busy", "drain", "list find start find ready switch drain", true},
-		{"promote", "promote", "list find start find ready switch drain promote recover", true},
-		{"activation", "", "list find start find ready switch drain promote up recover", true},
-		{"recovered", "", "list find start find ready switch drain promote up recover publish drain stop remove", true},
+		{"promote", "promote", "list find start find ready switch drain promote deploy recover", true},
+		{"activation", "", "list find start find ready switch drain promote up deploy recover", true},
+		{"recovered", "", "list find start find ready switch drain promote up deploy recover publish drain stop remove", true},
 		{"unavailable", "publish", "list find start find ready switch drain promote up publish", true},
 		{"cleanup", "stop", strings.TrimSuffix(normal, " remove"), true},
 		{"cleanup", "remove", normal, true},
@@ -138,6 +155,7 @@ esac`
 			t.Setenv("ID", strings.Repeat("a", 64))
 			t.Setenv("HEALTHY", "")
 			t.Setenv("LOGFAIL", "no")
+			t.Setenv("SIBLINGS", "")
 			if err := os.MkdirAll(deploymentDir, 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -149,20 +167,45 @@ esac`
 			}
 			write("docker", docker)
 			routes := `[{"project":"shop","domain":"shop.example.com","upstream":"shop-web:3000"}]`
-			previous := deploymentRelease{Daemon: "daemon", Project: "shop", Manifest: deploymentHeader + "old", Binding: deploymentHeader}
+			previous := deploymentRelease{Daemon: "daemon", Project: "shop", Manifest: deploymentHeader + "services: {}", Binding: deploymentHeader}
+			// Spare capacity exposes accidental in-place filtering of the historical App list.
+			apps := []string{"app", "worker", "scheduler", "untouched"}
+			if strings.Contains(tc.mode, "multiple") {
+				previous.Apps = apps[:3]
+			} else {
+				previous.Apps = []string{"app"}
+			}
+			if strings.Contains(tc.mode, "ports") {
+				previous.Publish = "9000:app:3000/tcp"
+			}
 			next := previous
 			next.Manifest = deploymentHeader + "new"
 			t.Setenv("ROLLBACK_LABEL", next.rollbackLabel())
 			stack := handoffStack()
+			if strings.Contains(tc.mode, "multiple") {
+				stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true})
+				stack.addApp(descriptor.App{Name: "scheduler"}, project.Components{Scheduler: true})
+			}
+			if strings.Contains(tc.mode, "ports") {
+				if err := stack.publishPorts([]string{previous.Publish}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var siblings []string
+			if strings.Contains(tc.mode, "multiple") {
+				siblings = []string{"worker", "scheduler"}
+			}
+			if strings.Contains(tc.mode, "ports") {
+				siblings = append(siblings, "forj-ports")
+			}
+			t.Setenv("SIBLINGS", strings.Join(siblings, " "))
 			switch tc.mode {
 			case "logfailure":
 				t.Setenv("LOGFAIL", "yes")
-			case "rollback":
+			case "rollback", "rollback-multiple", "rollback-multiple-ports":
 				stack.rollbackState = &rollbackSwitch{image: "forj.local/handoff:prepared"}
 			case "native":
 				stack.nativeProxy = true
-			case "multiple":
-				stack.Services["worker"] = map[string]any{}
 			case "first":
 				routes = "[]"
 			case "invalid":
@@ -173,7 +216,7 @@ esac`
 				write(deploymentDir+"/compose.override.yaml", "")
 			case "stale":
 				write("exists", "")
-			case "retry":
+			case "retry", "retry-multiple", "retry-multiple-ports":
 				write("exists", "")
 				routes = strings.ReplaceAll(routes, "shop-web", "shop-handoff")
 			case "retry-port", "retry-port-missing":
@@ -184,24 +227,29 @@ esac`
 			case "ambiguous":
 				write("exists", "")
 				t.Setenv("ID", "abc\ndef")
-			case "recovered":
+			case "recovered", "recovered-multiple", "recovered-build-multiple":
 				t.Setenv("HEALTHY", "restored")
 			}
 			t.Setenv("ROUTES", routes)
 			verbose := tc.mode == "verbose" || tc.mode == "logfailure"
-			err := stack.activateRouted(t.Context(), nil, previous, next, verbose, func(action string, prepared *exec.Cmd) error {
-				if prepared != nil {
-					t.Fatal("unexpected migration")
-				}
-
+			previousDescriptors, nextDescriptors := previous.descriptors(), next.descriptors()
+			args := []string{"--host", "ssh://docker@fixture.test"}
+			history := deploymentHistory{Active: previous}
+			err := history.deploy(t.Context(), args, &stack, next, verbose, func(_ context.Context, action string) error {
 				before, _ := os.ReadFile("steps")
 				write("steps", string(before)+action+"\n")
-				if tc.mode == "activation" || tc.mode == "recovered" {
+				if action == "up" && (tc.mode == "activation" || strings.HasPrefix(tc.mode, "recovered")) {
 					return errors.New("replacement failed")
 				}
 				return nil
 			})
 			log, _ := os.ReadFile("steps")
+			if !slices.Equal(apps, []string{"app", "worker", "scheduler", "untouched"}) || !maps.Equal(previous.descriptors(), previousDescriptors) || !maps.Equal(next.descriptors(), nextDescriptors) {
+				t.Fatal("handoff mutated a release descriptor")
+			}
+			if tc.fail == "siblings" && (err == nil || !strings.Contains(err.Error(), "build sibling services")) {
+				t.Fatalf("missing sibling build diagnostics: %v", err)
+			}
 			if strings.HasPrefix(tc.mode, "retry-port") && (err == nil || !strings.Contains(err.Error(), "shop-handoff:4000") || !strings.Contains(err.Error(), "Restore the previous HTTP port")) {
 				t.Fatalf("missing changed-port recovery guidance: %v", err)
 			}
@@ -216,7 +264,7 @@ esac`
 					t.Fatalf("candidate could use an external image: %s", data)
 				}
 			}
-			if tc.mode == "rollback" {
+			if strings.HasPrefix(tc.mode, "rollback") {
 				data, _ := os.ReadFile("override")
 				if !strings.Contains(string(data), `"image":"forj.local/handoff:prepared"`) {
 					t.Fatalf("expected the previously inspected image: %s", data)

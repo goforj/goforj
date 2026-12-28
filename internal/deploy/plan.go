@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"goforj.dev/internal/descriptor"
+	"goforj.dev/internal/envfile"
 	"goforj.dev/internal/projectlayout"
 	"goforj.dev/project"
 )
@@ -75,11 +76,18 @@ func planDeployment() (*deploymentPlan, error) {
 	if err != nil {
 		return nil, err
 	}
+	var settings map[string]string
 	if !plan.createEnv {
-		plan.volumeIDs, err = readVolumeIDs(dir)
+		data, err := os.ReadFile(filepath.Join(dir, ".env"))
 		if err != nil {
 			return nil, err
 		}
+		contents := string(data)
+		plan.volumeIDs, err = parseVolumeIDs(dir, contents)
+		if err != nil {
+			return nil, err
+		}
+		settings = envfile.Values(strings.Split(contents, "\n"))
 	}
 	override, err := os.Stat(filepath.Join(dir, "compose.override.yaml"))
 	if err == nil {
@@ -99,7 +107,7 @@ func planDeployment() (*deploymentPlan, error) {
 		plan.apps = append(plan.apps, app.Name)
 		plan.localDefaults[app.Name] = deploymentDefaults(components)
 		stack.addApp(app, components)
-		if err := stack.database(app.Name, components, requirements); err != nil {
+		if err := stack.database(app.Name, components, requirements, settings); err != nil {
 			return nil, err
 		}
 	}

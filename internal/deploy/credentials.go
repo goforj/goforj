@@ -44,8 +44,13 @@ func readVolumeIDs(dir string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseVolumeIDs(dir, string(data))
+}
+
+// parseVolumeIDs lets deployment planning read volume ownership and connection settings from the same file snapshot.
+func parseVolumeIDs(dir, data string) (map[string]string, error) {
 	ids := make(map[string]string)
-	for line := range strings.Lines(string(data)) {
+	for line := range strings.Lines(data) {
 		if raw, ok := strings.CutPrefix(strings.TrimSpace(line), offlineMarker); ok {
 			fields := offlineID.FindStringSubmatch(raw)
 			if fields == nil || ids[fields[1]] != "" {

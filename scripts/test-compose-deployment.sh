@@ -95,6 +95,10 @@ if $sqlite; then
   files=(migrations)
 fi
 forj new --name "$name" --module "example.com/$name" --path source --components "$components" --atlas skip --no-global --no-interaction
+if ! $sqlite; then
+  # Both Apps import the same example controller. A change must reach both images.
+  (cd source && forj make:app admin --components web-api --skip-wire)
+fi
 if [[ -n "$target" ]]; then
   # Exercise the exact step emitted for a self-hosted runner. No workflow is pushed to GitHub.
   (
@@ -213,7 +217,11 @@ read_app() {
   docker exec "$issuer" curl --max-time 5 -fsS --cacert "$ca" "$url"
 }
 service_id() {
-  docker ps -q --filter "label=com.docker.compose.project=${1:-$project}" --filter 'label=com.docker.compose.oneoff=False' --filter health=healthy
+  docker ps -q --filter "label=com.docker.compose.project=${1:-$project}" --filter "label=com.docker.compose.service=${2:-app}" \
+    --filter 'label=com.docker.compose.oneoff=False' --filter health=healthy
+}
+read_admin() {
+  docker exec "$(service_id "$project" admin)" wget -T 5 -qO- http://127.0.0.1:3001/api/v1/hello
 }
 test "$(read_app)" = 'Hello, World!'
 if [[ "$variant" == pooled ]]; then
@@ -233,6 +241,11 @@ grep -Fq '"route_state":"connected"' "$work/serving.json"
 
 first=$(service_id)
 test -n "$first"
+if ! $sqlite; then
+  test "$(read_admin)" = 'Hello, World!'
+  forj use production admin about --json >"$work/admin.json"
+  grep -Eq '"app":[[:space:]]*"admin"' "$work/admin.json"
+fi
 cp "$bundle/.env" "$work/first.env"
 # A fresh runner may have all required secrets and still be missing its domain variable.
 git clone -q --local "$work/source" "$work/runner"
@@ -356,8 +369,23 @@ verify_handoff() {
 
 sed 's/Hello, World!/Second release/' "$controller" >"$work/update"
 mv "$work/update" "$controller"
+if $sqlite; then
+  # A workstation variable must not redirect either half of a production migration.
+  export FORJ_TEST_DB_FILE=/workstation/other.db
+  printf '\nFORJ_TEST_DB_FILE=/data/_data/sqlite/app.db\nDB_DSN=${FORJ_TEST_DB_FILE}\n' >>"$bundle/.env"
+fi
 verify_handoff deploy --json
 test "$(read_app)" = 'Second release'
+if $sqlite; then
+  migration_id=$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=migrate_app)
+  test -n "$migration_id"
+  for container in "$(service_id)" "$migration_id"; do
+    docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$container" | grep -Fxq 'DB_DSN=/data/_data/sqlite/app.db'
+  done
+  echo "Verified the App and its migration used the production database path."
+else
+  test "$(read_admin)" = 'Second release'
+fi
 serving=$(service_id)
 test -n "$serving"
 cp "$bundle/compose.yaml" "$work/serving.yaml"
@@ -382,6 +410,46 @@ if $sqlite; then
   test "$(service_id)" = "$serving"
   test "$(read_app)" = 'Second release'
   git show "$revision:$migration" >"$migration"
+elif [[ "$owner" == go-v1 ]]; then
+  # Reject promotion after Compose has already replaced the admin image tag.
+  mkdir "$work/reject"
+  cat >"$work/reject/docker" <<'SH'
+#!/bin/sh
+set -eu
+case "$*" in
+  *"image tag forj.local/handoff:"*" $PROJECT-app")
+    case "$1" in
+      --host|--context) set -- "$1" "$2";;
+      *) set --;;
+    esac
+    "$REAL_DOCKER" "$@" image inspect -f '{{.Id}}' "$PROJECT-admin" >"$REJECTED"
+    echo 'fixture: rejected HTTP promotion' >&2
+    exit 1;;
+esac
+exec "$REAL_DOCKER" "$@"
+SH
+  chmod 700 "$work/reject/docker"
+  admin_image=$(docker image inspect -f '{{.Id}}' "$project-admin")
+  cp "$controller" "$work/second.go"
+  sed 's/Hello from hello controller/Rejected sibling build/' "$work/second.go" >"$controller"
+  real_docker=$(command -v docker)
+  if PROJECT=$project REAL_DOCKER=$real_docker REJECTED="$work/rejected-image" PATH="$work/reject:$PATH" \
+      forj deploy --json >"$work/rejected" 2>"$work/error"; then
+    echo "Expected image promotion to fail" >&2
+    exit 1
+  fi
+  test ! -s "$work/rejected"
+  grep -F 'fixture: rejected HTTP promotion' "$work/error"
+  grep -F 'Restored the last healthy release' "$work/error"
+  test "$(cat "$work/rejected-image")" != "$admin_image"
+  cmp "$bundle/compose.yaml" "$work/serving.yaml"
+  mv "$work/second.go" "$controller"
+  docker rm -f "$(service_id "$project" admin)" >/dev/null
+  forj use production up admin
+  test "$(read_admin)" = 'Second release'
+  test "$(docker inspect -f '{{.Image}}' "$(service_id "$project" admin)")" = "$admin_image"
+  test "$(read_app)" = 'Second release'
+  echo "Verified a recreated App used the previous image after promotion failed."
 fi
 launcher=internal/cmd/run_cmd.go
 sed 's/if len(c.runtimes) == 0 {/if len(c.runtimes) > 0 {/' "$launcher" >"$work/unhealthy"
@@ -453,14 +521,21 @@ SH
   candidate=$(docker ps -q --no-trunc --filter "label=dev.goforj.handoff=$project")
   test -n "$candidate"
   docker stop "$candidate" >/dev/null
+  # The release labels still match after an interruption, even if a sibling has stopped.
+  admin=$(service_id "$project" admin)
+  docker stop "$admin" >/dev/null
   forj deploy:rollback
   test "$(service_id)" = "$promoted"
+  test "$(service_id "$project" admin)" = "$admin"
   test -z "$(docker ps -aq --filter "label=dev.goforj.handoff=$project")"
-  echo "Verified retry after both rollback switches and a stopped temporary App without recreating the restored App."
+  echo "Verified rollback retry restored a stopped sibling without recreating the healthy App."
 else
   verify_handoff deploy:rollback
 fi
 test "$(read_app)" = 'Hello, World!'
+if ! $sqlite; then
+  test "$(read_admin)" = 'Hello, World!'
+fi
 docker exec "$issuer" touch /tmp/stop
 wait "$probe"
 probe=

@@ -256,14 +256,14 @@ The default App must run only HTTP. A single App with a generated migration serv
 
 Projects with multiple Apps and migrations, a default App that runs a worker or scheduler, or a `compose.override.yaml` file use the usual Compose replacement order. So do legacy Caddy hosts, external proxies and portable bundles. Expect a brief interruption when Compose replaces the App in these cases.
 
-The temporary App uses a separate image tag. If it fails readiness, the current service keeps serving and the failed build stays off the service tag. For a compatible update, GoForj restores the previous generated Compose files.
+The temporary App uses a separate image tag. If it fails readiness, the current service keeps serving. Once the check passes, GoForj reuses that image for the default App and builds any other Apps separately. If a build or image promotion fails, GoForj attempts to restore the last compatible release. Run `forj deploy:status` before you retry.
 
 If requests outlast the drain period, leave both containers running. Run `forj deploy:status` from the same checkout to see which App serves new requests. Once the old requests finish, retry the command that timed out.
 
 | Interrupted operation | How to finish |
 | --- | --- |
 | Update | Run `forj deploy` again with the same settings. |
-| Rollback | Run `forj deploy:rollback` again. It recognizes the temporary App for the saved release and can finish even if the current source fails to build. |
+| Rollback | Run `forj deploy:rollback` again. After the traffic switch, GoForj checks the restored services and starts any stopped ones before retiring the temporary App. |
 
 If the previous release is running but GoForj could not save its history, fix the write error in `_data/forj/`. Run `forj deploy:status` from the same checkout. When it offers to finish the interrupted rollback, run `forj deploy:rollback` again. GoForj verifies the restored release before recording it.
 
@@ -343,7 +343,9 @@ Before starting a managed PostgreSQL or MariaDB service on an existing volume, G
 
 For PostgreSQL or MariaDB, set `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD` in `deploy/production/.env` before deploying. Use an address reachable from the container. For the `admin` App, use `ADMIN_DB_HOST`, `ADMIN_DB_PORT` and the same prefix for the other three settings. A host setting selects the existing database for that App and removes its local database service from the generated definition. An incomplete connection stops deployment.
 
-GoForj resolves the database connection from the production file for each App and its migration. If `ADMIN_DB_HOST=${DB_SERVER}`, define `DB_SERVER` earlier in that file. An exported `DB_SERVER` on your workstation cannot redirect the migration. Your override file can still reference other shell variables. When running `docker compose` directly, unset conflicting variables first. [Compose gives shell values precedence during interpolation](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
+GoForj reads the production file for each App and its migration. This includes `DB_DSN`, named connections, and App settings such as `ADMIN_DB_DSN`. If `ADMIN_DB_HOST=${DB_SERVER}`, define `DB_SERVER` earlier in that file. An exported `DB_SERVER` on your workstation cannot redirect the migration. Your override file can still reference other shell variables.
+
+Finish editing `.env` before you deploy. If GoForj detects a change between steps, review the file and rerun `forj deploy`. When running `docker compose` directly, unset conflicting variables first. [Compose gives shell values precedence during interpolation](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
 
 Before deploying a schema change, check that the running version can use the new schema. Add columns first and remove obsolete columns in a later release. Back up the database before destructive changes.
 
@@ -430,7 +432,7 @@ forj logs --tail 20
 
 `start`, `stop`, `restart`, `logs`, and `ps` use Compose service names. `down` removes the stack and preserves named volumes. Use an explicit App prefix for App commands that share a lifecycle command name.
 
-When the **App name** itself matches a command, put `--` before it. For an App named `logs`, run `forj -- logs about` in the bundle or `forj use production -- logs about` in the source checkout. Plain `forj logs` in the bundle still reads service logs.
+When the **App name** matches a command, put `--` before it. For an App named `logs`, run `forj -- logs about` in the bundle or `forj use production -- logs about` in the source checkout. Plain `forj logs` in the bundle still reads service logs. In a source checkout, `forj -- deploy --help` shows help for an App named `deploy`.
 
 ## Stop and restart an App
 
