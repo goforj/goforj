@@ -388,6 +388,91 @@ esac`
 	}
 }
 
+// TestProxyHealthWait covers readiness retries without spending wall time on startup deadlines.
+func TestProxyHealthWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cause := errors.New("ingress is starting")
+		start := time.Now()
+		calls := 0
+		err := waitProxyHealth(t.Context(), func(context.Context) error {
+			calls++
+			if calls < 3 {
+				return cause
+			}
+			return nil
+		})
+		if err != nil || calls != 3 || time.Since(start) != 400*time.Millisecond {
+			t.Fatalf("readiness retry: calls=%d, elapsed=%s, error=%v", calls, time.Since(start), err)
+		}
+
+		start = time.Now()
+		err = waitProxyHealth(t.Context(), func(ctx context.Context) error {
+			<-ctx.Done()
+			return cause
+		})
+		if !errors.Is(err, cause) || !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 10*time.Second {
+			t.Fatalf("in-flight readiness deadline: elapsed=%s, error=%v", time.Since(start), err)
+		}
+
+		start = time.Now()
+		err = waitProxyHealth(t.Context(), func(context.Context) error { return cause })
+		if !errors.Is(err, cause) || !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 10*time.Second {
+			t.Fatalf("retry readiness deadline: elapsed=%s, error=%v", time.Since(start), err)
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		calls = 0
+		start = time.Now()
+		done := make(chan error, 1)
+		go func() {
+			done <- waitProxyHealth(ctx, func(context.Context) error {
+				calls++
+				return cause
+			})
+		}()
+		synctest.Wait()
+		cancel()
+		err = <-done
+		if !errors.Is(err, cause) || !errors.Is(err, context.Canceled) || calls != 1 || time.Since(start) != 0 {
+			t.Fatalf("cancel retry wait: calls=%d, elapsed=%s, error=%v", calls, time.Since(start), err)
+		}
+	})
+}
+
+// TestDeploymentProxyHealthCancellation checks that readiness cancellation reaches the Docker process.
+func TestDeploymentProxyHealthCancellation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	const script = `#!/bin/sh
+case "$1 $2" in
+"ps -a") echo 'running forj-ingress go-v1' ;;
+"exec forj-ingress")
+  test "$3 $4" = 'ingress health' || exit 2
+  : > probing
+  exec /bin/sleep 30 ;;
+*) exit 3 ;;
+esac`
+	if err := os.WriteFile("docker", []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	stack := handoffStack()
+	start := time.Now()
+	err := stack.prepareProxy(ctx, nil, "amd64")
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "ingress did not start") || time.Since(start) > 2*time.Second {
+		t.Fatalf("Docker readiness cancellation: elapsed=%s, error=%v", time.Since(start), err)
+	}
+	if _, err := os.Stat("probing"); err != nil {
+		t.Fatalf("Docker health probe did not start: %v", err)
+	}
+}
+
 // TestConcurrentProxyWait keeps Docker failures bounded and preserves cancellation during a name race.
 func TestConcurrentProxyWait(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

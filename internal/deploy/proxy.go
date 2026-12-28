@@ -222,14 +222,11 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 	}
 	s.probeNGINX = existingNGINX && !proxy.running
 	if !s.legacyProxy {
-		deadline := time.Now().Add(10 * time.Second)
-		for {
-			if _, err := run("exec", container, "ingress", "health"); err == nil {
-				break
-			} else if ctx.Err() != nil || time.Now().After(deadline) {
-				return errors.Join(createErr, fmt.Errorf("ingress did not start: %w", err))
-			}
-			time.Sleep(200 * time.Millisecond)
+		if err := waitProxyHealth(ctx, func(ctx context.Context) error {
+			_, err := proxyDocker(ctx, dockerArgs, "exec", container, "ingress", "health")
+			return err
+		}); err != nil {
+			return errors.Join(createErr, err)
 		}
 	}
 	if err := checkProjectRoute(ctx, dockerArgs, s.Name, s.Domain, s.legacyProxy); err != nil {
@@ -257,6 +254,23 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 	}
 	_, err = run("network", "connect", network, container)
 	return err
+}
+
+// waitProxyHealth bounds both Docker calls and retry waits while ingress starts.
+func waitProxyHealth(ctx context.Context, probe func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for {
+		err := probe(ctx)
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("ingress did not start: %w", errors.Join(err, ctx.Err()))
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 // checkReconnectedRoute waits for NGINX to refresh Docker DNS after a network outage.
