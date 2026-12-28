@@ -6,8 +6,9 @@ import "embed"
 func frontendWorkflow(components string) string {
 	return "For a new interface or redesign, use goforj-frontend-app-builder to plan the main task. " +
 		"Use " + components + " to compose the installed components. " +
-		"Follow explicit design requests. Otherwise reuse the installed kit without asking for a style choice. Preserve routing, authentication and existing themes. " +
-		"For new screens without a brand palette, keep the starter's neutral surfaces. Reserve color for actions, selection, status and artwork. " +
+		"Follow explicit design requests. By default, reuse the installed kit without asking for a style choice. " +
+		"Choose a different component or layout when it better serves the audience or task. Preserve routing, authentication and existing themes. " +
+		"For new screens without a brand palette, start with the starter's neutral surfaces. Reserve color for actions, selection, status and artwork. " +
 		"Only after the interface works, use goforj-impeccable for review and refinement. " +
 		"Finish with goforj-ui-quality-gates. Run its review.mjs against the built App, inspect the captures, fix issues and retest. " +
 		"Test persistence, failed saves and retry, refresh and browser history on desktop and phone. " +

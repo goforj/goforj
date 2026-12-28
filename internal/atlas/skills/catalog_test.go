@@ -238,7 +238,7 @@ func TestStarterKitReuse(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing %s", name)
 		}
-		wantText := []string{tc.entry, tc.shell, "components.json", "src/components/ui", "src/style.css"}
+		wantText := []string{tc.entry, tc.shell, "better serves the audience or task", "components.json", "src/components/ui", "src/style.css"}
 		if tc.kit == "vue" {
 			wantText = append(wantText, "reuse the installed kit", "SidebarMenuButton", "Vue Router", "neutral surfaces", "failed saves", "review.mjs")
 		} else {

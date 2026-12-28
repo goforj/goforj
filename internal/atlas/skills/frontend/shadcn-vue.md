@@ -12,4 +12,4 @@ Keep the starter's icon collapse, tooltips, keyboard shortcut and mobile sheet. 
 
 - Compose forms with Field, labels, Input, Textarea, Select and visible field errors. Keep form state when saving fails. Use Dialog or Sheet for focused edits and AlertDialog for destructive confirmation. Give overlays an accessible title and return focus to the trigger.
 - Use Table for comparable values, Tabs for switching panels and DropdownMenu for secondary actions. Use links for routes. Check keyboard focus separately from selected tabs. Remove duplicate borders from local overrides and keep focus-visible rings.
-- Use the installed theme variables, spacing and variants. Keep feature styles local. Preserve sign-in, theme switching and existing global styles. Reach for custom behavior only where the installed components cannot express the interaction.
+- Use the installed theme variables, spacing and variants. Keep feature styles local. Preserve sign-in, theme switching and existing global styles. When customizing behavior, verify keyboard access, focus and touch interactions.
