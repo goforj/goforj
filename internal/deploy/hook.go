@@ -150,7 +150,7 @@ func (c *ListenCmd) Run(ctx context.Context) error {
 	if err := c.checkBranch(ctx); err != nil {
 		return err
 	}
-	dir := filepath.Join("_data", "forj", "hooks")
+	dir := c.queueDirectory()
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -180,6 +180,16 @@ func (c *ListenCmd) Run(ctx context.Context) error {
 			deploymentProgress.Errorf("Deployment queue: %v", err)
 		}
 	}
+}
+
+// queueDirectory keeps pending deliveries bound to the gate that accepted them across restarts.
+func (c ListenCmd) queueDirectory() string {
+	workflow := ""
+	if c.On == "success" {
+		workflow = c.Workflow
+	}
+	gate, _ := json.Marshal([]string{c.Repository, c.Branch, c.On, workflow})
+	return filepath.Join("_data", "forj", "hooks", fmt.Sprintf("%x", sha256.Sum256(gate)))
 }
 
 // startupFeedback makes the active gate visible without requiring local workflow files.
@@ -253,7 +263,8 @@ func (c *ListenCmd) checkBranch(ctx context.Context) error {
 
 // drain serializes accepted deliveries and keeps successful markers across receiver restarts.
 func (c *ListenCmd) drain(ctx context.Context, dir, revision string) error {
-	unlock, err := lockedfile.MutexAt(filepath.Join(dir, "queue.lock")).Lock()
+	// Gates share a checkout and FETCH_HEAD, so their workers must stay serialized.
+	unlock, err := lockedfile.MutexAt(filepath.Join(filepath.Dir(dir), "queue.lock")).Lock()
 	if err != nil {
 		return err
 	}
