@@ -9,7 +9,14 @@ import (
 	"testing"
 
 	"goforj.dev/internal/atlas/agents"
+	"goforj.dev/internal/atlas/project"
 )
+
+// reviewAssets are the two supporting files added to the catalog by the browser workflow.
+var reviewAssets = []string{
+	"goforj-ui-quality-gates/review.mjs",
+	"goforj-ui-quality-gates/tools-lock.json",
+}
 
 func TestWriteSkillMDFiles(t *testing.T) {
 	root := t.TempDir()
@@ -17,8 +24,8 @@ func TestWriteSkillMDFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("write skills: %v", err)
 	}
-	if len(paths) != len(Catalog()) {
-		t.Fatalf("expected %d paths, got %d", len(Catalog()), len(paths))
+	if len(paths) != len(Catalog())+len(reviewAssets) {
+		t.Fatalf("expected %d paths, got %d", len(Catalog())+len(reviewAssets), len(paths))
 	}
 	assertFile(t, filepath.Join(root, ".agents", "skills", "goforj-make-commands", "SKILL.md"))
 	content, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "goforj-make-commands", "SKILL.md"))
@@ -36,7 +43,7 @@ func TestWriteCopilotInstructionsAndPrompts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("write skills: %v", err)
 	}
-	if len(paths) != len(Catalog())+len(Prompts()) {
+	if len(paths) != len(Catalog())+len(reviewAssets)+len(Prompts()) {
 		t.Fatalf("unexpected path count %d", len(paths))
 	}
 	assertFile(t, filepath.Join(root, ".github", "instructions", "goforj-app-architecture.instructions.md"))
@@ -49,8 +56,8 @@ func TestWriteGeminiContextFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("write skills: %v", err)
 	}
-	if len(paths) != len(Catalog()) {
-		t.Fatalf("expected %d paths, got %d", len(Catalog()), len(paths))
+	if len(paths) != len(Catalog())+len(reviewAssets) {
+		t.Fatalf("expected %d paths, got %d", len(Catalog())+len(reviewAssets), len(paths))
 	}
 	assertFile(t, filepath.Join(root, ".gemini", "skills", "goforj-app-architecture", "SKILL.md"))
 }
@@ -260,5 +267,62 @@ func TestSkillPreviewMatchesInstalledFiles(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestFrontendDesignWorkflows verifies a fresh client can resolve each playbook without a global installation.
+func TestFrontendDesignWorkflows(t *testing.T) {
+	for _, tc := range []struct{ kit, component string }{
+		{"vue", "shadcn-vue"},
+		{"react", "shadcn-react"},
+		{"templ_htmx", "templ-components"},
+	} {
+		for _, a := range agents.Builtins() {
+			t.Run(tc.kit+"/"+a.Name(), func(t *testing.T) {
+				opts := WriteOptions{Root: t.TempDir(), Agent: a, Project: project.Project{Name: "example", FrontendKit: tc.kit},
+					DryRun: true,
+				}
+				preview, err := Write(opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				opts.DryRun = false
+				paths, err := Write(opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !slices.Equal(preview, paths) {
+					t.Fatal("preview and install disagree")
+				}
+				root := a.SkillsPath(opts.Root)
+				_, guidance := StarterKitGuidance(tc.kit)
+				for _, name := range []string{"frontend-app-builder", "impeccable", tc.component, "ui-quality-gates"} {
+					id := "goforj-" + name
+					if !strings.Contains(guidance, id) {
+						t.Errorf("missing workflow step %s", id)
+					}
+					path := filepath.Join(root, id, "SKILL.md")
+					if a == agents.Copilot {
+						path = filepath.Join(root, id+".instructions.md")
+					}
+					assertFile(t, path)
+				}
+				for _, ref := range reviewAssets {
+					target := filepath.Join(root, ref)
+					assertFile(t, target)
+					if !slices.Contains(paths, target) {
+						t.Errorf("missing ownership record for %s", ref)
+					}
+				}
+				opts.PreviousFiles = paths
+				opts.Project.FrontendKit = ""
+				if _, err := Write(opts); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(filepath.Join(root, "goforj-ui-quality-gates", "review.mjs")); !os.IsNotExist(err) {
+					t.Fatalf("stale browser runner after kit switch: %v", err)
+				}
+			})
+		}
 	}
 }

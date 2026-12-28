@@ -27,7 +27,7 @@ func Compose(p project.Project) string {
 
 	if name, guidance := skills.StarterKitGuidance(p.FrontendKit); name != "" {
 		out.WriteString("## Frontend\n\n")
-		fmt.Fprintf(&out, "Before editing the UI, read `%s` when available. Start in the owning App's `cmd/<app>/frontend/` directory. %s\n\n", name, guidance)
+		fmt.Fprintf(&out, "Before editing the UI, read `%s` when available. Find the owning App's frontend assets in `cmd/<app>/frontend/`. %s\n\n", name, guidance)
 	}
 
 	out.WriteString("## Writing Go\n\n")

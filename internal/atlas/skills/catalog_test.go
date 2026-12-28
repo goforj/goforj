@@ -238,7 +238,13 @@ func TestStarterKitReuse(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing %s", name)
 		}
-		for _, want := range []string{tc.entry, tc.shell, "components.json", "src/components/ui", "src/style.css", "ask once", "unattended runs"} {
+		wantText := []string{tc.entry, tc.shell, "better serves the audience or task", "components.json", "src/components/ui", "src/style.css"}
+		if tc.kit == "vue" {
+			wantText = append(wantText, "reuse the installed kit", "SidebarMenuButton", "Vue Router", "neutral surfaces", "failed saves", "review.mjs")
+		} else {
+			wantText = append(wantText, "reuse the installed kit", "SidebarMenuButton", "React Router", "neutral surfaces", "failed saves", "review.mjs")
+		}
+		for _, want := range wantText {
 			if !strings.Contains(kit.Content, want) {
 				t.Errorf("%s missing %q", name, want)
 			}
@@ -403,5 +409,29 @@ func TestPersistenceGuidance(t *testing.T) {
 		if !strings.Contains(skill.Content, ModelPreparation) {
 			t.Errorf("%s lacks model preparation", name)
 		}
+	}
+}
+
+// TestFrontendSkillSelection checks starter aliases and prevents cross-kit guidance.
+func TestFrontendSkillSelection(t *testing.T) {
+	for kit, component := range map[string]string{
+		"vue": "goforj-shadcn-vue", "react": "goforj-shadcn-react",
+		"templ": "goforj-templ-components", "templ-htmx": "goforj-templ-components",
+		"templ_htmx": "goforj-templ-components", "htmx": "goforj-templ-components",
+		"": "", "custom": "",
+	} {
+		t.Run(kit, func(t *testing.T) {
+			names := RecommendedNames(project.Project{Name: "sample", FrontendKit: kit})
+			for _, workflow := range frontendSkills {
+				if slices.Contains(names, workflow.Name) != (component != "") {
+					t.Errorf("unexpected selection for %q: %s", kit, workflow.Name)
+				}
+			}
+			for _, candidate := range componentSkills {
+				if slices.Contains(names, candidate.Name) != (candidate.Name == component) {
+					t.Errorf("unexpected component for %q: %s", kit, candidate.Name)
+				}
+			}
+		})
 	}
 }

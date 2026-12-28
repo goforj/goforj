@@ -208,6 +208,19 @@ func TestScaffoldStarterKitsWithoutComponentLibrary(t *testing.T) {
 			if err := renderer.scaffoldStarterKitForApp(project.DefaultApp(), test.starterKit, true); err != nil {
 				t.Fatalf("scaffold starter kit: %v", err)
 			}
+			frontend := starterKitFrontendDir()
+			head := filepath.Join(frontend, "dist", "index.html")
+			if test.starterKit == project.StarterKitTemplHTMX {
+				head = filepath.Join("internal", "starterui", "layout.templ")
+			}
+			assertStarterKitFileContains(t, head, `rel="icon" href="/goforj-icon.svg"`)
+			assertStarterKitFileContains(t, head, `rel="apple-touch-icon" href="/goforj-touch-icon.png"`)
+			assertFileOmits(t, head, "data-theme-icon")
+			for _, dir := range []string{"public", "dist"} {
+				icon := filepath.Join(frontend, dir, "goforj-icon.svg")
+				assertStarterKitFileContains(t, icon, `fill="#FFFFFF"`)
+				assertStarterKitFileContains(t, icon, `fill="#FF5E3A"`)
+			}
 			test.check(t)
 		})
 	}
