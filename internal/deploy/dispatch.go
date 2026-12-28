@@ -114,13 +114,29 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 		return nil, true, deployment.runLocked(out)
 	}
 	if deployment.saved {
-		deployment.savedManifest, err = verifyTarget(context.Background(), deployment.Binding, args[0])
+		release, err := verifyTarget(context.Background(), deployment.Binding, args[0])
 		if err != nil {
 			return nil, true, err
+		}
+		if release != nil {
+			deployment.prepareInspection(*release)
 		}
 	}
 	cmd, err := deployment.command(args, deployment.prefix)
 	return cmd, true, err
+}
+
+// prepareInspection keeps ps, logs and App selection independent of the next bundle.
+// When the operator edits local inputs, Compose can query the verified Project
+// by name alone. Stack changes still require the full configuration.
+func (d *composeDeployment) prepareInspection(release deploymentRelease) {
+	if release.Inputs != "" {
+		if inputs, err := releaseInputs(); err != nil || inputs != release.Inputs {
+			d.Files, d.Migrations, d.EnvFile = nil, nil, ""
+			return
+		}
+	}
+	d.savedManifest = release.Manifest
 }
 
 // portable limits host-side port management to a generated, local bundle.

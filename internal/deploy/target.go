@@ -213,8 +213,8 @@ func (p deploymentPlan) checkVolumeCredentials(volume, owner string) error {
 	return nil
 }
 
-// verifyTarget verifies the selected daemon before inspecting or operating a saved stack.
-func verifyTarget(ctx context.Context, binding compose.Binding, operation string) (string, error) {
+// verifyTarget returns the release verified against the selected daemon, if this checkout has one.
+func verifyTarget(ctx context.Context, binding compose.Binding, operation string) (*deploymentRelease, error) {
 	return savedDeployment(ctx, binding, operation, nil)
 }
 
@@ -236,10 +236,10 @@ func operateSaved(ctx context.Context, binding compose.Binding, operation string
 }
 
 // savedDeployment verifies daemon identity before any mutation, including taking the host lock.
-func savedDeployment(ctx context.Context, binding compose.Binding, operation string, activate func(string) error) (_ string, runErr error) {
+func savedDeployment(ctx context.Context, binding compose.Binding, operation string, activate func(string) error) (_ *deploymentRelease, runErr error) {
 	history, err := readDeploymentHistory()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	start := operation == "up" || operation == "deploy"
 	managedStart := start && (binding.Domain != "" || binding.Publish != "" || history.Active.Publish != "")
@@ -248,10 +248,10 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 	var args []string
 	if !managedStart && history.Active.Project == "" && history.Active.Daemon == "" {
 		if !changesStack(operation) {
-			return "", nil
+			return nil, nil
 		}
 		if !start {
-			return "", errors.New("no matching release in this checkout. Use the checkout that deployed this Project")
+			return nil, errors.New("no matching release in this checkout. Use the checkout that deployed this Project")
 		}
 		// A copied binding can still target a Project with live listeners.
 		args, err = deploymentDockerArgs(binding.Host)
@@ -260,28 +260,26 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 		args, err = target.verifiedDocker(ctx, history.Active)
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !changesStack(operation) {
-		// A portable render may already describe the next release. Keep ps,
-		// logs and App selection on the services this checkout deployed.
-		return history.Active.Manifest, nil
+		return &history.Active, nil
 	}
 	var privateManifest []byte
 	if start && !managedStart {
 		// A portable render can add public ports to a previously private checkout.
 		privateManifest, err = os.ReadFile(binding.Files[0])
 		if err != nil && (!os.IsNotExist(err) || history.Active.Manifest == "") {
-			return "", err
+			return nil, err
 		}
 		if bytes.Contains(privateManifest, []byte(portProxyLabel+":")) {
-			return "", errors.New("the portable bundle publishes ports that are absent from the saved deployment. Run forj deploy from the Project root with the intended --publish set")
+			return nil, errors.New("the portable bundle publishes ports that are absent from the saved deployment. Run forj deploy from the Project root with the intended --publish set")
 		}
 	}
 	if activate != nil {
 		unlock, err := lockDeploymentHost(ctx, args, binding.Project)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		defer func() { runErr = errors.Join(runErr, unlock()) }()
 	}
@@ -289,32 +287,32 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 		// A portable render can describe a different set of services. Control the
 		// existing containers without requiring the original build files on disk.
 		if err := history.Active.verifyLive(ctx, args); err != nil {
-			return "", err
+			return nil, err
 		}
 		if activate != nil {
-			return "", activate(history.Active.Manifest)
+			return nil, activate(history.Active.Manifest)
 		}
-		return history.Active.Manifest, nil
+		return &history.Active, nil
 	}
 	var manifest string
 	if managedStart || history.Active.Manifest != "" {
 		if binding.Publish != history.Active.Publish {
-			return "", errors.New("the saved ports differ from the active release. Run forj deploy from the Project root")
+			return nil, errors.New("the saved ports differ from the active release. Run forj deploy from the Project root")
 		}
 		manifest, err = history.Active.routedManifest(binding.Domain, operation)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	if binding.Publish == "" {
 		// Another checkout can have published ports since this release was recorded.
 		if err := checkSavedPorts(ctx, args, binding.Project); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	if binding.Domain == "" {
 		if err := checkPrivateRoute(ctx, args, binding.Project); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	if !managedStart && len(history.Active.Apps) == 0 {
@@ -325,7 +323,7 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 		err = history.Active.verifyLive(ctx, args)
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if binding.EnvFile == deploymentDir+"/.env" {
 		volumeManifest := manifest
@@ -333,13 +331,13 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 			volumeManifest = string(privateManifest)
 		}
 		if err := checkBundleVolumes(ctx, args, binding.Project, deploymentDir, volumeManifest); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	if activate != nil {
-		return "", activate(manifest)
+		return nil, activate(manifest)
 	}
-	return manifest, nil
+	return &history.Active, nil
 }
 
 // checkDaemon prevents context or SSH alias changes from redirecting a saved deployment.

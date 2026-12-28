@@ -155,6 +155,91 @@ esac`
 	}
 }
 
+// TestSavedInspectionDuringEdits keeps a healthy deployment observable while
+// the operator replaces production settings or edits a Compose override.
+func TestSavedInspectionDuringEdits(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	t.Setenv("DOCKER_HOST", "tcp://unrelated")
+	for _, dir := range []string{deploymentDir, filepath.Dir(releaseHistoryPath)} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const docker = `#!/bin/sh
+set -eu
+test -z "${DOCKER_HOST:-}"
+test "$1 $2" = "--host ssh://deploy@host"
+shift 2
+case "$*" in
+  "info --format {{.ID}}") echo prod;;
+  "compose --project-name shop --env-file /dev/null ps --format json --no-trunc app")
+    echo '{"Project":"shop","Service":"app","State":"running","ID":"one"}';;
+  *) exit 11;;
+esac`
+	write := func(path, data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("docker", docker)
+	write(deploymentDir+"/.env", "DB_HOST=db\n")
+	write(deploymentDir+"/compose.override.yaml", "services: {}\n")
+	stack := newDeploymentStack("shop")
+	stack.Apps["app"] = map[string]string{"service": "app", "binary": "/app"}
+	stack.Migrations = []string{"migrate_app"}
+	if err := stack.bindSource("deploy@host"); err != nil {
+		t.Fatal(err)
+	}
+	inputs, err := releaseInputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := deploymentRelease{Project: "shop", Daemon: "prod", Inputs: inputs, Manifest: deploymentHeader + "DB_HOST: " + compose.FileValue("DB_HOST")}
+	if err := (deploymentHistory{}).record(release); err != nil {
+		t.Fatal(err)
+	}
+	cmd, handled, err := Dispatch([]string{"--env", "production", "ps"}, io.Discard)
+	if err != nil || !handled || cmd == nil {
+		t.Fatalf("ps: handled=%v, cmd=%v, error=%v", handled, cmd, err)
+	}
+	if cmd.Stdin == nil || !strings.Contains(strings.Join(cmd.Args, " "), "--file - --file "+deploymentDir+"/compose.override.yaml") {
+		t.Fatalf("matching inputs lost Compose service validation: %v", cmd.Args)
+	}
+	check := func() {
+		t.Helper()
+		for _, args := range [][]string{{"ps", "--all"}, {"logs", "companion"}, {"about"}} {
+			cmd, handled, err := Dispatch(append([]string{"--env", "production"}, args...), io.Discard)
+			if err != nil || !handled || cmd == nil {
+				t.Fatalf("%v: handled=%v, cmd=%v, error=%v", args, handled, cmd, err)
+			}
+			want := "compose --project-name shop --env-file /dev/null " + strings.Join(args, " ")
+			if args[0] == "about" {
+				want = "exec -i one /app about"
+			}
+			if cmd.Stdin != nil || strings.Join(cmd.Args[1:], " ") != "--host ssh://deploy@host "+want {
+				t.Errorf("%v read local configuration: %v", args, cmd.Args)
+			}
+		}
+	}
+	write(deploymentDir+"/compose.override.yaml", "services: [")
+	check()
+	if err := os.Remove(deploymentDir + "/compose.override.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	write(deploymentDir+"/compose.override.yaml", "services: {}\n")
+	if err := os.Remove(deploymentDir + "/.env"); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
 // TestDeploymentSelection confines automatic routing to a bound directory.
 func TestDeploymentSelection(t *testing.T) {
 	t.Chdir(t.TempDir())

@@ -127,6 +127,8 @@ With a generated binding and release history, GoForj checks the Docker daemon ID
 
 Use the checkout or bundle that deployed the current release to start, stop, restart or remove services. If another checkout deployed a new release, you can still inspect the services and logs. If `down` stopped partway through, you can retry it when the remaining services match your saved release.
 
+You can still run `forj --env production ps`, `logs` and App commands such as `about` while editing `deploy/production/.env` or `compose.override.yaml`. If either file differs from the saved release, GoForj finds containers by Project name. In that case, a misspelled service name can return an empty result. Run `ps` without a filter to see the service names.
+
 The offline preview and deployment help show a named `DOCKER_CONTEXT` or identify a `DOCKER_HOST` override without printing its URL. If both variables are set, unset the one you do not intend to use and check `docker info`. An explicit SSH destination takes precedence over both.
 
 Run `forj --env production --help` to see the stack commands and App names offline. Run `forj --env production app --help` to see commands from the running App. For help with a specific command in an App named `admin`, run `forj --env production help admin about`. For an App with database migrations, `forj --env production migrate --dry-run` shows pending work.
