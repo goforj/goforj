@@ -171,6 +171,19 @@ first_deploy() {
     forj deploy "$@"
   fi
 }
+expect_refusal() {
+  local message=$1
+  shift
+  if "$@" >"$work/refusal.log" 2>&1; then
+    echo "Unexpected success running $* from $PWD" >&2
+    exit 1
+  fi
+  if ! grep -Fq "$message" "$work/refusal.log"; then
+    echo "Expected $* to report '$message' from $PWD" >&2
+    tail -n 5 "$work/refusal.log" >&2
+    exit 1
+  fi
+}
 
 first_deploy --publish "$port:3000/tcp" --publish "$port:7000/udp" --dry-run --json >"$work/preview"
 check_listeners "$work/preview"
@@ -231,36 +244,20 @@ fi
 # A clean CI checkout needs to carry the publication decision across deployments.
 mv deploy/production.yml "$work/binding"
 mv _data/forj/production-releases.json "$work/releases"
-if first_deploy --no-interaction >"$work/ci.log" 2>&1; then
-  echo "A clean checkout forgot the live public ports" >&2
-  exit 1
-fi
-grep -Fq "FORJ_PUBLISH" "$work/ci.log"
+expect_refusal "FORJ_PUBLISH" first_deploy --no-interaction
 # A previous private checkout has valid history for the same daemon but no knowledge of these ports.
 cp "$work/private-binding" deploy/production.yml
 cp "$work/private-history" _data/forj/production-releases.json
-if first_deploy --no-interaction >"$work/stale.log" 2>&1; then
-  echo "A stale checkout left public ports on a private deployment" >&2
-  exit 1
-fi
-grep -Fq "FORJ_PUBLISH" "$work/stale.log"
+expect_refusal "FORJ_PUBLISH" first_deploy --no-interaction
 # A second checkout also has an older Compose file, so only the host can reveal the proxy.
 mv "$bundle/compose.yaml" "$work/live-compose"
 mv "$bundle/compose.override.yaml" "$work/live-override"
 cp "$work/private-bundle/compose.yaml" "$bundle/compose.yaml"
-for operation in up deploy; do
-  if forj use production "$operation" >"$work/stale-$operation.log" 2>&1; then
-    echo "A stale checkout started the private release while the proxy was still bound" >&2
-    exit 1
-  fi
-  grep -Fq "already publishes ports" "$work/stale-$operation.log"
-done
+expect_refusal "already publishes ports" forj use production up
+# The console rejects source deployment before it contacts Docker.
+expect_refusal "Run forj deploy from the Project root" forj use production deploy
 rm _data/forj/production-releases.json
-if forj use production up >"$work/copied.log" 2>&1; then
-  echo "A copied binding missed the live proxy after losing its local history" >&2
-  exit 1
-fi
-grep -Fq "already publishes ports" "$work/copied.log"
+expect_refusal "already publishes ports" forj use production up
 mv "$work/live-compose" "$bundle/compose.yaml"
 mv "$work/live-override" "$bundle/compose.override.yaml"
 mv "$work/binding" deploy/production.yml
@@ -271,11 +268,7 @@ probe_ports 10
 (
   cd "$work/private-bundle"
   for operation in up deploy; do
-    if forj "$operation" >"$work/bundle-$operation.log" 2>&1; then
-      echo "A private bundle silently retained the old port proxy" >&2
-      exit 1
-    fi
-    grep -Fq 'forj deploy --publish none' "$work/bundle-$operation.log"
+    expect_refusal 'forj deploy --publish none' forj "$operation"
   done
   forj deploy --publish none
   check_withdrawal

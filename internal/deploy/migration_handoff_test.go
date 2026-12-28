@@ -84,6 +84,8 @@ case "$*" in
 "exec forj-ingress ingress register "*shop-handoff:3000) step switch;;
 "exec forj-ingress ingress register "*shop-web:3000) step publish;;
 "exec forj-ingress ingress drain --domain shop.example.com") step drain;;
+"image tag forj.local/handoff:"*" shop-forj-ports")
+ /usr/bin/grep -Fq "\"forj-ports\":{\"image\":\"$3\"" "$ROOT/service";step promote-ports;;
 "image tag forj.local/handoff:"*" shop-migrate_app")
  /usr/bin/grep -Fq "\"image\":\"$3\"" "$ROOT/service";step promote-migration;;
 "image tag forj.local/handoff:"*" shop-app")
@@ -107,7 +109,7 @@ esac`
 		restore           bool
 	}{
 		{"success", "", complete, false},
-		{"managed database and ports", "", complete, false},
+		{"managed database and ports", "", strings.Replace(complete, "promote-migration", "promote-ports promote-migration", 1), false},
 		{"build", "build", "list find build untag", true},
 		{"connection added during build", "edit-build", "list find build untag", true},
 		{"connection added during migration", "edit-wait", prep + "untag", true},
@@ -148,9 +150,7 @@ esac`
 				t.Setenv("BUILDS", "app forj-ports")
 				t.Setenv("RUNTIME", "app database_app forj-ports")
 			}
-			if err := os.WriteFile(deploymentDir+"/.env", nil, 0600); err != nil {
-				t.Fatal(err)
-			}
+			previous.Inputs = fixtureReleaseInputs(t)
 			next := previous
 			next.Manifest = deploymentHeader + "services:\n  app:\n    environment:\n      FORJ_APP: app\n      DB_DRIVER: sqlite\n      DB_INPUT: " + compose.FileValue("DB_INPUT")
 			next.Binding = deploymentHeader + "new"
@@ -170,7 +170,7 @@ esac`
 			if (err != nil) != (tc.fail != "") || strings.Join(strings.Fields(string(data)), " ") != tc.steps {
 				t.Fatalf("steps %s, error %v", data, err)
 			}
-			if strings.HasPrefix(tc.fail, "edit-") && !strings.Contains(err.Error(), "changed during deployment") {
+			if strings.HasPrefix(tc.fail, "edit-") && (!strings.Contains(err.Error(), ".env") || !strings.Contains(err.Error(), "run forj deploy")) {
 				t.Fatalf("missing connection change guidance: %v", err)
 			}
 			expected := next

@@ -50,6 +50,34 @@ func TestHandoffEligibility(t *testing.T) {
 	}
 }
 
+// TestHandoffImages ensures independent services cannot overwrite one another's build or rollback tags.
+func TestHandoffImages(t *testing.T) {
+	stack := handoffStack()
+	release := deploymentRelease{Apps: []string{"app", "admin", "worker"}, Publish: "9000:3000/tcp"}
+	images, tags := stack.handoffImages(release)
+	if len(images) != 4 || len(tags) != len(images) {
+		t.Fatalf("expected one private tag per image: %v, cleanup %v", images, tags)
+	}
+	seen := make(map[string]bool)
+	for i, name := range []string{"admin", "worker", "forj-ports", "app"} {
+		image := images[i]
+		if image.service != name || !strings.HasPrefix(image.tag, "forj.local/handoff:") || !slices.Contains(tags, image.tag) || seen[image.tag] {
+			t.Fatalf("shared or unmanaged image tag: %v, cleanup %v", images, tags)
+		}
+		seen[image.tag] = true
+	}
+	app := images[3]
+	stack.rollbackState = &rollbackSwitch{image: app.tag}
+	images, tags = stack.handoffImages(release)
+	if len(images) != 4 || images[3] != app || len(tags) != 3 || slices.Contains(tags, app.tag) {
+		t.Fatalf("rollback lost ownership of the inspected image: %v, cleanup %v", images, tags)
+	}
+	images, tags = migratedHTTPStack().handoffImages(deploymentRelease{Apps: []string{"app"}})
+	if len(tags) != 1 || !slices.Equal(images, []handoffImage{{"migrate_app", tags[0]}, {"app", tags[0]}}) {
+		t.Fatalf("migration and App must run the same build: %v, cleanup %v", images, tags)
+	}
+}
+
 // TestHandoffLifecycle verifies ordering and recovery without mutating the user's Docker daemon.
 func TestHandoffLifecycle(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -61,6 +89,7 @@ test "$1" = --host && test "$2" = ssh://docker@fixture.test
 shift 2
 step() {
  echo "$1" >> "$ROOT/steps"
+ if [ "$FAIL" = "edit-$1" ]; then echo 'services: {}' > "$ROOT/deploy/production/compose.override.yaml"; fi
  if [ "$FAIL" = "$1" ]; then exit 1; fi
 }
 case "$*" in
@@ -72,18 +101,23 @@ case "$*" in
  test -z "${COMPOSE_FILE:-}"
  /bin/cat > "$ROOT/override"
  step start; : > "$ROOT/exists";;
+"compose -p shop -f compose.yaml -f - run --no-deps --detach --name shop-handoff --label dev.goforj.handoff=shop app")
+ /usr/bin/cmp "$ROOT/override" -
+ step start; : > "$ROOT/exists";;
 "compose -p shop -f compose.yaml -f - run --no-deps --detach --name shop-handoff --label dev.goforj.handoff=shop --label $ROLLBACK_LABEL app")
  /bin/cat > "$ROOT/override"
  step reuse; : > "$ROOT/exists";;
-"compose -p shop -f compose.yaml build $SIBLINGS")
+"compose -p shop -f compose.yaml -f - build $BUILDS")
  test -n "$SIBLINGS"
  test -z "${COMPOSE_FILE:-}"
+ /bin/cat > "$ROOT/override"
  step siblings;;
-"image tag forj.local/handoff:"*" shop-app")
- /usr/bin/grep -Fq "\"image\":\"$3\"" "$ROOT/override"
- step promote;;
+"image tag forj.local/handoff:"*" shop-"*)
+ /usr/bin/grep -Fq "\"${4#shop-}\":{\"image\":\"$3\"" "$ROOT/override"
+ if [ "$4" = shop-app ]; then step promote; else step "${4#shop-}"; fi;;
 "image rm --force --no-prune forj.local/handoff:"*)
- /usr/bin/grep -Fq "\"image\":\"$5\"" "$ROOT/override"
+ shift 4
+ for tag in "$@"; do /usr/bin/grep -Fq "\"image\":\"$tag\"" "$ROOT/override"; done
  step untag;;
 "exec $ID /app health --url http://127.0.0.1:3000 --fail") step ready;;
 "inspect "*) step status; echo 'exited (exit code 1)';;
@@ -100,25 +134,29 @@ case "$*" in
 *) echo "Unexpected $*" >&2; exit 2;;
 esac`
 	const normal = "list find start find ready switch drain promote up publish drain stop remove"
+	const multiple = "list find siblings start find ready switch drain worker scheduler "
+	const rollback = "list find siblings reuse find ready switch drain worker scheduler "
 	for _, tc := range []struct {
 		mode, fail, steps string
 		wantErr           bool
 	}{
 		{"replace", "", normal, false},
+		{"replace", "edit-ready", "list find start find ready stop remove", true},
+		{"replace", "edit-drain", "list find start find ready switch drain recover", true},
+		{"multiple", "edit-siblings", "list find siblings untag", true},
 		{"rollback", "", strings.TrimSuffix(strings.Replace(normal, " start ", " reuse ", 1), " remove"), false},
 		{"rollback", "stop", strings.TrimSuffix(strings.Replace(normal, " start ", " reuse ", 1), " remove"), true},
 		{"native", "", strings.ReplaceAll(normal, " drain", " native-drain"), false},
 		{"native", "native-drain", "list find start find ready switch native-drain", true},
-		{"multiple", "", strings.Replace(normal, " promote ", " siblings promote ", 1), false},
-		{"ports", "", strings.Replace(normal, " promote ", " siblings promote ", 1), false},
-		{"multiple-ports", "", strings.Replace(normal, " promote ", " siblings promote ", 1), false},
-		{"multiple-ports", "siblings", "list find start find ready switch drain siblings deploy recover", true},
-		{"recovered-build-multiple", "siblings", "list find start find ready switch drain siblings deploy recover publish drain stop remove", true},
-		{"rollback-multiple", "", strings.TrimSuffix(strings.Replace(strings.Replace(normal, " start ", " reuse ", 1), " promote ", " siblings promote ", 1), " remove"), false},
-		{"rollback-multiple-ports", "", strings.TrimSuffix(strings.Replace(strings.Replace(normal, " start ", " reuse ", 1), " promote ", " siblings promote ", 1), " remove"), false},
+		{"multiple", "", multiple + "promote up publish drain stop remove", false},
+		{"ports", "", "list find siblings start find ready switch drain forj-ports promote up publish drain stop remove", false},
+		{"multiple-ports", "", multiple + "forj-ports promote up publish drain stop remove", false},
+		{"multiple-ports", "siblings", "list find siblings untag", true},
+		{"rollback-multiple", "", rollback + "promote up publish drain stop untag", false},
+		{"rollback-multiple-ports", "", rollback + "forj-ports promote up publish drain stop untag", false},
 		{"retry-multiple", "", "list find drain deploy publish drain stop remove", false},
 		{"retry-multiple-ports", "", "list find drain deploy publish drain stop remove", false},
-		{"recovered-multiple", "", "list find start find ready switch drain siblings promote up deploy recover publish drain stop remove", true},
+		{"recovered-multiple", "", multiple + "promote up deploy recover publish drain stop remove", true},
 		{"first", "", "list deploy publish", false},
 		{"override", "", "deploy publish", false},
 		{"unchanged", "", "list find deploy publish", false},
@@ -167,7 +205,7 @@ esac`
 			}
 			write("docker", docker)
 			routes := `[{"project":"shop","domain":"shop.example.com","upstream":"shop-web:3000"}]`
-			previous := deploymentRelease{Daemon: "daemon", Project: "shop", Manifest: deploymentHeader + "services: {}", Binding: deploymentHeader}
+			previous := deploymentRelease{Daemon: "daemon", Project: "shop", Manifest: deploymentHeader + "services: {}", Binding: deploymentHeader, Inputs: fixtureReleaseInputs(t)}
 			// Spare capacity exposes accidental in-place filtering of the historical App list.
 			apps := []string{"app", "worker", "scheduler", "untouched"}
 			if strings.Contains(tc.mode, "multiple") {
@@ -199,6 +237,10 @@ esac`
 				siblings = append(siblings, "forj-ports")
 			}
 			t.Setenv("SIBLINGS", strings.Join(siblings, " "))
+			if !strings.HasPrefix(tc.mode, "rollback") {
+				siblings = append(siblings, "app")
+			}
+			t.Setenv("BUILDS", strings.Join(siblings, " "))
 			switch tc.mode {
 			case "logfailure":
 				t.Setenv("LOGFAIL", "yes")
@@ -227,7 +269,7 @@ esac`
 			case "ambiguous":
 				write("exists", "")
 				t.Setenv("ID", "abc\ndef")
-			case "recovered", "recovered-multiple", "recovered-build-multiple":
+			case "recovered", "recovered-multiple":
 				t.Setenv("HEALTHY", "restored")
 			}
 			t.Setenv("ROUTES", routes)
@@ -247,8 +289,11 @@ esac`
 			if !slices.Equal(apps, []string{"app", "worker", "scheduler", "untouched"}) || !maps.Equal(previous.descriptors(), previousDescriptors) || !maps.Equal(next.descriptors(), nextDescriptors) {
 				t.Fatal("handoff mutated a release descriptor")
 			}
-			if tc.fail == "siblings" && (err == nil || !strings.Contains(err.Error(), "build sibling services")) {
+			if tc.fail == "siblings" && (err == nil || !strings.Contains(err.Error(), "build replacement services: Docker Compose failed")) {
 				t.Fatalf("missing sibling build diagnostics: %v", err)
+			}
+			if strings.HasPrefix(tc.fail, "edit-") && (err == nil || !strings.Contains(err.Error(), "compose.override.yaml")) {
+				t.Fatalf("missing production settings diagnostics: %v", err)
 			}
 			if strings.HasPrefix(tc.mode, "retry-port") && (err == nil || !strings.Contains(err.Error(), "shop-handoff:4000") || !strings.Contains(err.Error(), "Restore the previous HTTP port")) {
 				t.Fatalf("missing changed-port recovery guidance: %v", err)
@@ -273,7 +318,8 @@ esac`
 			if (err != nil) != tc.wantErr || strings.Join(strings.Fields(string(log)), " ") != want {
 				t.Fatalf("got %s (%v), want %s", log, err, want)
 			}
-			if strings.HasSuffix(tc.fail, "drain") {
+			switch tc.fail {
+			case "drain", "native-drain", "final-drain":
 				serving := "shop-handoff"
 				if tc.mode == "stale" || tc.mode == "republished" {
 					serving = "shop-web"

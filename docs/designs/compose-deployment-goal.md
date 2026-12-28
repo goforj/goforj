@@ -399,9 +399,11 @@ A two-App deployment packaged an App named `deploy` and answered `forj use produ
 
 ### Interrupted rollbacks and database recovery
 
-On December 28, the [Compose test](../../scripts/test-compose-deployment.sh) exercised two Apps behind GoForj Ingress on the Linux amd64 SSH host. The test rejected the HTTP image after Compose had updated the `admin` image tag. GoForj restored the previous release. After the test removed the `admin` container, `forj use production up admin` recreated it with the original image ID.
+On December 28, the [Compose test](../../scripts/test-compose-deployment.sh) exercised two Apps behind GoForj Ingress on the Linux amd64 SSH host. Rejecting a completed build left both original image tags and the running HTTP container unchanged. A second test rejected the HTTP image after GoForj had updated the `admin` image tag. GoForj restored the previous release. After the test removed the `admin` container, `forj use production up admin` recreated it with the original image ID.
 
 In a separate rollback, the test stopped `admin` and the temporary HTTP App after the traffic switch. Retrying `forj deploy:rollback` restarted `admin` without replacing the healthy default App. Both restored containers kept their IDs. With `--sqlite`, the test also checked the database path inside the App and its migration while the workstation exported a conflicting path.
+
+The [port test](../../scripts/test-compose-ports.sh) verified 60 TCP responses and 60 UDP replies on the same host port. It checked conflicts, restart, stale checkouts and removal from both a bundle and a source checkout. The private App remained accessible through `forj use production app about` after both listeners closed.
 
 The December 26 SSH run on Linux amd64 checked 1,086 HTTPS responses per Project while Shop updated and rolled back alongside Ledger. The [Compose test](../../scripts/test-compose-deployment.sh) interrupted both traffic switches and stopped the temporary App before the client could save the restored release. A retry kept the restored container ID. A stale checkout could neither change the runner's services nor withdraw its route. After an interrupted route removal, the retry left Ledger and Shop's TCP port available.
 

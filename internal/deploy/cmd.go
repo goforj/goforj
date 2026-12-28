@@ -441,7 +441,7 @@ func activateDeployment(cmd *exec.Cmd, verbose bool) error {
 	_, err := cmd.Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
-		return fmt.Errorf("Compose startup failed: %w\n%s", err, strings.TrimSpace(string(exit.Stderr)))
+		return fmt.Errorf("Docker Compose failed: %w\n%s", err, strings.TrimSpace(string(exit.Stderr)))
 	}
 	return err
 }

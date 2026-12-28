@@ -103,6 +103,18 @@ func releaseInputs() (string, error) {
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
 }
 
+// checkInputs protects a saved or ready release when another process edits the files Compose will read.
+func (r deploymentRelease) checkInputs() error {
+	current, err := releaseInputs()
+	if err != nil {
+		return fmt.Errorf("cannot read production settings: %w", err)
+	}
+	if current != r.Inputs {
+		return errors.New("production settings have changed. Review deploy/production/.env and compose.override.yaml, then run forj deploy from the Project root")
+	}
+	return nil
+}
+
 // release captures exactly the generated inputs that will be handed to Compose.
 func (s deploymentStack) release(daemon string) (deploymentRelease, error) {
 	r := deploymentRelease{ID: s.releaseID, Generation: s.generation, Daemon: daemon, Project: s.Name, Domain: s.Domain, Ingress: s.Ingress, Publish: s.Listeners.spec()}
@@ -176,12 +188,8 @@ func (r deploymentRelease) routedManifest(domain string) (string, error) {
 	}
 	unchanged := string(current) == r.Manifest
 	if !unchanged || r.Inputs != "" {
-		inputs, err := releaseInputs()
-		if err != nil {
-			return "", fmt.Errorf("check %s/.env and compose.override.yaml before starting the saved release: %w", deploymentDir, err)
-		}
-		if inputs != r.Inputs {
-			return "", errors.New("production settings have changed. Review deploy/production and run forj deploy from the Project root")
+		if err := r.checkInputs(); err != nil {
+			return "", err
 		}
 	}
 	// Even an unchanged manifest can rebuild a missing image from a modified directory.
@@ -238,6 +246,9 @@ func (r deploymentRelease) servicesReady(services []serviceStatus) bool {
 
 // restore uses the saved build contexts so a broken checkout cannot prevent recovery.
 func (r deploymentRelease) restore(ctx context.Context, run releaseRunner) error {
+	if err := r.checkInputs(); err != nil {
+		return err
+	}
 	if err := r.checkBuildFiles(); err != nil {
 		return err
 	}
@@ -255,11 +266,11 @@ func (r deploymentRelease) restore(ctx context.Context, run releaseRunner) error
 // deploy leaves the previous bundle usable when ingress rejects a candidate before Compose starts.
 func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *deploymentStack, next deploymentRelease, verbose bool, run releaseRunner) error {
 	started := false
-	err := stack.activateRouted(ctx, args, h.Active, next, verbose, func(candidate string, prepared *exec.Cmd) error {
+	err := stack.activateRouted(ctx, args, h.Active, next, verbose, func(images []handoffImage, prepared *exec.Cmd) error {
 		action := "deploy"
-		if candidate != "" {
-			// A failed multi-service build can leave some Compose tags pointing at rejected images.
-			if err := stack.promoteHandoff(ctx, args, candidate, next, verbose); err != nil {
+		if len(images) > 0 {
+			// A failed promotion can leave only some Compose tags pointing at the new release.
+			if err := stack.promoteHandoff(ctx, args, images); err != nil {
 				return h.recoverActivation(ctx, next, run, err)
 			}
 			action = "up"
@@ -367,11 +378,10 @@ func (h deploymentHistory) checkRollback(target deploymentTarget) error {
 	if !h.Previous.compatible(h.Active) {
 		return errors.New("no compatible previous release for this target and configuration")
 	}
-	inputs, err := releaseInputs()
-	if err != nil {
+	if err := h.Active.checkInputs(); err != nil {
 		return err
 	}
-	if inputs != h.Active.Inputs || target.Domain != h.Active.Domain || target.Ingress != h.Active.Ingress || target.Project != h.Active.Project || target.Publish != h.Active.Publish {
+	if target.Domain != h.Active.Domain || target.Ingress != h.Active.Ingress || target.Project != h.Active.Project || target.Publish != h.Active.Publish {
 		return errors.New("deployment inputs changed since the last successful deployment")
 	}
 	return h.Previous.checkBuildFiles()
@@ -502,7 +512,7 @@ func (h deploymentHistory) resumeRollback(ctx context.Context, host string, args
 			return err
 		}
 		if !h.Previous.servicesReady(services) {
-			cmd := stack.handoffCommand(ctx, args, "", "up", "--detach", "--wait", "--no-build", "--no-recreate", "--pull", "never")
+			cmd := stack.handoffCommand(ctx, args, nil, "up", "--detach", "--wait", "--no-build", "--no-recreate", "--pull", "never")
 			if err := activateDeployment(cmd, false); err != nil {
 				return fmt.Errorf("restored services are not ready. Kept the temporary App. Check forj deploy:status --logs and retry forj deploy:rollback: %w", err)
 			}
@@ -523,7 +533,7 @@ func (h deploymentHistory) applyRollback(ctx context.Context, host string, args 
 	run := runOnHost(host, false)
 	if stack != nil {
 		image := newHandoffTag()
-		defer removeHandoffTag(ctx, args, image)
+		defer removeHandoffTags(ctx, args, image)
 		if stack.checkRollbackApp(ctx, args, image) {
 			return h.deploy(ctx, args, stack, h.Previous, false, run)
 		}

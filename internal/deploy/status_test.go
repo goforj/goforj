@@ -596,7 +596,7 @@ func TestDeploymentRollbackHint(t *testing.T) {
 	if err := os.WriteFile(deploymentDir+"/.env", []byte("KEY=hidden"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	check("inputs changed")
+	check("production settings have changed")
 	inputs, err := releaseInputs()
 	if err != nil {
 		t.Fatal(err)

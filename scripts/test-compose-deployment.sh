@@ -411,12 +411,19 @@ if $sqlite; then
   test "$(read_app)" = 'Second release'
   git show "$revision:$migration" >"$migration"
 elif [[ "$owner" == go-v1 ]]; then
-  # Reject promotion after Compose has already replaced the admin image tag.
+  # Reject the build after Docker writes its images, then reject promotion after the admin tag moves.
   mkdir "$work/reject"
   cat >"$work/reject/docker" <<'SH'
 #!/bin/sh
 set -eu
 case "$*" in
+  *"compose -p $PROJECT -f compose.yaml -f - build "*)
+    if [ -n "${FAIL_AFTER_BUILD:-}" ]; then
+      "$REAL_DOCKER" "$@"
+      : >"$FAIL_AFTER_BUILD"
+      echo 'fixture: rejected completed build' >&2
+      exit 1
+    fi;;
   *"image tag forj.local/handoff:"*" $PROJECT-app")
     case "$1" in
       --host|--context) set -- "$1" "$2";;
@@ -433,6 +440,21 @@ SH
   cp "$controller" "$work/second.go"
   sed 's/Hello from hello controller/Rejected sibling build/' "$work/second.go" >"$controller"
   real_docker=$(command -v docker)
+  app_image=$(docker image inspect -f '{{.Id}}' "$project-app")
+  if PROJECT=$project REAL_DOCKER=$real_docker FAIL_AFTER_BUILD="$work/built" PATH="$work/reject:$PATH" \
+      forj deploy --json >"$work/rejected" 2>"$work/error"; then
+    echo "Expected the completed build to be rejected" >&2
+    exit 1
+  fi
+  test -f "$work/built"
+  test ! -s "$work/rejected"
+  grep -F 'build replacement services' "$work/error"
+  if grep -Fq 'Restoring the last healthy release' "$work/error"; then exit 1; fi
+  test "$(docker image inspect -f '{{.Id}}' "$project-admin")" = "$admin_image"
+  test "$(docker image inspect -f '{{.Id}}' "$project-app")" = "$app_image"
+  test "$(service_id)" = "$serving"
+  cmp "$bundle/compose.yaml" "$work/serving.yaml"
+  echo "Verified a rejected build left both service tags and the running App untouched."
   if PROJECT=$project REAL_DOCKER=$real_docker REJECTED="$work/rejected-image" PATH="$work/reject:$PATH" \
       forj deploy --json >"$work/rejected" 2>"$work/error"; then
     echo "Expected image promotion to fail" >&2

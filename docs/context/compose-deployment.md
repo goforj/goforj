@@ -256,7 +256,7 @@ The default App must run only HTTP. A single App with a generated migration serv
 
 Projects with multiple Apps and migrations, a default App that runs a worker or scheduler, or a `compose.override.yaml` file use the usual Compose replacement order. So do legacy Caddy hosts, external proxies and portable bundles. Expect a brief interruption when Compose replaces the App in these cases.
 
-The temporary App uses a separate image tag. If it fails readiness, the current service keeps serving. Once the check passes, GoForj reuses that image for the default App and builds any other Apps separately. If a build or image promotion fails, GoForj attempts to restore the last compatible release. Run `forj deploy:status` before you retry.
+During a handoff, GoForj builds the replacement images together under temporary tags. If a build or the HTTP readiness check fails, the running release keeps its image tags and continues serving. After the traffic switch, GoForj gives Compose the same images it just built. If that step fails, GoForj tries to restore the last compatible release. Run `forj deploy:status` before you retry.
 
 If requests outlast the drain period, leave both containers running. Run `forj deploy:status` from the same checkout to see which App serves new requests. Once the old requests finish, retry the command that timed out.
 
@@ -345,7 +345,7 @@ For PostgreSQL or MariaDB, set `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME
 
 GoForj reads the production file for each App and its migration. This includes `DB_DSN`, named connections, and App settings such as `ADMIN_DB_DSN`. If `ADMIN_DB_HOST=${DB_SERVER}`, define `DB_SERVER` earlier in that file. An exported `DB_SERVER` on your workstation cannot redirect the migration. Your override file can still reference other shell variables.
 
-Finish editing `.env` before you deploy. If GoForj detects a change between steps, review the file and rerun `forj deploy`. When running `docker compose` directly, unset conflicting variables first. [Compose gives shell values precedence during interpolation](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
+Finish editing `.env` and `compose.override.yaml` before you deploy. If GoForj detects a change between steps, review the files and rerun `forj deploy`. When running `docker compose` directly, unset conflicting variables first. [Compose gives shell values precedence during interpolation](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
 
 Before deploying a schema change, check that the running version can use the new schema. Add columns first and remove obsolete columns in a later release. Back up the database before destructive changes.
 

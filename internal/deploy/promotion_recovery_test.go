@@ -16,6 +16,57 @@ import (
 	"goforj.dev/project"
 )
 
+// fixtureReleaseInputs gives a simulated deployment the same production settings check as a real release.
+func fixtureReleaseInputs(t *testing.T) string {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(deploymentDir, ".env"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	inputs, err := releaseInputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return inputs
+}
+
+// TestRecoveryRejectsEditedInputs prevents a failed build from deploying unreviewed operator changes.
+func TestRecoveryRejectsEditedInputs(t *testing.T) {
+	for _, change := range []string{".env", "compose.override.yaml", "missing"} {
+		t.Run(change, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			active := deploymentRelease{
+				Daemon: "prod", Project: "shop", Inputs: fixtureReleaseInputs(t),
+				Manifest: deploymentHeader + "services: {}\n", Binding: deploymentHeader + "old",
+			}
+			next := active
+			next.Binding = deploymentHeader + "new"
+			if change == "missing" {
+				if err := os.Remove(filepath.Join(deploymentDir, ".env")); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(filepath.Join(deploymentDir, change), []byte("KEY=unreviewed"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			failure := errors.New("build failed")
+			run := func(context.Context, string) error {
+				t.Fatal("attempted to restore with unreviewed settings")
+				return nil
+			}
+			history := deploymentHistory{Active: active}
+			err := history.recoverActivation(t.Context(), next, run, failure)
+			if !errors.Is(err, failure) || !strings.Contains(err.Error(), ".env") || strings.Contains(err.Error(), "unreviewed") {
+				t.Fatalf("expected the original error and a safe refusal, got %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(deploymentDir, "forj.deploy.yml")); !os.IsNotExist(err) {
+				t.Fatalf("recovery replaced the binding before validating the settings: %v", err)
+			}
+		})
+	}
+}
+
 // TestDeploymentPromotionRecovery keeps rejected sibling images out of a later saved-release up.
 func TestDeploymentPromotionRecovery(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -28,16 +79,19 @@ case "$*" in
  echo '[{"project":"shop","domain":"shop.example.com","upstream":"shop-web:3000"}]';;
 "ps -aq "*)
  if [ -e "$ROOT/candidate" ]; then echo "$ID"; fi;;
-"compose -p shop -f compose.yaml -f - run --build --no-deps --detach --name shop-handoff --label dev.goforj.handoff=shop app")
- /bin/cat > "$ROOT/override"
+"compose -p shop -f compose.yaml -f - build worker scheduler app")
+ /bin/cat > "$ROOT/override";;
+"compose -p shop -f compose.yaml -f - run --no-deps --detach --name shop-handoff --label dev.goforj.handoff=shop app")
+ /usr/bin/cmp "$ROOT/override" -
  : > "$ROOT/candidate";;
 "exec $ID /app health --url http://127.0.0.1:3000 --fail") :;;
 "exec forj-ingress ingress register "*shop-handoff:3000)
  echo handoff > "$ROOT/route";;
 "exec forj-ingress ingress drain --domain shop.example.com") :;;
-"compose -p shop -f compose.yaml build worker scheduler")
- echo next > "$ROOT/image-worker"
- if [ "$FAIL" = siblings ]; then echo 'scheduler build rejected' >&2; exit 1; fi
+"image tag forj.local/handoff:"*" shop-worker")
+ echo next > "$ROOT/image-worker";;
+"image tag forj.local/handoff:"*" shop-scheduler")
+ if [ "$FAIL" = scheduler ]; then echo 'scheduler promotion rejected' >&2; exit 1; fi
  echo next > "$ROOT/image-scheduler";;
 "image tag forj.local/handoff:"*" shop-app")
  echo 'HTTP promotion rejected' >&2
@@ -63,9 +117,9 @@ esac
 		failure string
 		corrupt bool
 	}{
-		{"siblings", false},
+		{"scheduler", false},
 		{"promotion", false},
-		{"siblings", true},
+		{"scheduler", true},
 		{"promotion", true},
 	} {
 		t.Run(fmt.Sprintf("%s/restore-rejected=%t", tc.failure, tc.corrupt), func(t *testing.T) {
@@ -102,7 +156,7 @@ esac
 			stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true})
 			stack.addApp(descriptor.App{Name: "scheduler"}, project.Components{Scheduler: true})
 			active := deploymentRelease{
-				Daemon: "daemon", Project: stack.Name, Domain: stack.Domain,
+				Daemon: "daemon", Project: stack.Name, Domain: stack.Domain, Inputs: fixtureReleaseInputs(t),
 				Apps: []string{"app", "worker", "scheduler"}, Binding: deploymentHeader + "old binding",
 				Manifest: deploymentHeader + "services:\n",
 			}
@@ -145,7 +199,7 @@ esac
 			}
 			history := deploymentHistory{Active: active}
 			err := history.deploy(t.Context(), nil, &stack, next, false, run)
-			cause := "scheduler build rejected"
+			cause := "scheduler promotion rejected"
 			if tc.failure == "promotion" {
 				cause = "HTTP promotion rejected"
 			}
@@ -189,7 +243,7 @@ func TestCanceledPromotionRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	previous := deploymentRelease{
-		Daemon: "prod", Project: "shop", Apps: []string{"app", "worker"},
+		Daemon: "prod", Project: "shop", Apps: []string{"app", "worker"}, Inputs: fixtureReleaseInputs(t),
 		Manifest: deploymentHeader + "services: {}\n", Binding: deploymentHeader + "old",
 	}
 	next := previous
