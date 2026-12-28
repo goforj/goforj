@@ -165,7 +165,7 @@ func TestDeploymentRoutedManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("compose.yaml", release.Manifest)
-	check("", "")
+	check("", "saved build for app is incomplete")
 	write("compose.yaml", deploymentHeader+"services: {}\n")
 	check("", ".env")
 	write(".env", "APP_KEY=one\n")
@@ -182,6 +182,11 @@ func TestDeploymentRoutedManifest(t *testing.T) {
 	write(build+"/app", "binary")
 	write(build+"/Dockerfile", "FROM scratch")
 	check(release.Manifest, "")
+	write("compose.yaml", release.Manifest)
+	check("", "")
+	write(build+"/app", "modified")
+	check("", "has changed")
+	write(build+"/app", "binary")
 	if err := os.Remove(deploymentDir + "/compose.yaml"); err != nil {
 		t.Fatal(err)
 	}

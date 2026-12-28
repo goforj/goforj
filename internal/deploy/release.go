@@ -167,21 +167,21 @@ func (r deploymentRelease) routedManifest(domain string) (string, error) {
 		return "", err
 	}
 	unchanged := string(current) == r.Manifest
-	if unchanged && r.Inputs == "" {
-		return "", nil
+	if !unchanged || r.Inputs != "" {
+		inputs, err := releaseInputs()
+		if err != nil {
+			return "", fmt.Errorf("check %s/.env and compose.override.yaml before starting the saved release: %w", deploymentDir, err)
+		}
+		if inputs != r.Inputs {
+			return "", errors.New("production settings have changed. Review deploy/production and run forj deploy from the Project root")
+		}
 	}
-	inputs, err := releaseInputs()
-	if err != nil {
-		return "", fmt.Errorf("check %s/.env and compose.override.yaml before starting the saved release: %w", deploymentDir, err)
-	}
-	if inputs != r.Inputs {
-		return "", errors.New("production settings have changed. Review deploy/production and run forj deploy from the Project root")
+	// Even an unchanged manifest can rebuild a missing image from a modified directory.
+	if err := r.checkBuildFiles(); err != nil {
+		return "", err
 	}
 	if unchanged {
 		return "", nil
-	}
-	if err := r.checkBuildFiles(); err != nil {
-		return "", err
 	}
 	return r.Manifest, nil
 }
