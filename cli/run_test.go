@@ -262,7 +262,7 @@ func TestResolveAppPrefixEscape(t *testing.T) {
 	t.Chdir(t.TempDir())
 	previousNativeNames := cliNativeCommandNames
 	t.Cleanup(func() { cliNativeCommandNames = previousNativeNames })
-	cliNativeCommandNames = []string{"deploy", "up"}
+	cliNativeCommandNames = []string{"deploy", "up", "use"}
 	for _, name := range cliNativeCommandNames {
 		writeSourceApp(t, name)
 		if env := withAppEnv(nil, name); !strings.Contains(strings.Join(env, "\n"), "FORJ_COMMAND_PREFIX=forj -- "+name) {

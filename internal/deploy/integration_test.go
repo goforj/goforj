@@ -116,17 +116,19 @@ func TestDeploymentRenderFromSource(t *testing.T) {
 		t.Fatalf("missing operator override: %s", got)
 	}
 
-	t.Run("AppNamedDeploy", func(t *testing.T) {
-		add := exec.CommandContext(t.Context(), bin, "make:app", "deploy", "--components", "cli,web-api")
-		add.Dir, add.Env = dir, env
-		if out, err := add.CombinedOutput(); err != nil {
-			t.Fatalf("create deploy App: %v\n%s", err, out)
+	t.Run("AppsNamedAfterCommands", func(t *testing.T) {
+		for _, name := range []string{"deploy", "use"} {
+			add := exec.CommandContext(t.Context(), bin, "make:app", name, "--components", "cli,web-api")
+			add.Dir, add.Env = dir, env
+			if out, err := add.CombinedOutput(); err != nil {
+				t.Fatalf("create %s App: %v\n%s", name, err, out)
+			}
 		}
 		var manifest releaseManifest
 		if err := yaml.Unmarshal(render(t), &manifest); err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range []string{"app", "deploy"} {
+		for _, name := range []string{"app", "deploy", "use"} {
 			binary := filepath.Join(dir, deploymentDir, manifest.Services[name].Build, "app")
 			info, err := buildinfo.ReadFile(binary)
 			if err != nil {

@@ -170,7 +170,11 @@ func TestDeploymentCompletionAppHelp(t *testing.T) {
 	if err := os.Mkdir("deploy", 0700); err != nil {
 		t.Fatal(err)
 	}
-	fixture := deploymentFixture + "  completion: {service: complete, binary: /completion}\n  logs: {service: app-logs, binary: /logs}\n  help: {service: app-help, binary: /help}\n"
+	fixture := deploymentFixture + `  completion: {service: complete, binary: /completion}
+  logs: {service: app-logs, binary: /logs}
+  help: {service: app-help, binary: /help}
+  use: {service: app-use, binary: /use}
+`
 	for _, path := range []string{"forj.deploy.yml", "deploy/production.yml"} {
 		if err := os.WriteFile(path, []byte(fixture), 0600); err != nil {
 			t.Fatal(err)
@@ -186,16 +190,24 @@ func TestDeploymentCompletionAppHelp(t *testing.T) {
 		if cmd, handled, err := Dispatch(args, &out); cmd != nil || !handled || err != nil {
 			t.Fatalf("offline help: %v, %v, %v", cmd, handled, err)
 		}
-		want := prefix + " completion --help"
-		if len(selection) == 0 {
-			want = "forj -- completion --help"
-		}
-		if !strings.Contains(out.String(), want) || !strings.Contains(out.String(), prefix+" -- logs --help") || !strings.Contains(out.String(), prefix+" -- help --help") {
-			t.Fatalf("unusable App help examples: %s", out.String())
-		}
 		names, handled := Completions(selection)
-		if !handled || slices.Contains(names, "completion") != (len(selection) > 0) || len(selection) == 0 && !slices.Contains(names, "--") {
-			t.Errorf("root App suggestions for %v: %v", selection, names)
+		if !handled || !slices.Contains(names, "--") {
+			t.Errorf("missing App escape for %v: %v", selection, names)
+		}
+		for _, name := range []string{"completion", "use"} {
+			want := prefix + " " + name + " --help"
+			if len(selection) == 0 {
+				want = "forj -- " + name + " --help"
+			}
+			if !strings.Contains(out.String(), want) {
+				t.Fatalf("missing %s in %s", want, out.String())
+			}
+			if slices.Contains(names, name) != (len(selection) > 0) {
+				t.Errorf("unexpected %s completion for %v: %v", name, selection, names)
+			}
+		}
+		if !strings.Contains(out.String(), prefix+" -- logs --help") || !strings.Contains(out.String(), prefix+" -- help --help") {
+			t.Fatalf("unusable App help examples: %s", out.String())
 		}
 		helpArgs := append(slices.Clone(selection), "help")
 		names, handled = Completions(helpArgs)
@@ -203,7 +215,8 @@ func TestDeploymentCompletionAppHelp(t *testing.T) {
 			t.Errorf("App help suggestions for %v: %v", selection, names)
 		}
 		for _, tc := range []struct{ args, want []string }{
-			{[]string{"--"}, []string{"admin", "app", "completion", "help", "logs"}},
+			{[]string{"--"}, []string{"admin", "app", "completion", "help", "logs", "use"}},
+			{[]string{"--", "use"}, []string{"--help", "about"}},
 			{[]string{"--", "completion"}, []string{"--help", "about"}},
 		} {
 			names, handled := Completions(append(append([]string{}, selection...), tc.args...))
