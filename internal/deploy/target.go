@@ -263,7 +263,9 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 		return "", err
 	}
 	if !changesStack(operation) {
-		return "", nil
+		// A portable render may already describe the next release. Keep ps,
+		// logs and App selection on the services this checkout deployed.
+		return history.Active.Manifest, nil
 	}
 	var privateManifest []byte
 	if start && !managedStart {

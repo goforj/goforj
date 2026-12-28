@@ -98,6 +98,63 @@ apps:
   admin: {service: staff, binary: /admin}
 `
 
+// TestSavedInspectionAfterRender keeps the deployed App reachable when the
+// next portable bundle drops it. Only Compose may read the saved manifest.
+func TestSavedInspectionAfterRender(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	for _, dir := range []string{"deploy", filepath.Dir(releaseHistoryPath)} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const manifest = "services: {staff: {image: admin}}\n"
+	release := deploymentRelease{Project: "shop-prod", Daemon: "prod", Manifest: manifest}
+	if err := (deploymentHistory{}).record(release); err != nil {
+		t.Fatal(err)
+	}
+	const docker = `#!/bin/sh
+set -eu
+case "$1" in
+  info) echo prod;;
+  compose)
+    case "$*" in *"--file - --file production.yml "*) ;; *) exit 11;; esac
+    read -r line
+    test "$line" = 'services: {staff: {image: admin}}'
+    echo '{"Project":"shop-prod","Service":"staff","State":"running","ID":"one"}';;
+  exec) test "$*" = "exec -i one /admin about"; read -r input; echo "$input";;
+  *) exit 12;;
+esac`
+	for path, data := range map[string]string{
+		"docker":                docker,
+		"deploy/production.yml": deploymentHeader + deploymentFixture,
+		"compose.yml":           "services: {api: {image: next}}\n",
+	} {
+		if err := os.WriteFile(path, []byte(data), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"ps", "staff"}, {"logs", "staff"}, {"admin", "about"}} {
+		cmd, handled, err := Dispatch(append([]string{"--env", "production"}, args...), io.Discard)
+		if err != nil || !handled || cmd == nil {
+			t.Fatalf("%v: handled=%v, cmd=%v, error=%v", args, handled, cmd, err)
+		}
+		if args[0] == "admin" {
+			if cmd.Stdin != nil {
+				t.Fatal("Compose consumed the App's input")
+			}
+			cmd.Stdin = strings.NewReader("user input\n")
+		}
+		if out, err := cmd.Output(); err != nil || args[0] == "admin" && string(out) != "user input\n" {
+			t.Errorf("%v: output=%q, error=%v", args, out, err)
+		}
+	}
+}
+
 // TestDeploymentSelection confines automatic routing to a bound directory.
 func TestDeploymentSelection(t *testing.T) {
 	t.Chdir(t.TempDir())

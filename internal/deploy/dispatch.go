@@ -200,6 +200,11 @@ func (d composeDeployment) docker(args ...string) *exec.Cmd {
 		target = []string{"--host", "ssh://" + d.Host}
 	}
 	cmd := compose.Docker(context.Background(), target, args...)
+	if d.savedManifest != "" && args[0] == "compose" {
+		// Each Compose invocation reads its own --file -. Keep docker exec
+		// connected to the caller's stdin for interactive App commands.
+		cmd.Stdin = strings.NewReader(d.savedManifest)
+	}
 	if d.fileEnv != nil {
 		cmd.Env = d.fileEnv
 	}
@@ -270,11 +275,8 @@ func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, err
 	}
 	if !appOnly && isDeploymentOperation(args[0]) {
 		cmd, err := d.lifecycle(base, args)
-		if err == nil && d.savedManifest != "" {
-			if args[0] == "up" || args[0] == "deploy" {
-				fmt.Fprintln(os.Stderr, "Using the last deployed Compose file. To ship changes, run forj deploy from the Project root.")
-			}
-			cmd.Stdin = strings.NewReader(d.savedManifest)
+		if err == nil && d.savedManifest != "" && (args[0] == "up" || args[0] == "deploy") {
+			fmt.Fprintln(os.Stderr, "Using the last deployed Compose file. To ship changes, run forj deploy from the Project root.")
 		}
 		return cmd, err
 	}
