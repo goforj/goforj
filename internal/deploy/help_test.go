@@ -69,11 +69,15 @@ func TestDeploymentHints(t *testing.T) {
 	if err := os.Mkdir("deploy", 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile("deploy/production.yml", []byte(deploymentFixture), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if got := Hint([]string{"use", "production", "deploy:status"}, true); !strings.Contains(got, "use production ps") {
-		t.Fatal(got)
+	for _, name := range []string{"production", "qa-eu"} {
+		if err := os.WriteFile("deploy/"+name+".yml", []byte(deploymentFixture), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, op := range []string{"deploy:status", "deploy:rollback", "deploy:unroute"} {
+			if got := Hint([]string{"use", name, op}, true); got != "Run forj use "+name+" ps to inspect this Compose project." {
+				t.Fatalf("hint for %s on %s left the selected target: %s", op, name, got)
+			}
+		}
 	}
 	if err := os.WriteFile("deploy/production.yml", []byte(compose.GeneratedHeader+deploymentFixture), 0600); err != nil {
 		t.Fatal(err)
@@ -248,6 +252,7 @@ func TestDeploymentCompletionAppHelp(t *testing.T) {
 
 // TestDeploymentDatabaseEnvironment checks binding ownership before applying production file precedence.
 func TestDeploymentDatabaseEnvironment(t *testing.T) {
+	t.Setenv("DOCKER_CONTEXT", "fixture")
 	t.Chdir(t.TempDir())
 	t.Setenv("ADMIN_DB_HOST", "development")
 	if err := os.Mkdir("deploy", 0700); err != nil {
@@ -329,7 +334,7 @@ func TestDeploymentSavedStart(t *testing.T) {
 	const prefix = "forj use production"
 	manifest := compose.GeneratedHeader + "DB_HOST: " + compose.FileValue("ADMIN_DB_HOST")
 	d := composeDeployment{Binding: binding, generated: true, savedManifest: manifest}
-	cmd, err := d.command([]string{"up", "--wait-timeout", "30"}, prefix)
+	cmd, err := d.command(t.Context(), []string{"up", "--wait-timeout", "30"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +347,7 @@ func TestDeploymentSavedStart(t *testing.T) {
 	if err != nil || string(data) != manifest || !slices.Contains(cmd.Env, "ADMIN_DB_HOST=production-db") || !slices.Contains(cmd.Env, "PRIVATE_NETWORK=retain") {
 		t.Fatalf("saved Compose inputs changed: %v", err)
 	}
-	if _, err := d.command([]string{"up", "--unsupported"}, prefix); err == nil {
+	if err := (selectedDeployment{composeDeployment: d}).validateOperation([]string{"up", "--unsupported"}); err == nil {
 		t.Fatal("accepted unsupported options for a saved deployment")
 	}
 	selection := selectedDeployment{composeDeployment: d, prefix: prefix, saved: true}
@@ -359,6 +364,7 @@ func TestDeploymentSavedStart(t *testing.T) {
 
 // TestDeploymentContextChecks verifies that switching daemons cannot redirect App or Compose commands.
 func TestDeploymentContextChecks(t *testing.T) {
+	t.Setenv("DOCKER_CONTEXT", "fixture")
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}

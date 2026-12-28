@@ -78,9 +78,26 @@ func ManifestEnvironment(manifest []byte, envPath string, remote bool) ([]string
 	return env, nil
 }
 
+// dockerContextKey scopes the Docker CLI selection to one deployment or console.
+type dockerContextKey struct{}
+
+// WithDockerContext keeps a concurrent docker context use from redirecting later subprocesses.
+func WithDockerContext(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, dockerContextKey{}, name)
+}
+
+// DockerContext returns the CLI context to pass to child controllers as DOCKER_CONTEXT.
+func DockerContext(ctx context.Context) string {
+	name, _ := ctx.Value(dockerContextKey{}).(string)
+	return name
+}
+
 // Docker isolates every deployment subprocess from development Compose settings.
 // A target contains only the explicit Docker connection flags, when present.
 func Docker(ctx context.Context, target []string, args ...string) *exec.Cmd {
+	if name := DockerContext(ctx); len(target) == 0 && name != "" {
+		target = []string{"--context", name}
+	}
 	cmd := exec.CommandContext(ctx, "docker", slices.Concat(target, args)...)
 	cmd.Env = Environment(len(target) > 0)
 	return cmd

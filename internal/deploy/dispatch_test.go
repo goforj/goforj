@@ -14,8 +14,19 @@ import (
 	"goforj.dev/internal/compose"
 )
 
+// fixtureContainerID exercises the full Docker ID check before an App receives arguments.
+const fixtureContainerID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+// fixtureAppDocker returns the service requested by the final Docker label filter.
+const fixtureAppDocker = `#!/bin/sh
+test "$1" = ps || exit 11
+for service do :; done
+printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"` + fixtureContainerID + `"}\n' "${service##*=}"
+`
+
 // TestDeploymentLifecycleAppEscape keeps existing Apps reachable without changing stack operations.
 func TestDeploymentLifecycleAppEscape(t *testing.T) {
+	t.Setenv("DOCKER_CONTEXT", "fixture")
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}
@@ -25,11 +36,7 @@ func TestDeploymentLifecycleAppEscape(t *testing.T) {
 	if err := os.Mkdir("deploy", 0700); err != nil {
 		t.Fatal(err)
 	}
-	const docker = `#!/bin/sh
-for service do :; done
-printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "$service"
-`
-	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(docker), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(fixtureAppDocker), 0700); err != nil {
 		t.Fatal(err)
 	}
 	fixture := deploymentFixture
@@ -60,7 +67,7 @@ printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "
 				if !handled || err != nil || cmd == nil {
 					t.Fatalf("%v: handled=%v, cmd=%v, error=%v", args, handled, cmd, err)
 				}
-				want := append([]string{"exec", "-i", "one", "/" + op.name}, command...)
+				want := append([]string{"exec", "-i", fixtureContainerID, "/" + op.name}, command...)
 				if !reflect.DeepEqual(cmd.Args[1:], want) {
 					t.Errorf("%v: exec=%q, want %q", args, cmd.Args, want)
 				}
@@ -101,6 +108,7 @@ apps:
 // TestSavedInspectionAfterRender keeps the deployed App reachable when the
 // next portable bundle drops it. Only Compose may read the saved manifest.
 func TestSavedInspectionAfterRender(t *testing.T) {
+	t.Setenv("DOCKER_CONTEXT", "fixture")
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}
@@ -125,8 +133,9 @@ case "$1" in
     case "$*" in *"--file - --file production.yml "*) ;; *) exit 11;; esac
     read -r line
     test "$line" = 'services: {staff: {image: admin}}'
-    echo '{"Project":"shop-prod","Service":"staff","State":"running","ID":"one"}';;
-  exec) test "$*" = "exec -i one /admin about"; read -r input; echo "$input";;
+    ;;
+  ps) echo '{"Project":"shop-prod","Service":"staff","State":"running","ID":"` + fixtureContainerID + `"}';;
+  exec) test "$*" = "exec -i ` + fixtureContainerID + ` /admin about"; read -r input; echo "$input";;
   *) exit 12;;
 esac`
 	for path, data := range map[string]string{
@@ -177,8 +186,8 @@ test "$1 $2" = "--host ssh://deploy@host"
 shift 2
 case "$*" in
   "info --format {{.ID}}") echo prod;;
-  "compose --project-name shop --env-file /dev/null ps --format json --no-trunc app")
-    echo '{"Project":"shop","Service":"app","State":"running","ID":"one"}';;
+  "ps -a --filter label=com.docker.compose.project=shop "*"--no-trunc --filter label=com.docker.compose.service=app")
+    echo '{"Project":"shop","Service":"app","State":"running","ID":"` + fixtureContainerID + `"}';;
   *) exit 11;;
 esac`
 	write := func(path, data string) {
@@ -220,7 +229,7 @@ esac`
 			}
 			want := "compose --project-name shop --env-file /dev/null " + strings.Join(args, " ")
 			if args[0] == "about" {
-				want = "exec -i one /app about"
+				want = "exec -i " + fixtureContainerID + " /app about"
 			}
 			if cmd.Stdin != nil || strings.Join(cmd.Args[1:], " ") != "--host ssh://deploy@host "+want {
 				t.Errorf("%v read local configuration: %v", args, cmd.Args)
@@ -268,6 +277,35 @@ func TestDeploymentSelection(t *testing.T) {
 	}
 }
 
+// TestDeploymentOperationOptions checks the allowlist before approval or any Docker command.
+func TestDeploymentOperationOptions(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	d := selectedDeployment{saved: true}
+	for _, line := range []string{
+		"logs -f --since=5m --tail 20 api", "logs --follow --tail=all", "ps --all --format json",
+		"ps -a -q", "up --pull missing --scale api=2 --wait-timeout 30 --build",
+	} {
+		if err := d.validateOperation(strings.Fields(line)); err != nil {
+			t.Errorf("%s: %v", line, err)
+		}
+	}
+	for _, line := range []string{
+		"down -v", "down --remove-orphans", "up -f other.yml", "up --env-file other",
+		"up --pull=", "up --scale --build", "restart --tail 3", "stop -f", "logs --since", "ps --build",
+	} {
+		d.args = strings.Fields(line)
+		approve := func(string, []string) error {
+			t.Fatalf("prompted for %s", line)
+			return nil
+		}
+		cmd, err := d.dispatch(t.Context(), io.Discard, nil, approve)
+		flag, _, _ := strings.Cut(d.args[1], "=")
+		if err == nil || cmd != nil || !strings.Contains(err.Error(), flag) {
+			t.Errorf("accepted %s: %v, %v", line, cmd, err)
+		}
+	}
+}
+
 // TestDeploymentBindingErrors prevents malformed release configuration from reaching source dispatch.
 func TestDeploymentBindingErrors(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -281,34 +319,94 @@ func TestDeploymentBindingErrors(t *testing.T) {
 	}
 }
 
-// TestReadyContainer exercises the JSON array and record formats emitted by Compose.
+// TestReadyContainer requires the intended running replica and rejects ambiguous health or identity.
 func TestReadyContainer(t *testing.T) {
-	const ready = `{"Project":"shop","Service":"api","State":"running","ID":"selected","Health":"healthy"}`
-	for _, field := range []string{"shop", "api", "running", "healthy", "selected"} {
-		replacement := "different"
-		if field == "selected" {
-			replacement = ""
+	const ready = `{"project":"shop","service":"api","state":"running","id":"` + fixtureContainerID + `","status":"Up 2 minutes (healthy)","oneoff":"False"}`
+	for _, tc := range []struct{ field, replacement string }{
+		{"shop", "other"}, {"api", "worker"}, {"running", "exited"}, {"healthy", "unhealthy"},
+		{"healthy", "health: starting"}, {"healthy", "unknown"}, {"False", "True"},
+		{fixtureContainerID, ""}, {fixtureContainerID, fixtureContainerID[:12]},
+	} {
+		other := strings.Replace(ready, tc.field, tc.replacement, 1)
+		rows, err := deploymentServices(other, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
-		other := strings.Replace(ready, field, replacement, 1)
-		if _, err := readyContainer([]byte(other), "shop", "api"); err == nil {
-			t.Errorf("accepted mismatched %s", field)
+		if _, err := readyContainer(rows, "shop", "api"); err == nil {
+			t.Errorf("accepted %s", other)
 		}
-		for _, output := range []string{"[" + other + "," + ready + "]", other + "\n" + ready} {
-			id, err := readyContainer([]byte(output), "shop", "api")
-			if err != nil || id != "selected" {
-				t.Fatalf("selected %q: %v", id, err)
-			}
+		rows, err = deploymentServices(other+"\n"+ready, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id, err := readyContainer(rows, "shop", "api"); err != nil || id != fixtureContainerID {
+			t.Fatalf("selected %q: %v", id, err)
 		}
 	}
-	for _, output := range []string{"", "[]", "{bad"} {
-		if _, err := readyContainer([]byte(output), "shop", "api"); err == nil {
-			t.Errorf("accepted %q", output)
-		}
+}
+
+// TestSavedAppSnapshot keeps writes on the saved release while allowing inspection of a newer one.
+func TestSavedAppSnapshot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	t.Setenv("DOCKER_CONTEXT", "fixture")
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("deploy/production.yml", []byte(deploymentHeader+deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const docker = `#!/bin/sh
+case "$1" in
+  info) echo lab ;;
+  ps)
+    printf '%s\n' "$*" >>queries
+    printf '{"project":"shop-prod","service":"api","state":"running","id":"` + fixtureContainerID + `","build":"%s"}\n' "$BUILD"
+    printf '{"project":"shop-prod","service":"staff","state":"running","build":"%s"}\n' "$STAFF"
+    ;;
+  *) exit 1 ;;
+esac`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := []string{"use", "production", "migrate"}
+	if cmd, _, err := Dispatch(write, io.Discard); cmd != nil || err == nil || !strings.Contains(err.Error(), "no matching release") {
+		t.Fatalf("write without a release: %v, %v", cmd, err)
+	}
+	build := strings.Repeat("b", 64)
+	if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	release := deploymentRelease{Project: "shop-prod", Daemon: "lab", Apps: []string{"api", "staff"}, ID: buildSetID(map[string]string{"api": build, "staff": build})}
+	if err := (deploymentHistory{}).record(release); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BUILD", build)
+	t.Setenv("STAFF", strings.Repeat("c", 64))
+	if cmd, _, err := Dispatch(write, io.Discard); cmd != nil || err == nil || !strings.Contains(err.Error(), "host is running") {
+		t.Fatalf("stale write: %v, %v", cmd, err)
+	}
+	if cmd, _, err := Dispatch([]string{"use", "production", "about"}, io.Discard); err != nil || cmd == nil {
+		t.Fatalf("inspect newer release: %v, %v", cmd, err)
+	}
+	t.Setenv("STAFF", build)
+	cmd, _, err := Dispatch(write, io.Discard)
+	if err != nil || cmd == nil || !reflect.DeepEqual(cmd.Args[1:], []string{"exec", "-i", fixtureContainerID, "/app", "migrate"}) {
+		t.Fatalf("write to current release: %v, %v", cmd, err)
+	}
+	queries, err := os.ReadFile("queries")
+	if err != nil || strings.Count(string(queries), "--no-trunc") != 3 || strings.Count(string(queries), "--filter label=com.docker.compose.service=") != 1 {
+		t.Fatalf("expected one snapshot per command, filtered only for about: %s, %v", queries, err)
 	}
 }
 
 // TestDeploymentAppRecovery keeps recovery commands in the environment the user selected.
 func TestDeploymentAppRecovery(t *testing.T) {
+	t.Setenv("DOCKER_CONTEXT", "fixture")
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}
@@ -331,8 +429,8 @@ func TestDeploymentAppRecovery(t *testing.T) {
 		args, rows, want string
 	}{
 		{"about", "", "no running container for shop-prod/api. Start the service with forj up api"},
-		{"use production admin about", "[]", "no running container for shop-prod/staff. Start the service with forj use production up staff"},
-		{"use production about", `{"Project":"shop-prod","Service":"api","State":"running","Health":"unhealthy","ID":"one"}`, "no ready container for shop-prod/api. Check forj use production ps --all and forj use production logs api"},
+		{"use production admin about", "", "no running container for shop-prod/staff. Start the service with forj use production up staff"},
+		{"use production about", `{"Project":"shop-prod","Service":"api","State":"running","Health":"unhealthy","ID":"` + fixtureContainerID + `"}`, "no ready container for shop-prod/api. Check forj use production ps --all and forj use production logs api"},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
 			t.Setenv("PS_ROWS", tc.rows)
@@ -346,6 +444,7 @@ func TestDeploymentAppRecovery(t *testing.T) {
 
 // TestDeploymentAppDispatch verifies argv boundaries and the single selected container.
 func TestDeploymentAppDispatch(t *testing.T) {
+	t.Setenv("DOCKER_CONTEXT", "fixture")
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}
@@ -355,11 +454,7 @@ func TestDeploymentAppDispatch(t *testing.T) {
 	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture), 0600); err != nil {
 		t.Fatal(err)
 	}
-	const script = `#!/bin/sh
-for service do :; done
-printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "$service"
-`
-	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(script), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(fixtureAppDocker), 0700); err != nil {
 		t.Fatal(err)
 	}
 	for _, prefix := range []string{"", "app", "admin"} {
@@ -368,7 +463,7 @@ printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "
 		if prefix == "admin" {
 			binary = "/admin"
 		}
-		want := append([]string{"one", binary}, args...)
+		want := append([]string{fixtureContainerID, binary}, args...)
 		if prefix != "" {
 			args = append([]string{prefix}, args...)
 		}
@@ -390,6 +485,7 @@ printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "
 
 // TestDeploymentAppHelpDispatch keeps supported help spellings on the selected App binary.
 func TestDeploymentAppHelpDispatch(t *testing.T) {
+	t.Setenv("DOCKER_CONTEXT", "fixture")
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}
@@ -404,11 +500,7 @@ func TestDeploymentAppHelpDispatch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const docker = `#!/bin/sh
-for service do :; done
-printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "$service"
-`
-	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(docker), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(fixtureAppDocker), 0700); err != nil {
 		t.Fatal(err)
 	}
 	for _, selection := range [][]string{nil, {"use", "production"}} {
@@ -435,7 +527,7 @@ printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "
 			if err != nil || !handled || cmd == nil {
 				t.Fatalf("%v: command=%v, handled=%v, error=%v", args, cmd, handled, err)
 			}
-			want := append([]string{"exec", "-i", "one"}, tc.want...)
+			want := append([]string{"exec", "-i", fixtureContainerID}, tc.want...)
 			if !reflect.DeepEqual(cmd.Args[1:], want) {
 				t.Errorf("%v: got %q, want %q", args, cmd.Args[1:], want)
 			}
@@ -445,7 +537,7 @@ printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "
 		t.Fatalf("framework completion captured: %v, %v, %v", cmd, handled, err)
 	}
 	cmd, handled, err := Dispatch([]string{"use", "production", "completion", "--help"}, io.Discard)
-	if err != nil || !handled || cmd == nil || !reflect.DeepEqual(cmd.Args[1:], []string{"exec", "-i", "one", "/completion", "--help"}) {
+	if err != nil || !handled || cmd == nil || !reflect.DeepEqual(cmd.Args[1:], []string{"exec", "-i", fixtureContainerID, "/completion", "--help"}) {
 		t.Fatalf("explicit environment completion App: %v, %v, %v", cmd, handled, err)
 	}
 }
@@ -484,7 +576,7 @@ esac
 		t.Fatal(err)
 	}
 	d := composeDeployment{Binding: compose.Binding{Migrations: []string{"migrate_app"}}}
-	if _, err := d.lifecycle([]string{"compose"}, []string{"deploy", "api"}); err == nil {
+	if err := (selectedDeployment{composeDeployment: d}).validateOperation([]string{"deploy", "api"}); err == nil {
 		t.Fatal("service selection bypassed migration gate")
 	}
 	for _, tc := range []struct{ mode, services, want string }{
@@ -504,7 +596,7 @@ esac
 			if err := os.WriteFile("calls", nil, 0600); err != nil {
 				t.Fatal(err)
 			}
-			cmd, err := d.lifecycle([]string{"compose"}, []string{"deploy"})
+			cmd, err := d.lifecycle(t.Context(), []string{"compose"}, []string{"deploy"})
 			if tc.want != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.want) || cmd != nil {
 					t.Fatalf("unexpected result %v, %v", cmd, err)

@@ -143,6 +143,11 @@ func (r deploymentRelease) verifyLive(ctx context.Context, args []string) error 
 	if err != nil {
 		return err
 	}
+	return r.verifyServices(services)
+}
+
+// verifyServices checks the same snapshot used to select the container for a mutating App command.
+func (r deploymentRelease) verifyServices(services []serviceStatus) error {
 	id, state := r.identifyRelease(services)
 	if state == "missing" || state == "legacy" {
 		return nil

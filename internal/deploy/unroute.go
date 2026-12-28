@@ -47,6 +47,10 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 	if target.Project != history.Active.Project || target.Domain != history.Active.Domain {
 		return errors.New("the saved route differs from the last deployment")
 	}
+	ctx, err = pinDockerContext(ctx, target.Host)
+	if err != nil {
+		return err
+	}
 	args, err := target.verifiedDocker(ctx, history.Active)
 	if err != nil {
 		return err

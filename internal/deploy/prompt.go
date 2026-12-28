@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"goforj.dev/internal/compose"
 	"goforj.dev/internal/provision"
 	"golang.org/x/term"
 )
@@ -50,19 +51,31 @@ func targetLabel(host string) string {
 	return "the active Docker context"
 }
 
-// deploymentDockerChoice identifies the Enter key's destination without printing endpoint URLs.
-func deploymentDockerChoice(ctx context.Context) string {
-	if os.Getenv("DOCKER_HOST") != "" || os.Getenv("DOCKER_CONTEXT") != "" {
-		return targetLabel("")
+// pinDockerContext resolves the mutable CLI default once. Explicit endpoints are already
+// scoped to the invocation and may depend on Docker's own TLS and precedence rules.
+func pinDockerContext(ctx context.Context, host string) (context.Context, error) {
+	if host != "" || os.Getenv("DOCKER_HOST") != "" || os.Getenv("DOCKER_CONTEXT") != "" || compose.DockerContext(ctx) != "" {
+		return ctx, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	raw, err := exec.CommandContext(ctx, "docker", "context", "show").Output()
-	name := strings.TrimSpace(string(raw))
-	if err != nil || !deploymentContextName.MatchString(name) {
-		return "the active Docker context"
+	raw, err := exec.CommandContext(probe, "docker", "context", "show").Output()
+	if err != nil {
+		return nil, fmt.Errorf("cannot select the active Docker context. Check docker context show and docker info: %w", err)
 	}
-	return fmt.Sprintf("Docker context %q", name)
+	name := strings.TrimSpace(string(raw))
+	if !deploymentContextName.MatchString(name) {
+		return nil, errors.New("cannot identify the current Docker context. Check docker context show")
+	}
+	return compose.WithDockerContext(ctx, name), nil
+}
+
+// deploymentDockerChoice names the same destination the following Docker commands will use.
+func deploymentDockerChoice(ctx context.Context) string {
+	if name := compose.DockerContext(ctx); name != "" {
+		return fmt.Sprintf("Docker context %q", name)
+	}
+	return targetLabel("")
 }
 
 // askDestination finishes input validation before offering privileged host changes.

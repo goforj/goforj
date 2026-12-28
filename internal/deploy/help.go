@@ -14,14 +14,27 @@ import (
 
 // deploymentOperations is shared by dispatch and help so the advertised commands stay executable.
 var deploymentOperations = []struct{ name, summary, usage string }{
-	{"up", "Start services in the background and wait for readiness", "[SERVICE...] [--build] [--wait-timeout SECONDS]"},
+	{"up", "Start services in the background and wait for readiness", "[SERVICE...] [--build] [--pull POLICY] [--scale SERVICE=N] [--wait-timeout SECONDS]"},
 	{"deploy", "Rebuild and start the stack, running configured migrations first", ""},
-	{"ps", "Show services and published ports", "[--all] [--format json]"},
+	{"ps", "Show services and published ports", "[--all] [--format json] [--quiet]"},
 	{"logs", "Read or follow service logs", "[SERVICE...] [--tail N] [--since TIME] [-f]"},
 	{"restart", "Restart services", "[SERVICE...]"},
 	{"stop", "Stop services and keep their containers", "[SERVICE...]"},
 	{"start", "Start stopped services", "[SERVICE...]"},
 	{"down", "Remove the stack and keep named volumes", ""},
+}
+
+// operationFlags keeps completion and validation on the same per-command allowlist.
+func operationFlags(op string) []string {
+	switch op {
+	case "logs":
+		return []string{"-f", "--follow", "--tail", "--since"}
+	case "ps":
+		return []string{"-a", "--all", "--format", "-q", "--quiet"}
+	case "up", "deploy":
+		return []string{"--build", "--pull", "--scale", "--wait-timeout"}
+	}
+	return nil
 }
 
 // isDeploymentOperation reserves only stack commands, leaving other names available to Apps.
@@ -173,18 +186,20 @@ func Hint(args []string, bound bool) string {
 	if len(args) == 0 {
 		return ""
 	}
-	if bound && args[0] == "deploy:status" {
-		if prefix == "forj use production" {
-			if deployment, err := selectDeployment(original); err == nil && deployment != nil && !deployment.generated {
-				return "Run forj use production ps to inspect this Compose project."
-			}
-			return "Run forj deploy:status from the Project root."
-		}
-		return "Run " + prefix + " ps here. Release history lives in the deploying checkout."
-	}
 	if bound {
 		switch args[0] {
-		case "deploy:rollback", "deploy:unroute":
+		case "deploy:status", "deploy:rollback", "deploy:unroute":
+			if prefix != "forj" {
+				d, err := selectDeployment(original)
+				if err != nil || d == nil || !d.saved {
+					return "Run " + prefix + " ps to inspect this Compose project."
+				}
+				if args[0] == "deploy:status" {
+					return "Run forj deploy:status from the Project root."
+				}
+			} else if args[0] == "deploy:status" {
+				return "Run forj ps here. Release history lives in the deploying checkout."
+			}
 			return "Run forj " + args[0] + " from the Project root in the checkout that deployed this release."
 		case "deploy:render", "deploy:ci", "deploy:listen":
 			return "Run forj " + args[0] + " --help from the Project root."
@@ -288,14 +303,12 @@ func (d selectedDeployment) completions(args []string) []string {
 		return nil
 	}
 	options := []string{"--help"}
+	if args[0] != "deploy" {
+		options = append(options, operationFlags(args[0])...)
+	}
 	switch args[0] {
 	case "logs":
-		options = append(options, "-f", "--follow", "--tail", "--since")
 		options = append(options, d.Migrations...)
-	case "ps":
-		options = append(options, "--all", "--format", "--quiet")
-	case "up":
-		options = append(options, "--build", "--pull", "--scale", "--wait-timeout")
 	case "deploy":
 		if d.portable(d.prefix) {
 			options = append(options, "--publish=none")

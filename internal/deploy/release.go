@@ -17,6 +17,7 @@ import (
 	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/atomicfile"
+	"goforj.dev/internal/compose"
 	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
@@ -149,6 +150,8 @@ func runDeployment(ctx context.Context, host, action string, verbose bool) error
 	cmd.Stdin = os.Stdin
 	if host != "" {
 		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+host)
+	} else if name := compose.DockerContext(ctx); name != "" {
+		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT="+name)
 	}
 	// The controller already checks and reconciles ports under the Project lock.
 	cmd.Env = append(cmd.Environ(), deploymentParent+"="+strconv.Itoa(os.Getpid()))
@@ -529,6 +532,10 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 		return err
 	}
 	if err := history.checkRollback(target); err != nil {
+		return err
+	}
+	ctx, err = pinDockerContext(ctx, target.Host)
+	if err != nil {
 		return err
 	}
 	dockerArgs, err := target.verifiedDocker(ctx, history.Active)

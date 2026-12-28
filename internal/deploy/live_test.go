@@ -19,6 +19,8 @@ import (
 // lifecycleFixture refuses Compose operations outside the Project lock.
 func lifecycleFixture(t *testing.T) {
 	t.Helper()
+	t.Setenv("DOCKER_CONTEXT", "")
+	t.Setenv("DOCKER_HOST", "")
 	t.Setenv("WORKER", "")
 	t.Setenv("BUSY", "")
 	if runtime.GOOS == "windows" {
@@ -34,6 +36,9 @@ func lifecycleFixture(t *testing.T) {
 	}
 	const docker = `#!/bin/sh
 set -eu
+if [ "$*" = "context show" ]; then echo fixture; exit 0; fi
+test "$1 $2" = "--context fixture"
+shift 2
 case "$1 $2" in
   "info --format") echo prod;;
   "volume create") test "${BUSY:-}" != yes || exit 9; echo "${4#*=}" >owner;;
@@ -171,7 +176,7 @@ func TestPrivateStartWithoutHistory(t *testing.T) {
 	} {
 		t.Setenv("BUILD", tc.live)
 		started := false
-		err := operateSaved(t.Context(), binding, "up", nil, func(string) error {
+		err := operateSaved(compose.WithDockerContext(t.Context(), "fixture"), binding, "up", nil, func(string) error {
 			started = true
 			return nil
 		})
@@ -496,6 +501,7 @@ func TestDeploymentPartialRollback(t *testing.T) {
 
 // TestDeploymentStaleCheckout exercises the actual status and rollback commands after another runner deploys.
 func TestDeploymentStaleCheckout(t *testing.T) {
+	t.Setenv("DOCKER_CONTEXT", "fixture")
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}

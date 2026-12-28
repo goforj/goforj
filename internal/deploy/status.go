@@ -72,6 +72,7 @@ type deploymentCertificate struct {
 }
 
 type serviceStatus struct {
+	project       string
 	build         string
 	RestartCount  *int     `json:"restart_count,omitempty"`
 	ID            string   `json:"id,omitempty"`
@@ -117,6 +118,10 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	ctx, err = pinDockerContext(ctx, target.Host)
+	if err != nil {
+		return err
+	}
 	args, err := target.verifiedDocker(ctx, h.Active)
 	if err != nil {
 		return err
@@ -259,9 +264,14 @@ func (s *deploymentStatus) inspectRestarts(ctx context.Context, args, apps []str
 	}
 }
 
+// serviceQuery selects only the Compose labels and runtime fields needed for release checks and App commands.
+func serviceQuery(project string) []string {
+	return []string{"ps", "-a", "--filter", "label=com.docker.compose.project=" + project, "--format", `{"project":{{json (.Label "com.docker.compose.project")}},"id":{{json .ID}},"service":{{json (.Label "com.docker.compose.service")}},"state":{{json .State}},"status":{{json .Status}},"ports":{{json .Ports}},"oneoff":{{json (.Label "com.docker.compose.oneoff")}},"build":{{json (.Label "dev.goforj.build")}}}`}
+}
+
 // inspectDeploymentServices shares a single Docker snapshot between release and health checks.
 func inspectDeploymentServices(ctx context.Context, args []string, project string, apps []string) ([]serviceStatus, error) {
-	raw, err := proxyDocker(ctx, args, "ps", "-a", "--filter", "label=com.docker.compose.project="+project, "--format", `{"id":{{json .ID}},"service":{{json (.Label "com.docker.compose.service")}},"state":{{json .State}},"status":{{json .Status}},"ports":{{json .Ports}},"oneoff":{{json (.Label "com.docker.compose.oneoff")}},"build":{{json (.Label "dev.goforj.build")}}}`)
+	raw, err := proxyDocker(ctx, args, serviceQuery(project)...)
 	if err != nil {
 		return nil, err
 	}
@@ -342,8 +352,9 @@ func deploymentServices(raw string, apps []string) ([]serviceStatus, error) {
 	for line := range strings.Lines(raw) {
 		var row struct {
 			serviceStatus
-			Build  string `json:"build"`
-			OneOff string `json:"oneoff"`
+			Project string `json:"project"`
+			Build   string `json:"build"`
+			OneOff  string `json:"oneoff"`
 		}
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
 			return nil, fmt.Errorf("read Docker services: %w", err)
@@ -351,6 +362,7 @@ func deploymentServices(raw string, apps []string) ([]serviceStatus, error) {
 		if strings.EqualFold(row.OneOff, "true") {
 			continue
 		}
+		row.project = row.Project
 		row.build = row.Build
 		switch {
 		case strings.HasSuffix(row.Status, "(healthy)"):

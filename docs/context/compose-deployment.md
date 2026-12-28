@@ -139,7 +139,9 @@ JSON output omits logs. Read `services[].http_addresses` for current private HTT
 
 With a generated binding and release history, GoForj checks the Docker daemon ID before a repeat deployment to the same destination and before running `forj use production` commands. If the daemon changed, check `docker context show`, `DOCKER_HOST`, `DOCKER_CONTEXT` and the saved SSH alias. Use a separate checkout for another host. Hand-written bindings and portable directories select their own destination.
 
-Use the checkout or bundle that deployed the current release to start, stop, restart or remove services. If another checkout deployed a new release, you can still inspect the services and logs. If `down` stopped partway through, you can retry it when the remaining services match your saved release.
+The console keeps the Docker context it opened with. Running `docker context use` in another terminal leaves the console on its original target. To change targets, type `exit` and open a new console.
+
+Use the checkout that shipped the current release to change services or run App commands that can change data. If another checkout deployed a new release, you can still inspect it with `ps`, `logs`, `about` or `route:list`. If `down` stopped partway through, you can retry it when the remaining services match your saved release.
 
 You can still run `forj use production ps`, `logs` and App commands such as `about` while editing `deploy/production/.env` or `compose.override.yaml`. If either file differs from the saved release, GoForj finds containers by Project name. In that case, a misspelled service name can return an empty result. Run `ps` without a filter to see the service names.
 
@@ -191,7 +193,9 @@ Check the workflow and branch in the startup message. If your build is named `Te
 
 Forward an HTTPS endpoint to `http://127.0.0.1:9417/deploy` and configure GitHub to send JSON **Workflow runs** events. Preserve the request body and the `X-Hub-Signature-256` and `X-GitHub-Event` headers. See [GitHub webhook validation](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries). The default accepts completed, successful `CI` runs for pushes to `main` from the named repository. Set `--workflow` and `--branch` to match your build. For immediate deployment on each push, use `--on push` and subscribe to **Pushes** instead.
 
-HTTP 202 means the revision was queued. Check the receiver's output for deployment results. Pending and completed revisions are recorded under `_data/forj/hooks/`. Duplicate and unrelated events return 204. An older revision is skipped when the remote branch has moved on. If a build fails, fix the problem and redeliver the event or push a correction. Use one trigger per deployment to avoid competing releases.
+HTTP 202 means the revision was queued. Check the receiver's output for deployment results. Duplicate and unrelated events return 204. An older revision is skipped when the remote branch has moved on. If a build fails, fix the problem and redeliver the event or push a correction. Use one trigger per deployment to avoid competing releases.
+
+The listener records deliveries under `_data/forj/hooks/`. On restart, it resumes pending work for the same repository, branch, trigger and workflow. If you switch from `--on push` to `--on success`, a queued push needs a matching successful workflow event before it can deploy.
 
 ## Share HTTPS across Projects
 

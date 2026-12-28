@@ -15,6 +15,7 @@ import (
 
 // TestDeploymentBundlePorts keeps a transferred private bundle from silently retaining old listeners.
 func TestDeploymentBundlePorts(t *testing.T) {
+	t.Setenv("DOCKER_CONTEXT", "fixture")
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}

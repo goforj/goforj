@@ -200,6 +200,10 @@ func (c *Cmd) Run(ctx context.Context) error {
 	if err := checkDeploymentCompose(ctx); err != nil {
 		return err
 	}
+	ctx, err = pinDockerContext(ctx, c.Host)
+	if err != nil {
+		return err
+	}
 	if guided {
 		if err := c.askDestination(ctx, plan.projectName, plan.defaultHTTP(), os.Stdin, os.Stderr); err != nil {
 			return err

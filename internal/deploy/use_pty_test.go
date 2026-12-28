@@ -22,10 +22,6 @@ func TestDeploymentUsePTY(t *testing.T) {
 		}
 		return
 	}
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, ending := range []string{"exit\r", "\x04"} {
 		t.Run(map[string]string{"exit\r": "exit", "\x04": "EOF"}[ending], func(t *testing.T) {
 			root := t.TempDir()
@@ -48,9 +44,9 @@ printf '%s\n' "$*" >>calls
 case "$*" in
   'info --format {{.ID}}') echo qa-daemon ;;
   'compose --project-name shop-qa --env-file /dev/null --file compose.yml ps') echo PTY-PS ;;
-  'compose --project-name shop-qa --env-file /dev/null --file compose.yml ps --format json --no-trunc api')
-    echo '{"Project":"shop-qa","Service":"api","State":"running","ID":"qa-one"}' ;;
-  'exec -i -t qa-one /app about') echo PTY-ABOUT ;;
+  'ps -a --filter label=com.docker.compose.project=shop-qa '*"--no-trunc --filter label=com.docker.compose.service=api")
+    echo '{"Project":"shop-qa","Service":"api","State":"running","ID":"` + fixtureContainerID + `"}' ;;
+  'exec -i -t ` + fixtureContainerID + ` /app about') echo PTY-ABOUT ;;
   'compose --project-name shop-qa --env-file /dev/null --file compose.yml logs -f')
     echo PTY-FOLLOWING
     exec /bin/sleep 60 ;;
@@ -67,17 +63,7 @@ esac
 					t.Fatal(err)
 				}
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, executable, "-test.run=^TestDeploymentUsePTY$")
-			cmd.Dir = root
-			cmd.Env = append(os.Environ(), "FORJ_USE_PTY_HELPER=1", "PATH="+root, "CI=", "NO_COLOR=1", "TERM=xterm", "DOCKER_HOST=tcp://unrelated", "DOCKER_CONTEXT=unrelated")
-			master, err := pty.Start(cmd)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer cmd.Process.Kill()
-			terminal := monitorTerminal(t, master)
+			cmd, terminal := startConsolePTY(t, root, "DOCKER_HOST=tcp://unrelated", "DOCKER_CONTEXT=unrelated")
 			await, send := terminal.awaitOutput, terminal.send
 			const prompt = "[qa-eu] shop-qa · ops@host > "
 			await(prompt)
@@ -96,6 +82,18 @@ esac
 				await("PTY-FOLLOWING")
 				send("\x03")
 				await(prompt)
+				for _, tc := range []struct{ input, marker string }{
+					{"down -v", "unsupported deployment option"},
+					{"restart --build", "unsupported deployment option"},
+					{"deploy --dry-run", "preview a source deployment"},
+					{"up --scale", "requires a value"},
+					{"deploy:status", "run ps"},
+					{"deploy:rollback", "Type help for commands on qa-eu"},
+				} {
+					send(tc.input + "\r")
+					await(tc.marker)
+					await(prompt)
+				}
 				send("down\r")
 				await("Type shop-qa to continue:")
 				send("\r")
@@ -146,7 +144,7 @@ esac
 				t.Fatalf("session entered without checking Docker identity: %s", calls)
 			}
 			for i, line := range lines {
-				if strings.HasSuffix(line, " ps") || strings.Contains(line, " ps --format") || strings.HasSuffix(line, " logs -f") || strings.HasSuffix(line, " down") {
+				if strings.HasSuffix(line, " ps") || strings.HasPrefix(line, "ps -a ") || strings.HasSuffix(line, " logs -f") || strings.HasSuffix(line, " down") {
 					if i == 0 || lines[i-1] != info {
 						t.Fatalf("command ran without a fresh Docker identity check: %s", calls)
 					}
@@ -157,4 +155,73 @@ esac
 			}
 		})
 	}
+}
+
+// TestConsoleDockerContextSwitch changes the default immediately after verification.
+// The approved operation and each following command must still use the displayed destination.
+func TestConsoleDockerContextSwitch(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "deploy"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const docker = `#!/bin/sh
+set -eu
+if [ "$*" = "context show" ]; then
+  if [ -f changed ]; then echo production; else echo qa; fi
+  exit 0
+fi
+test "$1 $2" = "--context qa" || exit 9
+shift 2
+case "$*" in
+  'info --format {{.ID}}')
+    if [ -f opened ]; then : >changed; fi
+    : >opened
+    echo qa-daemon ;;
+  *' down') test -f changed; echo REMOVED-QA ;;
+  'ps -a '*label=com.docker.compose.service=api) exit 0 ;;
+  *) exit 10 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "deploy/qa-eu.yml"), []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd, terminal := startConsolePTY(t, root, "DOCKER_HOST=", "DOCKER_CONTEXT=")
+	const prompt = `[qa-eu] shop-prod · Docker context "qa" > `
+	terminal.awaitOutput(prompt)
+	terminal.send("down\r")
+	terminal.awaitOutput("Type shop-prod to continue:")
+	terminal.send("shop-prod\r")
+	terminal.awaitOutput("REMOVED-QA")
+	terminal.awaitOutput(prompt)
+	terminal.send("about\r")
+	terminal.awaitOutput("Start the service with up api")
+	terminal.awaitOutput(prompt)
+	terminal.send("exit\r")
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// startConsolePTY isolates Docker configuration while exercising the actual foreground process group.
+func startConsolePTY(t *testing.T, root string, env ...string) (*exec.Cmd, *terminalHarness) {
+	t.Helper()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, executable, "-test.run=^TestDeploymentUsePTY$")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "FORJ_USE_PTY_HELPER=1", "PATH="+root, "CI=", "NO_COLOR=1", "TERM=xterm")
+	cmd.Env = append(cmd.Env, env...)
+	master, err := pty.Start(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	return cmd, monitorTerminal(t, master)
 }

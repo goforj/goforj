@@ -45,6 +45,10 @@ func (c *UseCmd) Run(ctx context.Context) error {
 	if !deploymentTerminal() || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return fmt.Errorf("forj use needs an interactive terminal outside CI. Run %s ps for a single command", d.prefix)
 	}
+	ctx, err = pinDockerContext(ctx, d.Host)
+	if err != nil {
+		return err
+	}
 	release, err := d.pinTarget(ctx)
 	if err != nil {
 		return err

@@ -220,6 +220,8 @@ echo "$INFO"
 
 // TestDeploymentRejectsChangedDaemon stops before rendering or acquiring a lock on an unrelated server.
 func TestDeploymentRejectsChangedDaemon(t *testing.T) {
+	t.Setenv("DOCKER_CONTEXT", "")
+	t.Setenv("DOCKER_HOST", "")
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}
@@ -235,7 +237,8 @@ func TestDeploymentRejectsChangedDaemon(t *testing.T) {
 	const docker = `#!/bin/sh
 case "$*" in
   "compose version --short") echo 2.26.0 ;;
-  "info --format {{.Architecture}} {{.ID}}") echo "amd64 other" ;;
+  "context show") echo qa ;;
+  "--context qa info --format {{.Architecture}} {{.ID}}") echo "amd64 other" ;;
   *) echo unexpected >unexpected; exit 1 ;;
 esac
 `
@@ -250,7 +253,7 @@ esac
 		t.Fatal(err)
 	}
 	cmd := Cmd{NoInteraction: true}
-	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "docker context show") {
+	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "Docker daemon differs") {
 		t.Fatalf("changed destination: %v", err)
 	}
 	for _, path := range []string{deploymentDir + "/compose.yaml", "unexpected"} {

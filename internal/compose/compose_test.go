@@ -58,12 +58,17 @@ func TestDocker(t *testing.T) {
 	t.Setenv("COMPOSE_FILE", "development.yml")
 	t.Setenv("DOCKER_CONTEXT", "development")
 	target := []string{"--host", "ssh://ops@prod", "reserved", "reserved"}
-	cmd := Docker(t.Context(), target[:2], "exec", "ingress")
+	ctx := WithDockerContext(t.Context(), "pinned")
+	cmd := Docker(ctx, target[:2], "exec", "ingress")
 	if !slices.Equal(cmd.Args, []string{"docker", "--host", "ssh://ops@prod", "exec", "ingress"}) || target[2] != "reserved" {
 		t.Fatalf("unexpected command %v or overwritten target %v", cmd.Args, target)
 	}
 	if slices.Contains(cmd.Env, "DOCKER_CONTEXT=development") || slices.Contains(cmd.Env, "COMPOSE_FILE=development.yml") {
 		t.Fatal("development target leaked into deployment")
+	}
+	local := Docker(ctx, nil, "info")
+	if !slices.Equal(local.Args, []string{"docker", "--context", "pinned", "info"}) || DockerContext(t.Context()) != "" {
+		t.Fatalf("unexpected scope for the pinned Docker context: %q", local.Args)
 	}
 }
 

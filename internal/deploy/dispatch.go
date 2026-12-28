@@ -107,44 +107,59 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 	if deployment == nil {
 		return nil, false, nil
 	}
-	cmd, err := deployment.dispatch(context.Background(), out, nil)
+	cmd, err := deployment.dispatch(context.Background(), out, nil, nil)
 	return cmd, true, err
 }
 
 // dispatch shares the execution path between one-off commands and a pinned console session.
-func (deployment selectedDeployment) dispatch(ctx context.Context, out io.Writer, pinned *deploymentRelease) (*exec.Cmd, error) {
-	args := deployment.args
+func (d selectedDeployment) dispatch(ctx context.Context, out io.Writer, pinned *deploymentRelease, approve func(string, []string) error) (*exec.Cmd, error) {
+	args := d.args
 	if operation, help := deploymentHelpRequest(args); help {
-		return nil, deployment.help(out, operation)
+		return nil, d.help(out, operation)
 	}
-	if deployment.saved && args[0] == "deploy" {
-		return nil, errors.New("this target uses a saved release. Run forj deploy from the Project root to ship changes, or forj use production up to start it")
+	app, argv, err := d.invocation(args)
+	if err != nil {
+		return nil, err
 	}
-	if args[0] == "deploy" && slices.Contains(args[1:], "--dry-run") {
-		return nil, errors.New("preview a deployment from the Project root with forj deploy --dry-run")
+	if approve != nil {
+		if err := approve(app, argv); err != nil {
+			return nil, err
+		}
 	}
-	if changesStack(args[0]) && (deployment.saved || deployment.portable(deployment.prefix)) {
-		return nil, deployment.runLocked(ctx, out, pinned)
-	}
-	if deployment.saved {
-		release, err := savedDeployment(ctx, deployment.Binding, args[0], pinned, nil)
+	locked := changesStack(args[0]) && (d.saved || d.portable(d.prefix))
+	migrating := args[0] == "deploy" && len(d.Migrations) > 0
+	// A single unverified Compose command has no gap between subprocesses to protect.
+	if pinned == nil && (d.saved || locked || app != "" || migrating) {
+		ctx, err = pinDockerContext(ctx, d.Host)
 		if err != nil {
 			return nil, err
 		}
-		if release != nil {
-			deployment.prepareInspection(*release)
-		}
 	}
-	if pinned != nil && !deployment.saved {
-		target := deploymentTarget{Project: deployment.Project, Host: deployment.Host}
+	if locked {
+		return nil, d.runLocked(ctx, out, pinned)
+	}
+	var release *deploymentRelease
+	if d.saved {
+		release, err = savedDeployment(ctx, d.Binding, args[0], pinned, nil)
+		if err != nil {
+			return nil, err
+		}
+	} else if pinned != nil {
+		target := deploymentTarget{Project: d.Project, Host: d.Host}
 		if _, err := target.verifiedDocker(ctx, *pinned); err != nil {
 			return nil, err
 		}
 	}
-	return deployment.command(args, deployment.prefix)
+	if app != "" {
+		return d.execApp(ctx, app, argv, release)
+	}
+	if release != nil {
+		d.prepareInspection(*release)
+	}
+	return d.command(ctx, argv)
 }
 
-// prepareInspection keeps ps, logs and App selection independent of the next bundle.
+// prepareInspection keeps ps and logs independent of the next bundle.
 // When the operator edits local inputs, Compose can query the verified Project
 // by name alone. Stack changes still require the full configuration.
 func (d *composeDeployment) prepareInspection(release deploymentRelease) {
@@ -177,7 +192,7 @@ func changesStack(operation string) bool {
 // runLocked keeps the host lock until Compose has finished changing the selected services.
 func (d selectedDeployment) runLocked(ctx context.Context, out io.Writer, pinned *deploymentRelease) error {
 	activate := func() error {
-		cmd, err := d.command(d.args, d.prefix)
+		cmd, err := d.command(ctx, d.args)
 		if err != nil {
 			return err
 		}
@@ -211,7 +226,7 @@ func (d selectedDeployment) runLocked(ctx context.Context, out io.Writer, pinned
 		}
 		return errors.Join(err, unlock())
 	}
-	d.withdrawPorts = slices.Equal(d.args, []string{"deploy", "--publish", "none"}) || slices.Equal(d.args, []string{"deploy", "--publish=none"})
+	d.withdrawPorts = withdrawBundlePorts(d.args)
 	if d.withdrawPorts {
 		d.args = d.args[:1]
 	}
@@ -224,12 +239,12 @@ func (d selectedDeployment) runLocked(ctx context.Context, out io.Writer, pinned
 
 // docker uses the active Docker context unless the deployment selects an SSH host.
 // Ambient Compose profiles from development must never activate extra services.
-func (d composeDeployment) docker(args ...string) *exec.Cmd {
+func (d composeDeployment) docker(ctx context.Context, args ...string) *exec.Cmd {
 	var target []string
 	if d.Host != "" {
 		target = []string{"--host", "ssh://" + d.Host}
 	}
-	cmd := compose.Docker(context.Background(), target, args...)
+	cmd := compose.Docker(ctx, target, args...)
 	if d.savedManifest != "" && args[0] == "compose" {
 		// Each Compose invocation reads its own --file -. Keep docker exec
 		// connected to the caller's stdin for interactive App commands.
@@ -266,20 +281,21 @@ func (d composeDeployment) validate() error {
 }
 
 // invocation resolves App names and the explicit -- escape before deciding which safeguards apply.
-func (d composeDeployment) invocation(args []string, prefix string) (string, []string, error) {
+func (d selectedDeployment) invocation(args []string) (string, []string, error) {
+	prefix := d.prefix
 	args = d.normalizeAppHelp(args)
 	appOnly := len(args) > 0 && args[0] == "--"
 	if appOnly {
 		args = args[1:]
 		if len(args) == 0 {
-			return "", nil, fmt.Errorf("expected an App name after --. Try %s -- APP --help", prefix)
+			return "", nil, fmt.Errorf("expected an App name after --. Try %s", strings.TrimSpace(prefix+" -- APP --help"))
 		}
 		if _, ok := d.Apps[args[0]]; !ok {
 			return "", nil, fmt.Errorf("unknown deployment App %q after --", args[0])
 		}
 	}
 	if !appOnly && isDeploymentOperation(args[0]) {
-		return "", args, nil
+		return "", args, d.validateOperation(args)
 	}
 	name := project.DefaultAppName
 	if _, ok := d.Apps[args[0]]; ok {
@@ -295,12 +311,8 @@ func (d composeDeployment) invocation(args []string, prefix string) (string, []s
 	return name, args, nil
 }
 
-// command separates stack operations from application arguments before selecting a replica.
-func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, error) {
-	name, args, err := d.invocation(args, prefix)
-	if err != nil {
-		return nil, err
-	}
+// command resolves generated Compose inputs only for operations that read them.
+func (d composeDeployment) command(ctx context.Context, args []string) (*exec.Cmd, error) {
 	base := []string{"compose", "--project-name", d.Project}
 	if d.EnvFile == "" {
 		d.EnvFile = os.DevNull
@@ -326,42 +338,66 @@ func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, err
 	for _, file := range files {
 		base = append(base, "--file", file)
 	}
-	if name == "" {
-		cmd, err := d.lifecycle(base, args)
-		if err == nil && d.savedManifest != "" && args[0] == "up" {
-			fmt.Fprintln(os.Stderr, "Using the last deployed Compose file. To ship changes, run forj deploy from the Project root.")
-		}
-		return cmd, err
+	cmd, err := d.lifecycle(ctx, base, args)
+	if err == nil && d.savedManifest != "" && args[0] == "up" {
+		fmt.Fprintln(os.Stderr, "Using the last deployed Compose file. To ship changes, run forj deploy from the Project root.")
 	}
-
-	app := d.Apps[name]
-	return d.execApp(base, app.Service, app.Binary, args, prefix)
+	return cmd, err
 }
 
-// lifecycle keeps project selection and volume ownership under the deployment's control.
-func (d composeDeployment) lifecycle(base, args []string) (*exec.Cmd, error) {
-	for _, arg := range args[1:] {
+// validateOperation rejects unsupported requests before taking a lock, asking for approval or contacting Docker.
+func (d selectedDeployment) validateOperation(args []string) error {
+	op := args[0]
+	if op == "deploy" {
+		if d.saved {
+			if d.prefix == "" {
+				return errors.New("run up to start the saved release. To ship changes, type exit and run forj deploy from the Project root")
+			}
+			return errors.New("this target uses a saved release. Run forj deploy from the Project root to ship changes, or forj use production up to start it")
+		}
+		if slices.Contains(args[1:], "--dry-run") {
+			return errors.New("preview a source deployment from the Project root with forj deploy --dry-run")
+		}
+		if d.portable(d.prefix) && withdrawBundlePorts(args) {
+			return nil
+		}
+		if len(d.Migrations) > 0 && len(args) > 1 && !slices.Equal(args[1:], []string{"--build"}) {
+			return errors.New("run deploy without service filters or options to migrate the whole deployment")
+		}
+	}
+	for i := 1; i < len(args); i++ {
+		arg := args[i]
 		if !strings.HasPrefix(arg, "-") {
 			continue
 		}
-		flag, _, _ := strings.Cut(arg, "=")
+		flag, value, inline := strings.Cut(arg, "=")
+		if !slices.Contains(operationFlags(op), flag) {
+			return fmt.Errorf("unsupported deployment option %q for %s", flag, op)
+		}
 		switch flag {
-		case "--build", "--pull", "--scale", "--wait-timeout", "--tail", "--since", "--follow", "-f", "-q", "--quiet", "--all", "-a", "--format", "--help":
-		default:
-			return nil, fmt.Errorf("unsupported deployment option %q", flag)
-		}
-		if flag == "-f" && args[0] != "logs" {
-			return nil, errors.New("-f is only supported for following logs")
-		}
-	}
-	migrate := args[0] == "deploy" && len(d.Migrations) > 0 && !slices.Contains(args, "--help")
-	if migrate {
-		if len(args) > 1 && !slices.Equal(args[1:], []string{"--build"}) {
-			return nil, errors.New("run forj deploy without service filters or options to migrate the whole deployment")
+		case "--pull", "--scale", "--wait-timeout", "--tail", "--since", "--format":
+			if !inline && i+1 < len(args) {
+				i++
+				value = args[i]
+			}
+			if value == "" || strings.HasPrefix(value, "-") {
+				return fmt.Errorf("%s requires a value for %s", op, flag)
+			}
 		}
 	}
+	return nil
+}
+
+// withdrawBundlePorts requires a separate, unambiguous request to remove public listeners.
+func withdrawBundlePorts(args []string) bool {
+	return slices.Equal(args, []string{"deploy", "--publish", "none"}) || slices.Equal(args, []string{"deploy", "--publish=none"})
+}
+
+// lifecycle keeps project selection and volume ownership under the deployment's control.
+func (d composeDeployment) lifecycle(ctx context.Context, base, args []string) (*exec.Cmd, error) {
+	migrate := args[0] == "deploy" && len(d.Migrations) > 0
 	if migrate || d.withdrawPorts && len(d.Files) > 1 {
-		services, err := d.docker(append(base, "config", "--services")...).Output()
+		services, err := d.docker(ctx, append(base, "config", "--services")...).Output()
 		if err != nil {
 			return nil, fmt.Errorf("inspect deployment services: %w", err)
 		}
@@ -370,7 +406,7 @@ func (d composeDeployment) lifecycle(base, args []string) (*exec.Cmd, error) {
 			return nil, errors.New("remove the forj-ports service from compose.override.yaml before withdrawing ports")
 		}
 		if migrate {
-			return d.migrateBeforeReplace(base, enabled)
+			return d.migrateBeforeReplace(ctx, base, enabled)
 		}
 	}
 	switch args[0] {
@@ -382,14 +418,14 @@ func (d composeDeployment) lifecycle(base, args []string) (*exec.Cmd, error) {
 		base = append(base, options...)
 		args = args[1:]
 	}
-	return d.docker(append(base, args...)...), nil
+	return d.docker(ctx, append(base, args...)...), nil
 }
 
 // migrateBeforeReplace uses the same migration order for a portable bundle and a routed update.
-func (d composeDeployment) migrateBeforeReplace(base, enabled []string) (*exec.Cmd, error) {
+func (d composeDeployment) migrateBeforeReplace(ctx context.Context, base, enabled []string) (*exec.Cmd, error) {
 	plan := compose.MigrationPlan{
-		Compose: func(args ...string) *exec.Cmd { return d.docker(append(base, args...)...) },
-		Docker:  d.docker,
+		Compose: func(args ...string) *exec.Cmd { return d.docker(ctx, append(base, args...)...) },
+		Docker:  func(args ...string) *exec.Cmd { return d.docker(ctx, args...) },
 		Run: func(cmd *exec.Cmd) error {
 			cmd.Stdout = os.Stderr
 			return cmd.Run()
@@ -402,46 +438,83 @@ func (d composeDeployment) migrateBeforeReplace(base, enabled []string) (*exec.C
 	return plan.Compose(args...), nil
 }
 
+// appInspection matches complete invocations. An arbitrary command may ignore help or dry-run flags.
+func appInspection(argv []string) bool {
+	if len(argv) == 2 && (argv[1] == "--help" || argv[1] == "-h") {
+		return argv[0] == "about" || argv[0] == "route:list" || argv[0] == "migrate"
+	}
+	if len(argv) == 1 {
+		switch argv[0] {
+		case "about", "route:list", "--help", "-h", "help":
+			return true
+		}
+	}
+	return slices.Equal(argv, []string{"about", "--json"}) || slices.Equal(argv, []string{"migrate", "--dry-run"})
+}
+
 // errNoRunningService distinguishes an empty Compose listing from a replica still starting.
 var errNoRunningService = errors.New("no running container")
 
-// execApp forwards App arguments as argv and keeps redirected output free of terminal escapes.
-func (d composeDeployment) execApp(base []string, service, binary string, args []string, prefix string) (*exec.Cmd, error) {
-	list := d.docker(append(base, "ps", "--format", "json", "--no-trunc", service)...)
-	output, err := list.Output()
+// execApp selects the live replica directly, without loading the next release's files or secrets.
+// Writes check every managed service in the same snapshot, including on noninteractive calls.
+func (d selectedDeployment) execApp(ctx context.Context, name string, args []string, release *deploymentRelease) (*exec.Cmd, error) {
+	app := d.Apps[name]
+	service := app.Service
+	verify := d.saved && !appInspection(args)
+	if verify && release == nil {
+		return nil, errors.New("no matching release in this checkout. Use the checkout that deployed this Project")
+	}
+	query := append(serviceQuery(d.Project), "--no-trunc")
+	if !verify {
+		query = append(query, "--filter", "label=com.docker.compose.service="+service)
+	}
+	output, err := d.docker(ctx, query...).Output()
 	if err != nil {
 		return nil, fmt.Errorf("list %s: %w", service, err)
 	}
-	id, err := readyContainer(output, d.Project, service)
+	services, err := deploymentServices(strings.TrimSpace(string(output)), nil)
+	if err != nil {
+		return nil, err
+	}
+	if verify && len(release.Apps) > 0 {
+		if err := release.verifyServices(services); err != nil {
+			return nil, err
+		}
+	}
+	prefix := d.prefix
+	if prefix != "" {
+		prefix += " "
+	}
+	id, err := readyContainer(services, d.Project, service)
 	if errors.Is(err, errNoRunningService) {
-		return nil, fmt.Errorf("%w. Start the service with %s up %s", err, prefix, service)
+		return nil, fmt.Errorf("%w. Start the service with %sup %s", err, prefix, service)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w. Check %s ps --all and %s logs %s", err, prefix, prefix, service)
+		return nil, fmt.Errorf("%w. Check %sps --all and %slogs %s", err, prefix, prefix, service)
 	}
 	execution := []string{"exec", "-i"}
 	if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) {
 		execution = append(execution, "-t")
 	}
-	execution = append(execution, id, binary)
-	return d.docker(append(execution, args...)...), nil
+	execution = append(execution, id, app.Binary)
+	return d.docker(ctx, append(execution, args...)...), nil
 }
 
 // readyContainer pins a single running replica by ID so a concurrent replacement
 // cannot redirect a command or cause a retry after an uncertain result.
-func readyContainer(output []byte, projectName, service string) (string, error) {
-	rows, err := compose.Containers(output)
-	if err != nil {
-		return "", err
-	}
-	if len(rows) == 0 {
-		return "", fmt.Errorf("%w for %s/%s", errNoRunningService, projectName, service)
-	}
-	for _, container := range rows {
-		if container.Project == projectName && container.Service == service && container.State == "running" &&
-			(container.Health == "" || container.Health == "healthy") && container.ID != "" {
-			return container.ID, nil
+func readyContainer(rows []serviceStatus, projectName, service string) (string, error) {
+	running := false
+	for _, row := range rows {
+		if row.project != projectName || row.Service != service || row.State != "running" {
+			continue
 		}
+		running = true
+		if validDockerID(row.ID) && (row.Health == "healthy" || row.Health == "" && !strings.Contains(row.Status, "(")) {
+			return row.ID, nil
+		}
+	}
+	if !running {
+		return "", fmt.Errorf("%w for %s/%s", errNoRunningService, projectName, service)
 	}
 	return "", fmt.Errorf("no ready container for %s/%s", projectName, service)
 }

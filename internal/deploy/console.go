@@ -77,45 +77,26 @@ func (s *consoleSession) execute(ctx context.Context, line string) error {
 		return errConsoleExit
 	case args[0] == "use":
 		return errors.New("type exit before opening another target with forj use <target>")
-	case strings.HasPrefix(args[0], "deploy:") || args[0] == "deploy" && s.saved:
+	case args[0] == "deploy:status":
+		return errors.New("run ps to inspect services on this target")
+	case args[0] == "deploy:logs" || args[0] == "deploy:log":
+		return errors.New("run logs -f to follow logs on this target")
+	case strings.HasPrefix(args[0], "deploy:"):
+		if !s.saved {
+			return fmt.Errorf("%s manages the source Project's production release. Type help for commands on %s", args[0], s.target)
+		}
 		return errors.New("type exit and run deployment commands from the Project root")
 	}
-	if operation, help := deploymentHelpRequest(args); help {
-		return s.help(os.Stdout, operation)
-	}
-	app, argv, err := s.invocation(args, s.prefix)
-	if err != nil {
-		return err
-	}
-	if err := s.confirm(app, argv); err != nil {
-		return err
-	}
-	// Re-read after confirmation so edits while the operator is deciding cannot redirect a command.
-	d, err := selectTarget(s.target, args)
-	if err != nil {
-		return err
-	}
-	if d.generated != s.generated || !reflect.DeepEqual(d.Binding, s.Binding) {
-		return errors.New("the deployment target changed. Exit and reopen the deployment console")
-	}
+	d := s.selectedDeployment
+	d.args = args
 	// Docker shares the foreground process group. Ctrl+C stops a log tail without exiting the console.
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
-	cmd, err := d.dispatch(ctx, os.Stdout, s.release)
+	cmd, err := d.dispatch(ctx, os.Stdout, s.release, s.approve)
+	if ctx.Err() != nil {
+		return errConsoleInterrupt
+	}
 	if err != nil || cmd == nil {
-		return err
-	}
-	if s.saved && app != "" && !appInspection(argv) {
-		// docker exec is already pinned to a single container ID. Check for an intervening release.
-		target, err := deploymentDockerArgs(d.Host)
-		if err != nil {
-			return err
-		}
-		if err := s.release.verifyLive(ctx, target); err != nil {
-			return err
-		}
-	}
-	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if cmd.Stdin == nil {
@@ -129,18 +110,19 @@ func (s *consoleSession) execute(ctx context.Context, line string) error {
 	return err
 }
 
-// appInspection matches complete invocations. An arbitrary command may ignore help or dry-run flags.
-func appInspection(argv []string) bool {
-	if len(argv) == 2 && (argv[1] == "--help" || argv[1] == "-h") {
-		return argv[0] == "about" || argv[0] == "route:list" || argv[0] == "migrate"
+// approve rechecks the binding after confirmation so edits during the prompt cannot redirect a command.
+func (s *consoleSession) approve(app string, argv []string) error {
+	if err := s.confirm(app, argv); err != nil {
+		return err
 	}
-	if len(argv) == 1 {
-		switch argv[0] {
-		case "about", "route:list", "--help", "-h", "help":
-			return true
-		}
+	d, err := selectTarget(s.target, nil)
+	if err != nil {
+		return err
 	}
-	return slices.Equal(argv, []string{"about", "--json"}) || slices.Equal(argv, []string{"migrate", "--dry-run"})
+	if d.generated != s.generated || !reflect.DeepEqual(d.Binding, s.Binding) {
+		return errors.New("the deployment target changed. Exit and reopen the deployment console")
+	}
+	return nil
 }
 
 // confirm treats unknown App commands as potential writes even on a target called development.

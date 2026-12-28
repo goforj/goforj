@@ -86,7 +86,7 @@ func TestUsePinsDocker(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("DAEMON", "second")
-	if cmd, err := d.dispatch(t.Context(), io.Discard, pinned); cmd != nil || err == nil || !strings.Contains(err.Error(), "daemon differs") {
+	if cmd, err := d.dispatch(t.Context(), io.Discard, pinned, nil); cmd != nil || err == nil || !strings.Contains(err.Error(), "daemon differs") {
 		t.Fatalf("changed daemon: %v, %v", cmd, err)
 	}
 }
@@ -98,23 +98,27 @@ func TestUsePinsRelease(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
 		t.Fatal(err)
 	}
-	d := selectedDeployment{composeDeployment: composeDeployment{Binding: compose.Binding{Project: "shop"}, generated: true}, saved: true, prefix: "forj use production"}
+	binding, err := compose.ParseBinding([]byte(deploymentFixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := selectedDeployment{composeDeployment: composeDeployment{Binding: binding, generated: true}, saved: true, prefix: "forj use production"}
 	if _, err := d.pinTarget(t.Context()); err == nil || !strings.Contains(err.Error(), "forj deploy first") {
 		t.Fatalf("console accepted missing history: %v", err)
 	}
-	release := deploymentRelease{Project: "shop", Daemon: "same", Revision: "new"}
+	release := deploymentRelease{Project: binding.Project, Daemon: "same", Revision: "new"}
 	if err := (deploymentHistory{}).record(release); err != nil {
 		t.Fatal(err)
 	}
 	release.Revision = "old"
-	for _, op := range []string{"ps", "restart", "down", "app"} {
+	for _, op := range []string{"ps", "restart", "down", "about"} {
 		d.args = []string{op}
-		if cmd, err := d.dispatch(t.Context(), io.Discard, &release); cmd != nil || err == nil || !strings.Contains(err.Error(), "saved release changed") {
+		if cmd, err := d.dispatch(t.Context(), io.Discard, &release, nil); cmd != nil || err == nil || !strings.Contains(err.Error(), "saved release changed") {
 			t.Errorf("%s ignored changed history: %v, %v", op, cmd, err)
 		}
 	}
 	d.args = []string{"deploy"}
-	if cmd, err := d.dispatch(t.Context(), io.Discard, nil); cmd != nil || err == nil || !strings.Contains(err.Error(), "Run forj deploy from the Project root") {
+	if cmd, err := d.dispatch(t.Context(), io.Discard, nil, nil); cmd != nil || err == nil || !strings.Contains(err.Error(), "Run forj deploy from the Project root") {
 		t.Errorf("rebuilding from a generated source target should be rejected: %v, %v", cmd, err)
 	}
 }
@@ -135,7 +139,7 @@ func TestConsoleCommands(t *testing.T) {
 		{"-- down route:list", true}, {"migrate --dry-run", true}, {"admin migrate", false}, {"migrate --dry-run --force", false},
 		{"app about --change", false}, {"purge --help", false}, {"-- down destroy", false}, {"admin ps", false},
 	} {
-		app, args, err := s.invocation(strings.Fields(tc.line), "")
+		app, args, err := s.invocation(strings.Fields(tc.line))
 		if err != nil || app == "" || appInspection(args) != tc.safe {
 			t.Errorf("unexpected inspection policy for %q: %s %v (%v)", tc.line, app, args, err)
 		}

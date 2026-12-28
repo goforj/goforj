@@ -399,6 +399,7 @@ func TestDeploymentSavedPorts(t *testing.T) {
 
 // TestDeploymentRejectsBusyPortBeforeBuild catches expensive or stateful work before a known conflict.
 func TestDeploymentRejectsBusyPortBeforeBuild(t *testing.T) {
+	t.Setenv("DOCKER_CONTEXT", "fixture")
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}

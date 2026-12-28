@@ -121,7 +121,11 @@ echo "$CHOICE"
 	t.Setenv("CHOICE", "lab-2")
 	var out strings.Builder
 	var cmd Cmd
-	if err := cmd.askDestination(t.Context(), "shop", false, strings.NewReader("bad host\n\n"), &out); err != nil {
+	ctx, err := pinDockerContext(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.askDestination(ctx, "shop", false, strings.NewReader("bad host\n\n"), &out); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile("calls"); err != nil || string(b) != "called\n" || strings.Count(out.String(), `Enter for Docker context "lab-2"`) != 2 {
@@ -129,13 +133,13 @@ echo "$CHOICE"
 	}
 	for _, value := range []string{"", "ssh://example.invalid", "lab\nunexpected"} {
 		t.Setenv("CHOICE", value)
-		if got := deploymentDockerChoice(t.Context()); got != "the active Docker context" {
-			t.Fatal(got)
+		if _, err := pinDockerContext(t.Context(), ""); err == nil {
+			t.Fatalf("accepted unsafe context %q", value)
 		}
 	}
 	t.Setenv("PATH", t.TempDir())
-	if got := deploymentDockerChoice(t.Context()); got != "the active Docker context" {
-		t.Fatal(got)
+	if _, err := pinDockerContext(t.Context(), ""); err == nil {
+		t.Fatal("accepted missing Docker")
 	}
 }
 

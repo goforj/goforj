@@ -203,6 +203,7 @@ func TestUnrouteBinding(t *testing.T) {
 
 // TestUnrouteOwnership keeps the saved domain available for retry when Docker refuses a step.
 func TestUnrouteOwnership(t *testing.T) {
+	t.Setenv("DOCKER_CONTEXT", "fixture")
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}
