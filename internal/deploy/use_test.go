@@ -172,6 +172,15 @@ func TestConsolePromptAndCompletion(t *testing.T) {
 	if got := s.prompt(); got != "[production] shop-prod · ops@host > " {
 		t.Fatal(got)
 	}
+	s.Project = "shop-production"
+	if got := s.prompt(); got != "[production] shop · ops@host > " || s.Project != "shop-production" {
+		t.Fatalf("generated prompt %q, Compose project %q", got, s.Project)
+	}
+	s.saved = false
+	if got := s.prompt(); got != "[production] shop-production · ops@host > " {
+		t.Fatalf("custom Compose project was shortened: %q", got)
+	}
+	s.saved = true
 	t.Setenv("TERM", "xterm")
 	t.Setenv("NO_COLOR", "")
 	if !strings.Contains(s.prompt(), "\x1b[1;31m[production]\x1b[0m") {

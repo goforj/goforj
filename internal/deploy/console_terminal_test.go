@@ -144,6 +144,26 @@ func noCompletion(line string, pos int, key rune) (string, int, bool) {
 	return line, pos, false
 }
 
+// TestConsoleProjectConfirmation requires the full Compose name even with a short prompt.
+func TestConsoleProjectConfirmation(t *testing.T) {
+	h := newTerminalHarness(t)
+	s := consoleSession{target: "production", host: "ops@host", terminal: h.console}
+	s.saved, s.Project = true, "shop-production"
+	for _, tc := range []struct {
+		answer string
+		want   error
+	}{
+		{"shop", errConsoleInterrupt},
+		{"shop-production", nil},
+	} {
+		done := make(chan terminalResult, 1)
+		go func() { done <- terminalResult{err: s.confirm("", []string{"down"})} }()
+		h.awaitOutput("Type shop-production to continue:")
+		h.send(tc.answer + "\r")
+		h.result(done, "", tc.want)
+	}
+}
+
 // TestConsoleTerminalEditing checks editing and completion over an actual terminal.
 func TestConsoleTerminalEditing(t *testing.T) {
 	h := newTerminalHarness(t)

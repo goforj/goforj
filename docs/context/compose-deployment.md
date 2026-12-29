@@ -23,16 +23,16 @@ Run `forj deploy` again to ship edits. To work with the running stack, open a co
 
 ```text
 $ forj use production
-[production] shop-production · deploy@shop.example.com > ps
-[production] shop-production · deploy@shop.example.com > about
-[production] shop-production · deploy@shop.example.com > logs -f
+[production] shop · deploy@shop.example.com > ps
+[production] shop · deploy@shop.example.com > about
+[production] shop · deploy@shop.example.com > logs -f
 ```
 
 In the console, `ps` shows services, status and ports. Use `ps -a` to include stopped containers. Press Ctrl+C to stop following logs.
 
 Type `help` for service controls and App names. Use `app about` for the default App or `admin about` for an App named `admin`. Type `exit` or press Ctrl+D to return to your shell. Other terminals keep their own context.
 
-The console asks before changing services. Pressing Enter cancels. To run `down` or an unfamiliar App command, type the Compose project name shown in the prompt. Commands such as `ps`, `route:list` and `migrate --dry-run` run directly.
+The console asks before changing services. Pressing Enter cancels. For `down` or an unfamiliar App command, type the full Compose project name shown at confirmation, such as `shop-production`. Commands such as `ps`, `route:list` and `migrate --dry-run` run directly.
 
 For a single command or a script, include the command after the target. This form runs without the console's confirmation prompts.
 

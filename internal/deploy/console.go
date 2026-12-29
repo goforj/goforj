@@ -21,7 +21,15 @@ type consoleSession struct {
 	terminal *consoleTerminal
 }
 
-// prompt always spells out the destination, including when color is disabled.
+// projectLabel omits the target suffix GoForj adds to generated Compose names.
+func (s *consoleSession) projectLabel() string {
+	if s.saved {
+		return strings.TrimSuffix(s.Project, "-"+s.target)
+	}
+	return s.Project
+}
+
+// prompt keeps the target and host visible even when color is disabled.
 func (s *consoleSession) prompt() string {
 	label := "[" + s.target + "]"
 	if os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb" {
@@ -31,7 +39,7 @@ func (s *consoleSession) prompt() string {
 		}
 		label = color + label + "\x1b[0m"
 	}
-	return fmt.Sprintf("%s %s · %s > ", label, s.Project, s.host)
+	return fmt.Sprintf("%s %s · %s > ", label, s.projectLabel(), s.host)
 }
 
 // errConsoleExit keeps EOF from a failed command distinct from leaving the prompt.
@@ -148,7 +156,7 @@ func (s *consoleSession) confirm(app string, argv []string) error {
 	default:
 		return nil
 	}
-	fmt.Fprintf(os.Stderr, "[%s] %s · %s\n%s\n", s.target, s.Project, s.host, warning)
+	fmt.Fprintf(os.Stderr, "[%s] %s · %s\n%s\n", s.target, s.projectLabel(), s.host, warning)
 	prompt := "Continue? [y/N] "
 	if typed {
 		prompt = "Type " + s.Project + " to continue: "
