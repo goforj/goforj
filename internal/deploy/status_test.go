@@ -213,17 +213,25 @@ func TestDeploymentStatusHistory(t *testing.T) {
 
 // TestDeploymentRecoveryAcrossCheckouts avoids suggesting startup when the live guard will refuse it.
 func TestDeploymentRecoveryAcrossCheckouts(t *testing.T) {
-	for _, tc := range []struct{ state, hint string }{
-		{"different", "checkout that deployed the live release"},
-		{"incomplete", "Repair   forj deploy"},
-		{"mixed", "Repair   forj deploy"},
-		{"missing", "Start    forj use production up"},
+	for _, tc := range []struct{ state, reason, hint string }{
+		{"different", "a different live release", "checkout that deployed the live release"},
+		{"incomplete", "all services match one release", "Repair   forj deploy"},
+		{"mixed", "all services match one release", "Repair   forj deploy"},
+		{"missing", "without a live release", "Start    forj use production up"},
+		{"unverified", "could not be verified", "Repair   forj deploy"},
+		{"legacy", "could not be verified", ""},
 	} {
-		status := deploymentStatus{LiveState: tc.state, Services: []serviceStatus{{Service: "app", State: "missing"}}}
+		status := deploymentStatus{LiveState: tc.state, Previous: &releaseStatus{}, Services: []serviceStatus{{Service: "app", State: "missing"}}}
+		if tc.state == "legacy" {
+			status.Services[0].State = "running"
+		}
+		status.RollbackReason = status.rollbackReason(deploymentHistory{}, deploymentTarget{})
 		var out strings.Builder
-		status.printRecovery(&out, []string{"app"})
-		if !strings.Contains(out.String(), tc.hint) {
-			t.Errorf("%s: %s", tc.state, out.String())
+		status.print(&out, []string{"app"})
+		got := out.String()
+		if !strings.Contains(got, tc.reason) || !strings.Contains(got, tc.hint) ||
+			strings.Count(got, "forj ") != strings.Count(tc.hint, "forj ") || strings.Contains(got, "forj deploy:status") {
+			t.Errorf("%s: %s", tc.state, got)
 		}
 	}
 }
@@ -665,6 +673,9 @@ func TestDeploymentRollbackHint(t *testing.T) {
 	check("reconcile")
 	status.rollingBack = true
 	check("forj deploy:rollback")
+	status.LiveState, status.liveID = "missing", ""
+	check("forj deploy:rollback")
+	status.LiveState, status.liveID = "current", h.Active.ID
 	var out strings.Builder
 	status.print(&out, []string{"app"})
 	if strings.Contains(out.String(), "Repair") || strings.Contains(out.String(), "Start ") {

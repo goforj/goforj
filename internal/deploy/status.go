@@ -426,8 +426,19 @@ func (s deploymentStatus) rollbackReason(h deploymentHistory, target deploymentT
 	if s.needsRouteRepair() && !s.rollingBack {
 		return "reconcile the HTTPS route first"
 	}
-	if s.LiveState == "different" && !s.rollingBack {
-		return "unavailable for a different live release"
+	// The report already gives a recovery command. A rollback error intended
+	// for direct invocation would tell the operator to run status again.
+	if !s.rollingBack {
+		switch s.LiveState {
+		case "different":
+			return "unavailable for a different live release"
+		case "missing":
+			return "unavailable without a live release"
+		case "incomplete", "mixed":
+			return "unavailable until all services match one release"
+		case "legacy", "unverified":
+			return "unavailable because the live release could not be verified"
+		}
 	}
 	state := s.LiveState
 	if s.liveID != "" {
@@ -534,7 +545,7 @@ func (s deploymentStatus) printRecovery(out io.Writer, apps []string) {
 		fmt.Fprintln(out, "HTTPS   ", s.routeHint)
 		return
 	}
-	if s.needsRouteRepair() || s.LiveState == "incomplete" || s.LiveState == "mixed" {
+	if s.needsRouteRepair() || s.LiveState == "incomplete" || s.LiveState == "mixed" || s.LiveState == "unverified" {
 		fmt.Fprintln(out, "Repair   forj deploy  (use the intended checkout if no deployment is in progress)")
 		return
 	}
