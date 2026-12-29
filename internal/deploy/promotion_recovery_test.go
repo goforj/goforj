@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -75,6 +76,11 @@ func TestDeploymentPromotionRecovery(t *testing.T) {
 	const docker = `#!/bin/sh
 set -eu
 case "$*" in
+"ps -aq --no-trunc --filter label=com.docker.compose.project=shop --filter label=com.docker.compose.oneoff=False") echo 'app worker scheduler';;
+"inspect --type container --format "*) echo "$SNAPSHOT";;
+"image tag sha256:"*" forj.local/recovery:"*)
+ /bin/cp "$ROOT/immutable-${3#sha256:}" "$ROOT/${4#*:}"
+ echo "$4" >> "$ROOT/retained";;
 "exec forj-ingress ingress list")
  echo '[{"project":"shop","domain":"shop.example.com","upstream":"shop-web:3000"}]';;
 "ps -aq "*)
@@ -88,23 +94,36 @@ case "$*" in
 "exec forj-ingress ingress register "*shop-handoff:3000)
  echo handoff > "$ROOT/route";;
 "exec forj-ingress ingress drain --domain shop.example.com") :;;
-"image tag forj.local/handoff:"*" shop-worker")
- echo next > "$ROOT/image-worker";;
-"image tag forj.local/handoff:"*" shop-scheduler")
+"image tag forj.local/"*" shop-worker")
+ if [ -e "$ROOT/${3#*:}" ]; then
+  if [ "${REJECT_RESTORE:-}" = yes ]; then echo 'previous image retag rejected' >&2; exit 1; fi
+  test "$(/bin/cat "$ROOT/image-worker")" = next
+  if [ "$FAIL" = scheduler ]; then test "$(/bin/cat "$ROOT/image-scheduler")" = old; else test "$(/bin/cat "$ROOT/image-scheduler")" = next; fi
+  if [ "$FAIL" = activation ]; then test "$(/bin/cat "$ROOT/image-app")" = next; else test "$(/bin/cat "$ROOT/image-app")" = old; fi
+  : > "$ROOT/partial"
+  /bin/cp "$ROOT/${3#*:}" "$ROOT/image-worker"
+ else echo next > "$ROOT/image-worker"; fi;;
+"image tag forj.local/"*" shop-scheduler")
+ if [ -e "$ROOT/${3#*:}" ]; then /bin/cp "$ROOT/${3#*:}" "$ROOT/image-scheduler"; exit; fi
  if [ "$FAIL" = scheduler ]; then echo 'scheduler promotion rejected' >&2; exit 1; fi
  echo next > "$ROOT/image-scheduler";;
-"image tag forj.local/handoff:"*" shop-app")
+"image tag forj.local/"*" shop-app")
+ if [ -e "$ROOT/${3#*:}" ]; then /bin/cp "$ROOT/${3#*:}" "$ROOT/image-app"; exit; fi
+ if [ "$FAIL" = activation ]; then echo next > "$ROOT/image-app"; exit; fi
+ if [ "${EDIT_INPUTS:-}" = yes ]; then echo 'changed' > "$ROOT/deploy/production/.env"; fi
  echo 'HTTP promotion rejected' >&2
  exit 1;;
 "ps -q "*)
- if [ -e "$ROOT/restored" ]; then echo "$ID"; fi;;
+ : > "$ROOT/healthy-queried"
+ echo "$ID";;
 "exec forj-ingress ingress register "*shop-web:3000)
  test -e "$ROOT/restored"
  echo main > "$ROOT/route";;
 "stop $ID")
  test "$(/bin/cat "$ROOT/route")" = main;;
 "rm $ID") /bin/rm "$ROOT/candidate";;
-"image rm --force --no-prune forj.local/handoff:"*) :;;
+"image rm --force --no-prune forj.local/"*)
+ shift 4; for tag in "$@"; do /bin/rm -f "$ROOT/${tag#*:}"; done;;
 "compose --project-name shop --env-file /dev/null --file "*" up --detach --wait")
  for service in app worker scheduler; do
   test "$(/bin/cat "$ROOT/image-$service")" = old
@@ -114,20 +133,36 @@ case "$*" in
 esac
 `
 	for _, tc := range []struct {
-		failure string
-		corrupt bool
+		failure       string
+		corrupt       bool
+		rejectRestore bool
+		rejectBuild   bool
+		canonical     string
 	}{
-		{"scheduler", false},
-		{"promotion", false},
-		{"scheduler", true},
-		{"promotion", true},
+		{"scheduler", false, false, false, "old"},
+		{"promotion", false, false, false, "old"},
+		{"scheduler", true, false, false, "old"},
+		{"promotion", true, false, false, "old"},
+		{"promotion", false, true, false, "old"},
+		{"promotion", false, true, true, "old"},
+		{"activation", false, false, false, "old"},
+		{"promotion", false, false, false, "stale"},
+		{"promotion", false, false, false, "missing"},
+		{"promotion", false, false, false, "unverified"},
+		{"promotion", false, false, false, "edited-inputs"},
 	} {
-		t.Run(fmt.Sprintf("%s/restore-rejected=%t", tc.failure, tc.corrupt), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s/corrupt=%t/retag-rejected=%t/build-rejected=%t/tags=%s", tc.failure, tc.corrupt, tc.rejectRestore, tc.rejectBuild, tc.canonical), func(t *testing.T) {
 			root := t.TempDir()
 			t.Chdir(root)
 			t.Setenv("ROOT", root)
 			t.Setenv("PATH", root)
 			t.Setenv("FAIL", tc.failure)
+			if tc.canonical == "edited-inputs" {
+				t.Setenv("EDIT_INPUTS", "yes")
+			}
+			if tc.rejectRestore {
+				t.Setenv("REJECT_RESTORE", "yes")
+			}
 			t.Setenv("ID", strings.Repeat("a", 64))
 			write := func(name, body string) {
 				t.Helper()
@@ -160,9 +195,33 @@ esac
 				Apps: []string{"app", "worker", "scheduler"}, Binding: deploymentHeader + "old binding",
 				Manifest: deploymentHeader + "services:\n",
 			}
-			for _, service := range active.Apps {
+			builds := make(map[string]string)
+			var snapshot strings.Builder
+			for i, service := range active.Apps {
 				active.Manifest += fmt.Sprintf("  %s: {build: ./%s}\n", service, build)
 				write("image-"+service, "old")
+				builds[service] = strings.Repeat("b", 64)
+				image := strings.Repeat(string(rune('a'+i)), 64)
+				write("immutable-"+image, "old")
+				state := "exited"
+				if service == "app" {
+					state = "running"
+				}
+				_ = json.NewEncoder(&snapshot).Encode(map[string]string{"ID": service, "Service": service, "Project": "shop", "Build": builds[service], "Image": "sha256:" + image, "State": state, "Oneoff": "False"})
+			}
+			active.ID = buildSetID(builds)
+			if tc.canonical == "unverified" {
+				data := strings.Replace(snapshot.String(), strings.Repeat("b", 64), strings.Repeat("e", 64), 1)
+				snapshot.Reset()
+				snapshot.WriteString(data)
+			}
+			t.Setenv("SNAPSHOT", snapshot.String())
+			if tc.canonical == "missing" {
+				if err := os.Remove("image-worker"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				write("image-worker", tc.canonical)
 			}
 			next := active
 			next.Manifest = strings.ReplaceAll(active.Manifest, build, "image-rejected")
@@ -175,16 +234,25 @@ esac
 			}
 			restores := 0
 			run := func(_ context.Context, action string) error {
-				if action != "deploy" {
-					t.Fatalf("activated rejected images with %s", action)
+				if action == "deploy" {
+					if !tc.rejectRestore && tc.canonical != "unverified" {
+						t.Fatal("rebuilt instead of restoring verified immutable images")
+					}
+					if tc.rejectBuild {
+						return errors.New("saved rebuild rejected")
+					}
+					for _, service := range active.Apps {
+						write("image-"+service, "old")
+					}
+				} else if action != "up" {
+					t.Fatalf("unexpected activation action %s", action)
+				}
+				if tc.failure == "activation" && read("image-app") == "next" {
+					return errors.New("replacement failed")
 				}
 				restores++
-				scheduler := "old"
-				if tc.failure == "promotion" {
-					scheduler = "next"
-				}
-				if read("image-worker") != "next" || read("image-scheduler") != scheduler || read("image-app") != "old" {
-					t.Fatal("fixture did not partially replace canonical image tags")
+				if _, err := os.Stat("partial"); err != nil && !tc.rejectRestore && tc.canonical != "unverified" {
+					t.Fatal("fixture did not verify partial image promotion before recovery")
 				}
 				for name, body := range active.descriptors() {
 					if read(filepath.Join(deploymentDir, name)) != strings.TrimSpace(body) {
@@ -192,7 +260,9 @@ esac
 					}
 				}
 				for _, service := range active.Apps {
-					write("image-"+service, "old")
+					if read("image-"+service) != "old" {
+						t.Fatalf("recovery did not restore the exact previous %s image", service)
+					}
 				}
 				write("restored", "")
 				return nil
@@ -203,15 +273,33 @@ esac
 			if tc.failure == "promotion" {
 				cause = "HTTP promotion rejected"
 			}
+			if tc.failure == "activation" {
+				cause = "replacement failed"
+			}
 			if err == nil || !strings.Contains(err.Error(), cause) {
 				t.Fatalf("lost promotion failure: %v", err)
 			}
-			if tc.corrupt {
-				if restores != 0 || !strings.Contains(err.Error(), "restore last healthy release") || !strings.Contains(err.Error(), "has changed") || read("route") != "handoff" {
+			if tc.corrupt || tc.rejectBuild || tc.canonical == "edited-inputs" {
+				want := "has changed"
+				if tc.rejectBuild {
+					want = "saved rebuild rejected"
+				}
+				if tc.canonical == "edited-inputs" {
+					want = "settings have changed"
+				}
+				if restores != 0 || !strings.Contains(err.Error(), "restore last healthy release") || !strings.Contains(err.Error(), want) || read("route") != "handoff" {
 					t.Fatalf("unsafe recovery from altered saved artifacts: restores=%d, err=%v", restores, err)
 				}
 				if _, err := os.Stat("candidate"); err != nil {
 					t.Fatalf("removed serving candidate after recovery failed: %v", err)
+				}
+				if _, err := os.Stat("healthy-queried"); !os.IsNotExist(err) {
+					t.Fatal("a healthy original HTTP service masked incomplete sibling recovery")
+				}
+				for _, ref := range strings.Fields(read("retained")) {
+					if _, statErr := os.Stat(strings.TrimPrefix(ref, "forj.local/recovery:")); statErr != nil || !strings.Contains(err.Error(), ref) {
+						t.Fatalf("lost retained original image reference %s", ref)
+					}
 				}
 				return
 			}
@@ -231,6 +319,220 @@ esac
 			}
 			if read("recreated-worker") != "old" {
 				t.Fatal("saved-release up recreated the worker from rejected code")
+			}
+			if tc.canonical == "unverified" {
+				if _, err := os.Stat("retained"); !os.IsNotExist(err) {
+					t.Fatal("retained an image from an unverified live release")
+				}
+			}
+		})
+	}
+}
+
+// TestRetainHandoffImages accepts only consistent immutable images from every container of the saved release.
+func TestRetainHandoffImages(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	const docker = `#!/bin/sh
+set -eu
+test "$1 $2" = '--host ssh://fixture' || exit 2
+shift 2
+case "$1 $2" in
+"ps -aq") test "$MODE" != ps-error || exit 1; test "$MODE" != missing || exit; echo 'worker app';;
+"inspect --type")
+ echo inspect >> queries
+ test "$MODE" != inspect-error || exit 1
+ echo "$SNAPSHOT";;
+"image tag")
+ case "$3" in sha256:*) ;; *) echo 'mutable source rejected' >&2; exit 3;; esac
+ test "$3" != "$FAIL" || { echo 'cannot retain image' >&2; exit 1; }
+ printf '%s' "$3" > "${4#*:}";;
+"image rm")
+ shift 4
+ for tag in "$@"; do /bin/rm "${tag#*:}"; done;;
+*) exit 3;;
+esac`
+	for _, mode := range []string{"valid", "replicas", "mixed-images", "mixed-builds", "incomplete", "missing", "ps-error", "inspect-error", "malformed", "bad-image", "bad-digest", "foreign", "oneoff", "legacy", "unknown-service", "tag-worker", "tag-app"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("PATH", dir)
+			t.Setenv("MODE", mode)
+			t.Setenv("FAIL", "")
+			builds := map[string]string{"worker": strings.Repeat("a", 64), "app": strings.Repeat("b", 64)}
+			release := deploymentRelease{Project: "shop", Apps: []string{"app", "worker"}, ID: buildSetID(builds)}
+			rows := []map[string]string{
+				{"ID": "worker", "Service": "worker", "Project": "shop", "Build": builds["worker"], "Image": "sha256:" + strings.Repeat("c", 64), "State": "exited", "Oneoff": "False"},
+				{"ID": "app", "Service": "app", "Project": "shop", "Build": builds["app"], "Image": "sha256:" + strings.Repeat("d", 64), "State": "running", "Oneoff": "False"},
+			}
+			switch mode {
+			case "legacy":
+				release.ID = ""
+			case "replicas":
+				rows = append(rows, rows[0])
+			case "mixed-images", "mixed-builds":
+				replica := make(map[string]string)
+				for k, v := range rows[0] {
+					replica[k] = v
+				}
+				key := "Image"
+				value := "sha256:" + strings.Repeat("e", 64)
+				if mode == "mixed-builds" {
+					key = "Build"
+					value = strings.Repeat("e", 64)
+				}
+				replica[key] = value
+				rows = append(rows, replica)
+			case "incomplete":
+				rows = rows[:1]
+			case "bad-image":
+				rows[0]["Image"] = "shop-worker"
+			case "bad-digest":
+				rows[0]["Image"] = "sha256:abc"
+			case "foreign":
+				rows[0]["Project"] = "other"
+			case "oneoff":
+				rows[0]["Oneoff"] = "True"
+			case "tag-worker", "tag-app":
+				t.Setenv("FAIL", rows[map[string]int{"tag-worker": 0, "tag-app": 1}[mode]]["Image"])
+			}
+			var snapshot strings.Builder
+			for _, row := range rows {
+				if err := json.NewEncoder(&snapshot).Encode(row); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "malformed" {
+				snapshot.Reset()
+				snapshot.WriteString("not-json")
+			}
+			t.Setenv("SNAPSHOT", snapshot.String())
+			if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"--host", "ssh://fixture"}
+			images := []handoffImage{{service: "worker"}, {service: "app"}}
+			if mode == "unknown-service" {
+				images = append(images, handoffImage{service: "other"})
+			}
+			saved, err := release.retainHandoffImages(t.Context(), args, images)
+			valid := mode == "valid" || mode == "replicas"
+			if valid {
+				if err != nil || len(saved) != 2 {
+					t.Fatalf("did not retain verified images: %v, %v", saved, err)
+				}
+				for i, image := range saved {
+					raw, err := os.ReadFile(strings.TrimPrefix(image.tag, "forj.local/recovery:"))
+					if err != nil || string(raw) != rows[i]["Image"] {
+						t.Fatalf("retained wrong image: %s, %v", raw, err)
+					}
+				}
+				removeHandoffImages(t.Context(), args, saved)
+			} else if err == nil || len(saved) != 0 {
+				t.Fatalf("accepted unverified images: %v, %v", saved, err)
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range entries {
+				if entry.Name() != "docker" && entry.Name() != "queries" {
+					t.Fatalf("retained reference leaked: %s", entry.Name())
+				}
+			}
+			queries, _ := os.ReadFile("queries")
+			if mode != "missing" && mode != "ps-error" && mode != "legacy" && string(queries) != "inspect\n" {
+				t.Fatalf("expected one batched image inspection, got %s", queries)
+			}
+		})
+	}
+}
+
+// TestHandoffRecoveryFallback preserves the recovery deadline and rechecks saved inputs before rebuilding.
+func TestHandoffRecoveryFallback(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	for _, mode := range []string{"retag-failed", "up-failed", "double-failure", "edited-inputs", "edited-build"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("PATH", dir)
+			if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			status := "0"
+			if mode == "retag-failed" {
+				status = "1"
+			}
+			if err := os.WriteFile("docker", []byte("#!/bin/sh\nexit "+status+"\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			build := rollbackFixtureImage()
+			buildDir := filepath.Join(deploymentDir, build)
+			if err := os.MkdirAll(buildDir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			for name, body := range map[string]string{"Dockerfile": "FROM scratch", "app": "binary"} {
+				if err := os.WriteFile(filepath.Join(buildDir, name), []byte(body), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			release := deploymentRelease{Project: "shop", Apps: []string{"app"}, Inputs: fixtureReleaseInputs(t), Manifest: deploymentHeader + "services:\n  app: {build: ./" + build + "}\n", Binding: deploymentHeader}
+			images := []handoffImage{{service: "app", tag: "forj.local/recovery:original"}}
+			var deadline time.Time
+			builds := 0
+			upFailure := errors.New("original image start failed")
+			buildFailure := errors.New("saved source build failed")
+			run := func(ctx context.Context, action string) error {
+				got, ok := ctx.Deadline()
+				if !ok || !got.Equal(deadline) || time.Until(got) > 3*time.Minute {
+					t.Fatal("fallback extended or dropped the original recovery deadline")
+				}
+				if action == "up" {
+					if mode == "edited-inputs" {
+						if err := os.WriteFile(filepath.Join(deploymentDir, ".env"), []byte("changed"), 0600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if mode == "edited-build" {
+						if err := os.WriteFile(filepath.Join(buildDir, "app"), []byte("changed"), 0600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					return upFailure
+				}
+				if action != "deploy" {
+					t.Fatalf("unexpected fallback action %s", action)
+				}
+				builds++
+				if mode == "double-failure" {
+					return buildFailure
+				}
+				return nil
+			}
+			err := release.restore(t.Context(), func(ctx context.Context, _ string) error {
+				deadline, _ = ctx.Deadline()
+				return release.restoreHandoffImages(ctx, nil, images, run)
+			})
+			switch mode {
+			case "edited-inputs":
+				if builds != 0 || !errors.Is(err, upFailure) || !strings.Contains(err.Error(), "settings have changed") {
+					t.Fatalf("rebuilt unreviewed settings: builds=%d, err=%v", builds, err)
+				}
+			case "edited-build":
+				if builds != 0 || !errors.Is(err, upFailure) || !strings.Contains(err.Error(), "has changed") {
+					t.Fatalf("rebuilt altered saved inputs: builds=%d, err=%v", builds, err)
+				}
+			case "double-failure":
+				if builds != 1 || !errors.Is(err, upFailure) || !errors.Is(err, buildFailure) {
+					t.Fatalf("lost recovery failures: builds=%d, err=%v", builds, err)
+				}
+			default:
+				if builds != 1 || err != nil {
+					t.Fatalf("saved-source fallback did not recover: builds=%d, err=%v", builds, err)
+				}
 			}
 		})
 	}

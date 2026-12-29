@@ -185,6 +185,112 @@ func (s deploymentStack) handoffImages(next deploymentRelease) ([]handoffImage, 
 	return append(images, handoffImage{project.DefaultAppName, app}), tags
 }
 
+// retainHandoffImages pins verified container image IDs because Compose tags can change independently of the live release.
+func (r deploymentRelease) retainHandoffImages(ctx context.Context, args []string, images []handoffImage) ([]handoffImage, error) {
+	if !validDockerID(r.ID) {
+		return nil, errors.New("previous release has no verified build identity")
+	}
+	ids, err := proxyDocker(ctx, args, "ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project="+r.Project,
+		"--filter", "label=com.docker.compose.oneoff=False")
+	if err != nil || ids == "" {
+		return nil, errors.Join(err, errors.New("previous release containers are unavailable"))
+	}
+	const format = `{"image":{{json .Image}},` +
+		`"project":{{json (index .Config.Labels "com.docker.compose.project")}},` +
+		`"service":{{json (index .Config.Labels "com.docker.compose.service")}},` +
+		`"build":{{json (index .Config.Labels "dev.goforj.build")}},` +
+		`"state":{{json .State.Status}},` +
+		`"oneoff":{{json (index .Config.Labels "com.docker.compose.oneoff")}}}`
+	query := append([]string{"inspect", "--type", "container", "--format", format, "--"}, strings.Fields(ids)...)
+	raw, err := proxyDocker(ctx, args, query...)
+	if err != nil {
+		return nil, err
+	}
+	var services []serviceStatus
+	byService := make(map[string]string)
+	for line := range strings.Lines(raw) {
+		var row struct{ Image, Project, Service, Build, State, Oneoff string }
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			return nil, err
+		}
+		digest, ok := strings.CutPrefix(row.Image, "sha256:")
+		if row.Project != r.Project || row.Oneoff != "False" || !ok || !validDockerID(digest) ||
+			byService[row.Service] != "" && byService[row.Service] != row.Image {
+			return nil, errors.New("previous release container images are inconsistent")
+		}
+		byService[row.Service] = row.Image
+		services = append(services, serviceStatus{Service: row.Service, State: row.State, build: row.Build})
+	}
+	if id, state := r.identifyRelease(services); state != "" || id != r.ID {
+		return nil, errors.New("previous release container identities do not match the saved release")
+	}
+	var previous []handoffImage
+	for _, image := range images {
+		if byService[image.service] == "" {
+			removeHandoffImages(ctx, args, previous)
+			return nil, fmt.Errorf("previous release has no verified image for %s", image.service)
+		}
+		saved := handoffImage{service: image.service, tag: "forj.local/recovery:" + rand.Text()}
+		if _, err := proxyDocker(ctx, args, "image", "tag", byService[image.service], saved.tag); err != nil {
+			removeHandoffImages(ctx, args, previous)
+			return nil, fmt.Errorf("retain previous image for %s: %w", image.service, err)
+		}
+		previous = append(previous, saved)
+	}
+	return previous, nil
+}
+
+// restoreHandoffImages prefers verified original images and rebuilds checked saved inputs if image restoration fails.
+func (r deploymentRelease) restoreHandoffImages(ctx context.Context, args []string, images []handoffImage, run releaseRunner) error {
+	if len(images) == 0 {
+		return run(ctx, "deploy")
+	}
+	stack := deploymentStack{Name: r.Project}
+	err := stack.promoteHandoff(ctx, args, images)
+	if err == nil {
+		err = run(ctx, "up")
+	}
+	if err == nil {
+		return nil
+	}
+	// Reuse the original recovery deadline and recheck inputs before a fallback build.
+	fallback := r.checkInputs()
+	if fallback == nil {
+		fallback = r.checkBuildFiles()
+	}
+	if fallback == nil {
+		fallback = run(ctx, "deploy")
+	}
+	if fallback != nil {
+		return errors.Join(err, fallback)
+	}
+	return nil
+}
+
+// finishHandoffRecovery preserves exact image references whenever recovery cannot complete safely.
+func finishHandoffRecovery(ctx context.Context, args []string, images []handoffImage, activationErr error) error {
+	if errors.Is(activationErr, errRecoveryIncomplete) && len(images) > 0 {
+		var refs []string
+		for _, image := range images {
+			refs = append(refs, image.service+"="+image.tag)
+		}
+		return errors.Join(activationErr, fmt.Errorf("retained previous images on the Docker host: %s", strings.Join(refs, ", ")))
+	}
+	removeHandoffImages(ctx, args, images)
+	return activationErr
+}
+
+// removeHandoffImages releases retained image references after promotion or recovery finishes.
+func removeHandoffImages(ctx context.Context, args []string, images []handoffImage) {
+	var tags []string
+	for _, image := range images {
+		tags = append(tags, image.tag)
+	}
+	if len(tags) > 0 {
+		removeHandoffTags(ctx, args, tags...)
+	}
+}
+
 // promoteHandoff makes each checked image available to Compose without another build.
 func (s deploymentStack) promoteHandoff(ctx context.Context, args []string, images []handoffImage) error {
 	for _, image := range images {
@@ -215,6 +321,9 @@ func (s deploymentStack) replaceBehindHandoff(ctx context.Context, args []string
 	}
 	activationErr := activate()
 	if activationErr != nil {
+		if errors.Is(activationErr, errRecoveryIncomplete) {
+			return fmt.Errorf("%w\nKept %s for HTTPS until recovery completes", activationErr, name)
+		}
 		// A failed activation may have restored the old release. A TCP listener alone is not readiness.
 		ready, err := proxyDocker(ctx, args, "ps", "-q",
 			"--filter", "label=com.docker.compose.project="+s.Name,

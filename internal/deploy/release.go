@@ -24,6 +24,8 @@ import (
 
 const releaseHistoryPath = "_data/forj/production-releases.json"
 
+var errRecoveryIncomplete = errors.New("last healthy release recovery is incomplete")
+
 // deploymentRelease stores generated descriptors only. Credentials remain in the operator's environment.
 type deploymentRelease struct {
 	ID         string `json:",omitempty"`
@@ -259,19 +261,28 @@ func (r deploymentRelease) restore(ctx context.Context, run releaseRunner) error
 	// The caller still holds the deployment lock until this bounded repair finishes.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
 	defer cancel()
-	// Always rebuild from the saved manifest, even if activation reused a handoff image.
+	// The runner rebuilds saved inputs unless activation retained the original images for recovery.
 	return run(ctx, "deploy")
 }
 
 // deploy leaves the previous bundle usable when ingress rejects a candidate before Compose starts.
 func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *deploymentStack, next deploymentRelease, verbose bool, run releaseRunner) error {
 	started := false
-	err := stack.activateRouted(ctx, args, h.Active, next, verbose, func(images []handoffImage, prepared *exec.Cmd) error {
+	err := stack.activateRouted(ctx, args, h.Active, next, verbose, func(images []handoffImage, prepared *exec.Cmd) (activationErr error) {
 		action := "deploy"
+		recoverRun := run
 		if len(images) > 0 {
+			if h.Active.compatible(next) {
+				// Unverified or incomplete live identities use the checked saved-source recovery path.
+				previous, _ := h.Active.retainHandoffImages(ctx, args, images)
+				defer func() { activationErr = finishHandoffRecovery(ctx, args, previous, activationErr) }()
+				recoverRun = func(ctx context.Context, _ string) error {
+					return h.Active.restoreHandoffImages(ctx, args, previous, run)
+				}
+			}
 			// A failed promotion can leave only some Compose tags pointing at the new release.
 			if err := stack.promoteHandoff(ctx, args, images); err != nil {
-				return h.recoverActivation(ctx, next, run, err)
+				return h.recoverActivation(ctx, next, recoverRun, err)
 			}
 			action = "up"
 		}
@@ -280,7 +291,7 @@ func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *dep
 			return activateDeployment(prepared, verbose)
 		}
 		err := run(ctx, action)
-		return h.recoverActivation(ctx, next, run, err)
+		return h.recoverActivation(ctx, next, recoverRun, err)
 	})
 	if err != nil && !started && h.Active.sameTarget(next) {
 		return errors.Join(err, h.Active.writeDescriptors())
@@ -295,7 +306,7 @@ func (h deploymentHistory) recoverActivation(ctx context.Context, next deploymen
 	}
 	deploymentProgress.Actionf("Restoring the last healthy release of %s", next.Project)
 	if recovery := h.Active.restore(ctx, run); recovery != nil {
-		return errors.Join(err, fmt.Errorf("restore last healthy release: %w", recovery))
+		return errors.Join(err, errRecoveryIncomplete, fmt.Errorf("restore last healthy release: %w", recovery))
 	}
 	return fmt.Errorf("%w\nRestored the last healthy release of %s", err, next.Project)
 }
