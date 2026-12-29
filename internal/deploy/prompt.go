@@ -108,9 +108,9 @@ func (c *Cmd) askDestination(ctx context.Context, name string, web bool, in io.R
 		break
 	}
 	if web {
-		fmt.Fprintln(out, "For public HTTPS, point DNS at this host and open ports 80 and 443.")
+		fmt.Fprintln(out, "For public HTTPS, point DNS at this host and open ports 80 and 443. Let's Encrypt is the default.")
 		for {
-			domain, err := ask("Public domain for Let's Encrypt HTTPS (Enter to keep private)")
+			domain, err := ask("Public domain for HTTPS (Enter to keep private)")
 			if err != nil {
 				return err
 			}

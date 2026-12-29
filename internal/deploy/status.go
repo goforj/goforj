@@ -450,7 +450,7 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 		if s.Certificate != nil {
 			fmt.Fprintf(out, "TLS      %s · expires %s\n", s.Certificate.Issuer, s.Certificate.Expires.UTC().Format(time.RFC3339))
 		} else if s.Ingress == "managed" && !s.needsRouteRepair() {
-			fmt.Fprintln(out, "TLS      certificate unavailable. Check DNS and ports 80 and 443, then retry forj deploy:status")
+			fmt.Fprintln(out, "TLS      certificate unavailable. Run docker logs --tail 50 forj-ingress on the Docker host, then retry forj deploy:status")
 		}
 	} else if !s.noHTTP && s.Ingress != "loopback" {
 		fmt.Fprintln(out, "Ingress ", s.Ingress)

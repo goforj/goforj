@@ -358,7 +358,7 @@ func (c Cmd) report(ctx context.Context, plan *deploymentPlan, engine deployment
 				deploymentProgress.Infof("Verified App readiness through the reconnected HTTPS route")
 			}
 		} else if !stack.legacyProxy {
-			deploymentProgress.Infof("Certificate not verified yet. Check DNS, ports 80 and 443, and forj deploy:status.")
+			deploymentProgress.Infof("Certificate not verified yet. Run forj deploy:status here or docker logs --tail 50 forj-ingress on the Docker host.")
 		}
 		deploymentProgress.Infof("Check public access with curl -fsS https://%s/-/ready", stack.Domain)
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"goforj.dev/console"
 	"goforj.dev/internal/testkit"
 )
 
@@ -96,6 +97,31 @@ echo "$RESPONSE"`
 	args := string(raw)
 	if !strings.Contains(args, "--noproxy\n*\n--resolve\nshop.test:443:127.0.0.1\n") || !strings.HasSuffix(args, "https://shop.test/-/ready\n") {
 		t.Fatalf("probe left the local proxy: %s", args)
+	}
+}
+
+// TestDeploymentCertificateUnavailableReport gives provider-neutral diagnostics when TLS is not ready.
+func TestDeploymentCertificateUnavailableReport(t *testing.T) {
+	var out strings.Builder
+	original := deploymentProgress
+	t.Cleanup(func() { deploymentProgress = original })
+	deploymentProgress = console.New(console.Config{Stdout: &out, Stderr: &out})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	stack := deploymentStack{Name: "shop", Domain: "shop.test", proxyEngine: "native"}
+	if err := (Cmd{}).report(ctx, &deploymentPlan{deploymentStack: &stack}, deploymentEngine{}); err != nil {
+		t.Fatal(err)
+	}
+	raw := out.String()
+	for _, want := range []string{"Certificate not verified yet", "forj deploy:status", "docker logs --tail 50 forj-ingress on the Docker host"} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("missing %q in %s", want, raw)
+		}
+	}
+	for _, unwanted := range []string{"Check DNS", "ports 80 and 443", "TLS verified", "issuance", "/etc/forj/ingress.yml"} {
+		if strings.Contains(raw, unwanted) {
+			t.Fatalf("unexpected %q in %s", unwanted, raw)
+		}
 	}
 }
 
@@ -235,7 +261,7 @@ func TestDeploymentRecoveryHints(t *testing.T) {
 func TestDeploymentIngressHints(t *testing.T) {
 	for _, tc := range []struct {
 		ingress, upstream string
-		repair, dns       bool
+		repair, logs      bool
 	}{
 		{"unavailable", "", true, false},
 		{"managed", "shop-handoff:3000", true, false},
@@ -248,13 +274,14 @@ func TestDeploymentIngressHints(t *testing.T) {
 			s.print(&out, []string{"app"})
 			if strings.Contains(out.String(), "Repair   forj deploy") != tc.repair ||
 				strings.Contains(out.String(), "forj use production up") == tc.repair ||
-				strings.Contains(out.String(), "ports 80 and 443") != tc.dns {
+				strings.Contains(out.String(), "docker logs --tail 50 forj-ingress on the Docker host") != tc.logs ||
+				strings.Contains(out.String(), "ports 80 and 443") {
 				t.Fatal(out.String())
 			}
 			s.Certificate = &deploymentCertificate{Issuer: "Lab CA"}
 			out.Reset()
 			s.print(&out, []string{"app"})
-			if strings.Contains(out.String(), "ports 80 and 443") || !strings.Contains(out.String(), "Lab CA") {
+			if strings.Contains(out.String(), "docker logs --tail 50 forj-ingress") || !strings.Contains(out.String(), "Lab CA") {
 				t.Fatal(out.String())
 			}
 		})

@@ -79,7 +79,8 @@ func TestDeploymentPrompt(t *testing.T) {
 		if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%q: %v", tc.input, err)
 		}
-		if strings.Contains(out.String(), "point DNS") != strings.Contains(out.String(), "Public domain") {
+		if strings.Contains(out.String(), "point DNS") != strings.Contains(out.String(), "Public domain for HTTPS") ||
+			strings.Contains(out.String(), "Public domain") != strings.Contains(out.String(), "Let's Encrypt is the default") {
 			t.Fatalf("unexpected HTTPS guidance: %s", out.String())
 		}
 		if !tc.web && strings.Contains(out.String(), "Public domain") || strings.Contains(tc.input, "SHOP") && c.Domain != "shop.example.com" {

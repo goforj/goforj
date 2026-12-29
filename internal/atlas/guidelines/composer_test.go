@@ -25,6 +25,7 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 		"forj deploy --domain NAME --ingress native",
 		"forj deploy --domain NAME --ingress pooled",
 		"forj-ingress-data",
+		"/etc/forj/ingress.yml",
 		"forj use production --help",
 		"forj use production ps",
 		"forj host:provision USER@HOST --dry-run",

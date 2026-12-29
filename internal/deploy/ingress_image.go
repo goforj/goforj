@@ -19,15 +19,15 @@ type ingressModule struct {
 // Keep the HTTPS and transport builds on one revision until there is a native release.
 var nativeIngress = ingressModule{
 	path:    "github.com/goforj/ingress",
-	version: "v0.1.1-0.20261226215207-9076d9128191",
-	sum:     "h1:TKjf7j2vONGuOFJoFyccK8htuY7nSdX7660anTmd1cM=",
-	modSum:  "h1:K8/hUQFD3WWThBoD2u8A+PMd6wUY1X00upJxTMs6zpI=",
+	version: "v0.1.1-0.20261229023119-5e4b50079f41",
+	sum:     "h1:xTCJtToyYe+PEm865t50C8BtbbFVUhOJGPHKdmpw75o=",
+	modSum:  "h1:+HmuhSdsl3E4YqyS4TzlhP6IyRBwIM7EjIGlv/luL/Y=",
 }
 
 var pooledIngress = ingressModule{
 	path:    "github.com/goforj/ingress/pooled",
-	version: "v0.0.0-20261226215207-9076d9128191",
-	sum:     "h1:eF9bbN3w8W0WxEP1YdC3RSCCpg9+z7DkQMXFih+bFSo=",
+	version: "v0.0.0-20261229023119-5e4b50079f41",
+	sum:     "h1:r+ycVtwfsG86mDtRE3FlpVeMH9oUlwgPUb6KrgmmJeg=",
 	modSum:  "h1:sOT1+dRj9M+zurOxASHniSb6y3pGnfqGhGnGaCoUj2Y=",
 }
 

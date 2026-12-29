@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -466,7 +467,8 @@ esac`
 	stack := handoffStack()
 	start := time.Now()
 	err := stack.prepareProxy(ctx, nil, "amd64")
-	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "ingress did not start") || time.Since(start) > 2*time.Second {
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "ingress did not start") ||
+		!strings.Contains(err.Error(), "docker logs --tail 50 forj-ingress on the Docker host") || time.Since(start) > 2*time.Second {
 		t.Fatalf("Docker readiness cancellation: elapsed=%s, error=%v", time.Since(start), err)
 	}
 	if _, err := os.Stat("probing"); err != nil {
@@ -724,6 +726,51 @@ esac`
 				t.Fatal("unexpected new proxy")
 			}
 		})
+	}
+}
+
+// TestSharedProxyHostConfig mounts operator TLS files only for managed Go ingress on the selected daemon.
+func TestSharedProxyHostConfig(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	for _, host := range []string{"", "ssh://ops@lab"} {
+		for _, owner := range []string{"go-v1", "nginx-v1", "v1"} {
+			for _, pooled := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/%t", host, owner, pooled), func(t *testing.T) {
+					dir := t.TempDir()
+					t.Chdir(dir)
+					t.Setenv("PATH", dir)
+					t.Setenv("CLOUDFLARE_API_TOKEN", "host-secret-must-not-be-forwarded")
+					if err := os.WriteFile("docker", []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > args\n"), 0700); err != nil {
+						t.Fatal(err)
+					}
+					var args []string
+					if host != "" {
+						args = []string{"--host", host}
+					}
+					p := sharedProxy{name: proxyContainer, owner: owner, pooled: pooled}
+					if err := p.launch(t.Context(), args, "test-image"); err != nil {
+						t.Fatal(err)
+					}
+					data, err := os.ReadFile("args")
+					if err != nil {
+						t.Fatal(err)
+					}
+					raw := string(data)
+					mounts := 0
+					if owner == "go-v1" {
+						mounts = 2
+					}
+					if strings.Count(raw, "/etc/forj") != mounts ||
+						strings.Contains(raw, "-v\n/etc/forj:/etc/forj:ro\n") != (owner == "go-v1") ||
+						strings.Contains(raw, "host-secret") || strings.Contains(raw, "CLOUDFLARE_API_TOKEN") ||
+						host != "" && !strings.HasPrefix(raw, "--host\n"+host+"\nrun\n") {
+						t.Fatalf("unexpected launch arguments: %s", raw)
+					}
+				})
+			}
+		}
 	}
 }
 

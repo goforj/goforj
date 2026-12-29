@@ -453,3 +453,13 @@ A test build reused the certificate volume. It shortened the wait for the first 
 The certificate serial number changed. In `forj deploy:status`, the expiry advanced from 23:51:26 to 23:55:28 UTC on March 28, 2027. Ingress scheduled the next renewal for about 60 days later.
 
 The standard image loaded the renewed certificate on restart. A repeat `forj deploy` kept both containers and the renewed certificate. After `forj deploy:unroute`, Ingress refused TLS for that name and the App stayed healthy. The test removed the DNS record, containers, networks, volumes and temporary image.
+
+### Host TLS policy and image recovery
+
+The [CertMagic preview](https://github.com/goforj/ingress/commit/5e4b50079f418e4969d5f5e1b693a10bdd039f21) replaces the certificate manager used in the public renewal test above. Both Go images passed automatic HTTPS, forced HTTP-01 and TLS-ALPN-01, and certificate rotation against an isolated private CA. An invalid key left the last good certificate serving traffic. The standard build renewed a five-minute certificate after a restart. A separate TLS 1.3 test resumed a session and verified that the same client could no longer reconnect after withdrawal.
+
+With Cloudflare and Let's Encrypt staging, a temporary hostname passed DNS-01. The client verified the hostname and chain against the staging roots. A restart reused the same certificate, and no challenge records remained. The [four-proxy comparison](https://github.com/goforj/ingress/blob/b252d2c041df15453c7a3414388fda7ba58c2dff/bench/records/certmagic-pooled/comparison.md) used supplied PEM files so certificate issuance was outside the timed workload.
+
+The CLI built the native and pooled images from independently verified Go modules at the same revision. The offline port bundles contained Linux binaries for the requested AMD64 and ARM64 architectures.
+
+The local Compose test served 1,706 HTTPS responses per Project while two Projects shared the proxy. After a forced image promotion failure, recreating the second App used its original image ID. The test also recovered an interrupted rollback with a stopped sibling, blocked changes from a stale checkout and withdrew HTTPS and TCP independently. The public demo kept its existing proxy throughout these checks.

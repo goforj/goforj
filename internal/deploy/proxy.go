@@ -145,6 +145,8 @@ func (p sharedProxy) launch(ctx context.Context, dockerArgs []string, image stri
 	args := []string{"run", "-d", "--pull=never", "--name", p.name, "--label", proxyOwner + "=" + p.owner,
 		"--restart", "unless-stopped", "-p", "80:80", "-p", "443:443", "-v", "forj-ingress-data:/data"}
 	if p.owner == "go-v1" {
+		// Docker creates an absent source root-owned on the daemon host; operators control secret file permissions.
+		args = append(args, "-v", "/etc/forj:/etc/forj:ro")
 		// Allow the native server's 30-second drain to finish before Docker kills it.
 		args = append(args, "--stop-timeout", "35")
 	}
@@ -267,7 +269,7 @@ func waitProxyHealth(ctx context.Context, probe func(context.Context) error) err
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("ingress did not start: %w", errors.Join(err, ctx.Err()))
+			return fmt.Errorf("ingress did not start: %w\nRun docker logs --tail 50 forj-ingress on the Docker host", errors.Join(err, ctx.Err()))
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
