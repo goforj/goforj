@@ -8,7 +8,7 @@ import (
 	"goforj.dev/internal/provision"
 )
 
-// HostProvisionCmd prepares a fresh host independently of any Project.
+// HostProvisionCmd prepares Docker and Compose independently of any Project.
 type HostProvisionCmd struct {
 	Host              string
 	DryRun            bool
@@ -17,15 +17,18 @@ type HostProvisionCmd struct {
 
 // Define exposes privileged login changes separately from package installation.
 func (c *HostProvisionCmd) Define(cmd *command.Command) {
-	cmd.Name("host:provision").Summary("Set up Docker over SSH on Debian 13 or Ubuntu 24.04")
+	cmd.Name("host:provision").Summary("Set up Docker and Compose over SSH on Debian 13 or Ubuntu 24.04")
 	cmd.Description(`Inspect the host first, then omit --dry-run to apply the plan.
   forj host:provision deploy@server.example.com --dry-run
 
-Installation requires root or passwordless sudo. To provision and deploy from
-the Project root in one command, run forj deploy --host deploy@server.example.com --provision.`)
+Installation requires root or passwordless sudo. If Docker already works,
+GoForj can install just the Compose plugin without changing group membership.
+
+To set up a new server and deploy from your Project in one step, run
+  forj deploy --host root@server.example.com --provision`)
 	cmd.Arg(&c.Host).Help("SSH destination [user@]host[:port]")
 	cmd.Flag(&c.DryRun).Help("Inspect the host and show the installation plan without changing it")
-	cmd.Flag(&c.GrantDockerAccess).Help("Add the SSH user to the docker group during installation (root-equivalent access)")
+	cmd.Flag(&c.GrantDockerAccess).Help("Add the SSH user to the docker group when installing the engine (root-equivalent access)")
 }
 
 // Run uses the same SSH identity and configuration as Docker deployments.

@@ -143,7 +143,7 @@ to withdraw HTTPS. Switching to --ingress loopback keeps a saved domain public.`
 	cmd.Flag(&c.Domain).Help("Serve the default App over HTTPS on ports 80 and 443")
 	cmd.Flag(&c.Ingress).In("loopback", "external", "native", "pooled").Help("Set HTTP routing or require a specific HTTPS engine")
 	deploymentPublishFlag(cmd, &c.Publish)
-	cmd.Flag(&c.Provision).Help("With --host, install Docker if needed")
+	cmd.Flag(&c.Provision).Help("With --host, install Docker or a missing Compose plugin")
 	cmd.Flag(&c.GrantDockerAccess).Help("With --provision, grant root-equivalent Docker access")
 	cmd.Flag(&c.JSON).Help("Write JSON to stdout and progress to stderr")
 	cmd.Flag(&c.Verbose).Help("Show Docker output and logs when readiness fails")

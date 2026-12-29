@@ -30,6 +30,7 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 		"forj use production --help",
 		"forj use production ps",
 		"forj host:provision USER@HOST --dry-run",
+		"Installing just the Compose plugin leaves Docker access unchanged",
 		"Inspect `.goforj.yml`",
 		"The `forj` binary you invoke runs the command.",
 		"The App uses the dependencies in `go.mod`.",

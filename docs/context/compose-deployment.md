@@ -15,7 +15,7 @@ The wizard suggests `example.com/shop` as the module path. Edit it to match your
 | SSH host | Use the Docker context shown in the prompt. | An SSH destination such as `deploy@shop.example.com`. |
 | Public domain (default HTTP App only) | Keep HTTP private on the Docker host. | A hostname such as `shop.example.com` for managed HTTPS. |
 
-On a supported fresh SSH host, review the Docker installation plan and confirm it to continue. Adding your login to the Docker group grants root-equivalent access.
+On a supported SSH host, review the installation plan before you approve it. GoForj can [set up Docker](#prepare-a-fresh-host) or [add just the Compose plugin](#add-compose-to-a-running-docker-host). Adding your login to the Docker group grants root-equivalent access.
 
 For private HTTP, start the printed SSH tunnel if needed, then open the link. A Web UI links to its homepage. For an API without a Web UI, look for `"status":"ready"` at `/-/ready`. For public HTTPS, run the printed `curl` command to verify access from outside the host.
 
@@ -387,7 +387,7 @@ forj deploy --host root@shop.example.com --provision
 
 For a dedicated account with passwordless sudo, add `--grant-docker-access` to grant root-equivalent access through the Docker group. GoForj requires an explicit `--host` for provisioning. Subsequent deploys need only `forj deploy`.
 
-The check reports the distribution, architecture and proposed installation. On Debian 13, a host with the distribution’s `docker-cli` package and no local runtime or Docker data can keep its client tools. GoForj installs the missing engine and any missing Buildx or Compose packages. If the login can already use Docker and Compose, the command reports that the host is ready. If it detects existing runtime files, missing Compose or an inaccessible daemon, resolve that installation separately.
+The check reports the distribution, architecture and proposed installation. On Debian 13, a host with the distribution's `docker-cli` package and no local runtime or Docker data can keep its client tools. GoForj installs the missing engine and any missing Buildx or Compose packages. If your login can already use Docker and Compose, the command reports that the host is ready. If the daemon is inaccessible or GoForj finds an incomplete runtime, fix that installation first.
 
 For a dedicated deployment account with passwordless sudo, the following command installs Docker Engine, Buildx and Compose through the distribution's apt repositories. It enables Docker at boot and adds the SSH account to the Docker group. Membership gives the account root-equivalent access.
 
@@ -396,6 +396,18 @@ forj host:provision deploy@shop.example.com --grant-docker-access
 ```
 
 For a root SSH login, use `forj host:provision root@shop.example.com`. Append a port to the destination for a nonstandard listener, for example `deploy@shop.example.com:2222`. GoForj verifies access in a fresh SSH session. Expect `Docker and Compose are ready`. Use `host:provision` on its own to prepare a server without deploying an App.
+
+## Add Compose to a running Docker host
+
+If your SSH login can use Docker but the Compose plugin is missing, the first interactive `forj deploy` offers to install just the plugin. Press Enter to cancel or type `y` to install it and continue deploying. GoForj leaves the running engine and Docker group membership alone.
+
+To check the plan separately, run `forj host:provision deploy@shop.example.com --dry-run`. On Debian 13 and Ubuntu 24.04, GoForj selects the plugin that matches the apt package that owns the Docker CLI. To install it, use root or an account with passwordless sudo and omit `--dry-run`.
+
+```sh
+forj host:provision deploy@shop.example.com
+```
+
+GoForj verifies Docker and Compose in a new SSH session. If a plugin already exists but fails, the CLI comes from an unknown source, or apt requires other package changes, GoForj stops. Check `docker compose version` as the deployment user on the host and repair the installation before retrying.
 
 ## Use existing Compose files
 

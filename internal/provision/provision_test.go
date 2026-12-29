@@ -26,7 +26,7 @@ func TestSSHArgs(t *testing.T) {
 
 // TestInstallation checks the privilege boundary independently of the remote package manager.
 func TestInstallation(t *testing.T) {
-	for _, state := range []string{"existing", "inaccessible", "incomplete", "unknown", "fresh debian 12 x86_64 0", "fresh ubuntu 24.04 i386 0"} {
+	for _, state := range []string{"existing", "inaccessible", "incomplete", "unknown", "fresh debian 12 x86_64 0", "fresh ubuntu 24.04 i386 0", "docker-compose;other debian 13 x86_64 0"} {
 		if _, err := installation(state, true, false, io.Discard); err == nil {
 			t.Errorf("accepted %q", state)
 		}
@@ -65,12 +65,13 @@ set -eu
 cat > input
 if grep -q apt-get input; then
     echo install >> calls
-    test "$MODE" != failed
+    test "$MODE" != failed && test "$MODE" != compose-failed
 elif test -e calls; then
     echo verify >> calls
     case "$MODE" in
         unreachable) exit 1 ;;
         bad) echo inaccessible ;;
+        compose-unverified) echo incomplete ;;
         *) echo ready ;;
     esac
 else
@@ -78,6 +79,7 @@ else
     case "$MODE" in
         offline) exit 255 ;;
         ready) echo ready ;;
+        compose*) echo docker-compose-v2 ubuntu 24.04 x86_64 1000 ;;
         *) echo fresh debian 13 x86_64 0 ;;
     esac
 fi
@@ -97,9 +99,26 @@ fi
 		{"bad", true, "check install verify"},
 		{"unreachable", true, "check install verify"},
 		{"fresh", false, "check install verify"},
+		{"compose-dry", false, "check"},
+		{"compose", false, "check install verify"},
+		{"compose-failed", true, "check install"},
+		{"compose-unverified", true, "check install verify"},
+		{"compose-declined", true, "check"},
+		{"compose-approved", false, "check install verify"},
 	} {
 		t.Setenv("MODE", tc.mode)
-		err := Host(t.Context(), "box", tc.mode == "dry", false, io.Discard)
+		var err error
+		if tc.mode == "compose-declined" || tc.mode == "compose-approved" {
+			confirm := func() error {
+				if tc.mode == "compose-declined" {
+					return io.EOF
+				}
+				return nil
+			}
+			err = Deploy(t.Context(), "box", Options{Confirm: confirm}, io.Discard)
+		} else {
+			err = Host(t.Context(), "box", strings.HasSuffix(tc.mode, "dry"), false, io.Discard)
+		}
 		got, readErr := os.ReadFile("calls")
 		if readErr != nil || (err != nil) != tc.fail || strings.Join(strings.Fields(string(got)), " ") != tc.calls {
 			t.Errorf("%s: calls %q, error %v, read %v", tc.mode, got, err, readErr)

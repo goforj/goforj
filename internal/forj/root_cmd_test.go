@@ -35,7 +35,7 @@ func TestDeploymentCommandHelp(t *testing.T) {
 		"deploy:unroute":  {"FORJ_DOMAIN", "FORJ_INGRESS", "plain HTTP", "--publish none", "retry forj deploy:unroute"},
 		"deploy:ci":       {".github/workflows/forj-deploy.yml", "forj deploy:ci --on push", "FORJ_PRODUCTION_ENV"},
 		"deploy:listen":   {"forj deploy:listen owner/shop", "FORJ_WEBHOOK_SECRET", "127.0.0.1:9417/deploy"},
-		"host:provision":  {"forj host:provision deploy@server.example.com --dry-run", "passwordless sudo"},
+		"host:provision":  {"forj host:provision deploy@server.example.com --dry-run", "passwordless sudo", "just the Compose plugin", "without changing group membership"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := RootCmd{}

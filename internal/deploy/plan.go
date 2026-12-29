@@ -297,9 +297,9 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 		fmt.Fprintf(&b, "  Revision   %s\n", cmd.Revision)
 	}
 	if cmd.Provision {
-		fmt.Fprintf(&b, "  Provision  Install Docker if needed. Inspect with forj host:provision %s --dry-run\n", cmd.Host)
+		fmt.Fprintf(&b, "  Provision  Install Docker or a missing Compose plugin. Inspect with forj host:provision %s --dry-run\n", cmd.Host)
 		if cmd.GrantDockerAccess {
-			fmt.Fprintln(&b, "             Grant root-equivalent Docker group access to the SSH login.")
+			fmt.Fprintln(&b, "             Grant root-equivalent Docker group access if installing the engine.")
 		}
 	}
 	hasDefaults := false

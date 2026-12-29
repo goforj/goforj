@@ -1,4 +1,4 @@
-// Package provision prepares fresh Docker hosts over the user's existing SSH connection.
+// Package provision prepares Docker and Compose over the user's existing SSH connection.
 package provision
 
 import (
@@ -85,16 +85,20 @@ func Deploy(ctx context.Context, host string, options Options, out io.Writer) er
 	}
 	cmd := exec.CommandContext(ctx, "ssh", append(args, install...)...)
 	cmd.Stdin = strings.NewReader(runtimeScript + "\n" + aptScript)
+	component := "Docker"
+	if strings.HasPrefix(state, "docker-compose") {
+		component = "Docker Compose"
+	}
 	var logs bytes.Buffer
 	if options.Verbose {
 		cmd.Stdout, cmd.Stderr = out, os.Stderr
 	} else {
-		fmt.Fprintf(out, "Installing Docker on %s...\n", host)
+		fmt.Fprintf(out, "Installing %s on %s...\n", component, host)
 		cmd.Stdout, cmd.Stderr = &logs, &logs
 	}
 	if err := cmd.Run(); err != nil {
 		fmt.Fprint(out, logs.String())
-		return fmt.Errorf("install Docker on %s: %w", host, err)
+		return fmt.Errorf("install %s on %s: %w", component, host, err)
 	}
 	state, err = inspect(ctx, args)
 	if err != nil {
@@ -121,18 +125,18 @@ func inspect(ctx context.Context, args []string) (string, error) {
 	return strings.TrimSpace(string(data)), nil
 }
 
-// installation limits package changes to clean hosts and makes root-equivalent access explicit.
+// installation binds approval to the inspected package and keeps Docker group changes explicit.
 func installation(state string, grant, dryRun bool, out io.Writer) ([]string, error) {
 	switch state {
 	case "inaccessible":
 		return nil, errors.New("Docker CLI found but the daemon is unavailable to this login. Check the service and socket permissions")
 	case "incomplete":
-		return nil, errors.New("existing Docker installation needs a working Compose plugin")
+		return nil, errors.New("cannot safely add a Compose plugin to this Docker installation. Check docker compose version on the host")
 	case "existing":
 		return nil, errors.New("existing container runtime or Docker data found. Check the installation manually")
 	}
 	fields := strings.Fields(state)
-	if len(fields) != 5 || (fields[0] != "fresh" && fields[0] != "client") {
+	if len(fields) != 5 {
 		return nil, errors.New("unexpected host inspection result")
 	}
 	osVersion := fields[1] + " " + fields[2]
@@ -144,13 +148,23 @@ func installation(state string, grant, dryRun bool, out io.Writer) ([]string, er
 	}
 	fmt.Fprintf(out, "%s (%s)\n", osVersion, fields[3])
 	kind := fields[0]
-	if kind == "client" {
+	switch kind {
+	case "docker-compose", "docker-compose-v2", "docker-compose-plugin":
+		fmt.Fprintf(out, "Docker is running. Install only the Compose plugin (%s) from apt\n", kind)
+		if fields[4] == "0" {
+			return []string{"sh", "-s", "--", "keep", kind}, nil
+		}
+		fmt.Fprintln(out, "Use passwordless sudo. Docker group membership stays unchanged")
+		return []string{"sudo", "-n", "sh", "-s", "--", "keep", kind}, nil
+	case "client":
 		if osVersion != "debian 13" {
 			return nil, errors.New("only Debian 13 supports adding an engine to an existing docker-cli package")
 		}
 		fmt.Fprintln(out, "Keep the installed Docker CLI. Install Docker Engine and any missing Buildx or Compose packages from apt and enable Docker at boot")
-	} else {
+	case "fresh":
 		fmt.Fprintln(out, "Install Docker Engine, Buildx and Compose from apt and enable Docker at boot")
+	default:
+		return nil, errors.New("unexpected host inspection result")
 	}
 	if fields[4] == "0" {
 		return []string{"sh", "-s", "--", "keep", kind}, nil

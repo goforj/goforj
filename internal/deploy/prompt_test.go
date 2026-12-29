@@ -147,7 +147,7 @@ echo "$CHOICE"
 	}
 }
 
-// TestDeploymentInstallConsent verifies that a fresh host requires affirmative input for privilege changes.
+// TestDeploymentInstallConsent verifies that changing any host package requires affirmative input.
 func TestDeploymentInstallConsent(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX SSH fixture")
@@ -157,10 +157,12 @@ if [ "$1" != "-T" ]; then exit 1; fi
 if [ "$MODE" = ready ] || [ -e installed ]; then echo ready
 elif [ "$MODE" = incomplete ]; then echo incomplete
 elif [ "$#" -gt 10 ]; then echo "$*" >installed; echo "package details"; if [ "$MODE" = failed ]; then exit 1; fi
+elif [ "$MODE" = compose ]; then echo docker-compose debian 13 x86_64 1000
 else echo fresh debian 13 x86_64 1000
 fi`
 	for _, tc := range []struct{ mode, answer, want string }{
 		{"ready", "", ""}, {"incomplete", "", "Compose plugin"}, {"fresh", "", "cancelled"}, {"fresh", "\n", "cancelled"},
+		{"compose", "\n", "cancelled"}, {"compose", "no\n", "cancelled"}, {"compose", "y\n", ""},
 		{"fresh", "no\n", "cancelled"}, {"fresh", "yes\n", ""}, {"fresh", "Y\n", ""}, {"failed", "yes\n", "install Docker"}, {"verbose", "y\n", ""},
 	} {
 		t.Run(tc.mode+strings.TrimSpace(tc.answer), func(t *testing.T) {
@@ -177,14 +179,24 @@ fi`
 			if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("%v %s", err, out.String())
 			}
-			if (tc.mode != "ready" && tc.mode != "incomplete") != strings.Contains(out.String(), "root-equivalent") || c.Host != "user@host" {
+			grants := tc.mode == "fresh" || tc.mode == "failed" || tc.mode == "verbose"
+			if grants != strings.Contains(out.String(), "root-equivalent") || c.Host != "user@host" {
+				t.Fatal(out.String())
+			}
+			if tc.mode == "compose" && (!strings.Contains(out.String(), "only the Compose plugin (docker-compose)") ||
+				!strings.Contains(out.String(), "Apply these changes on user@host and deploy? [y/N]")) {
 				t.Fatal(out.String())
 			}
 			raw, err := os.ReadFile("installed")
 			if strings.Contains(out.String(), "package details") != (tc.mode == "failed" || tc.mode == "verbose") {
 				t.Fatal(out.String())
 			}
-			if tc.mode == "verbose" || tc.mode == "failed" || tc.mode == "fresh" && tc.want == "" {
+			if tc.mode == "compose" && tc.want == "" {
+				if err != nil || !strings.HasSuffix(strings.TrimSpace(string(raw)), "sudo -n sh -s -- keep docker-compose") ||
+					!strings.Contains(out.String(), "Installing Docker Compose on user@host") || !strings.Contains(out.String(), "Docker and Compose are ready") {
+					t.Fatalf("install: %s, %v, %s", raw, err, out.String())
+				}
+			} else if tc.mode == "verbose" || tc.mode == "failed" || tc.mode == "fresh" && tc.want == "" {
 				if err != nil || !strings.Contains(string(raw), "sudo -n sh -s -- grant") {
 					t.Fatal(string(raw), err)
 				}
