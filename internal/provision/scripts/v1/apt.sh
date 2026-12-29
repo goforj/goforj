@@ -20,8 +20,8 @@ case "$2" in
     *) echo 'Unknown installation plan' >&2; exit 1 ;;
 esac
 if [ "$current" != "$2" ]; then
-    echo 'Container installation changed since inspection. Run host:provision --dry-run again.' >&2
-    exit 1
+    # hostChangedStatus lets forj print the retry command with the original SSH alias and port.
+    exit 75
 fi
 apt-get -o Acquire::Retries=2 -o APT::Update::Error-Mode=any update
 if [ -n "$plugin" ]; then

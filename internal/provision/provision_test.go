@@ -65,6 +65,7 @@ set -eu
 cat > input
 if grep -q apt-get input; then
     echo install >> calls
+    if test "$MODE" = compose-changed; then exit 75; fi
     test "$MODE" != failed && test "$MODE" != compose-failed
 elif test -e calls; then
     echo verify >> calls
@@ -102,6 +103,7 @@ fi
 		{"compose-dry", false, "check"},
 		{"compose", false, "check install verify"},
 		{"compose-failed", true, "check install"},
+		{"compose-changed", true, "check install"},
 		{"compose-unverified", true, "check install verify"},
 		{"compose-declined", true, "check"},
 		{"compose-approved", false, "check install verify"},
@@ -117,7 +119,10 @@ fi
 			}
 			err = Deploy(t.Context(), "box", Options{Confirm: confirm}, io.Discard)
 		} else {
-			err = Host(t.Context(), "box", strings.HasSuffix(tc.mode, "dry"), false, io.Discard)
+			err = Host(t.Context(), "deploy@box:2222", strings.HasSuffix(tc.mode, "dry"), false, io.Discard)
+		}
+		if tc.mode == "compose-changed" && (err == nil || !strings.Contains(err.Error(), "forj host:provision deploy@box:2222 --dry-run")) {
+			t.Fatalf("missing destination in stale plan recovery: %v", err)
 		}
 		got, readErr := os.ReadFile("calls")
 		if readErr != nil || (err != nil) != tc.fail || strings.Join(strings.Fields(string(got)), " ") != tc.calls {

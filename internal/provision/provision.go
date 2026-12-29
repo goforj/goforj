@@ -25,6 +25,9 @@ var inspectScript string
 //go:embed scripts/v1/apt.sh
 var aptScript string
 
+// hostChangedStatus lets the SSH client show the original destination without embedding it in a root script.
+const hostChangedStatus = 75
+
 var destination = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?$`)
 
 // SSHArgs accepts the same destination for Docker and the OpenSSH client.
@@ -98,6 +101,9 @@ func Deploy(ctx context.Context, host string, options Options, out io.Writer) er
 	}
 	if err := cmd.Run(); err != nil {
 		fmt.Fprint(out, logs.String())
+		if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == hostChangedStatus {
+			return fmt.Errorf("Docker setup changed since inspection. Review the current plan with forj host:provision %s --dry-run", host)
+		}
 		return fmt.Errorf("install %s on %s: %w", component, host, err)
 	}
 	state, err = inspect(ctx, args)

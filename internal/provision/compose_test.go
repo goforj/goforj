@@ -121,7 +121,7 @@ if [ "$1" = --trivial-only ] && [ "$MODE" = dependencies ]; then exit 1; fi
 			}
 			t.Setenv("MODE", "installed")
 			got, err = run(aptScript, "keep", tc.want)
-			if err == nil || !strings.Contains(got, "changed since inspection") || strings.Contains(got, "apt-get") {
+			if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != hostChangedStatus || strings.Contains(got, "apt-get") {
 				t.Fatalf("applied stale plan: %q, %v", got, err)
 			}
 			t.Setenv("MODE", "dependencies")
