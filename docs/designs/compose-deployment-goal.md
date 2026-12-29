@@ -28,7 +28,8 @@ The [prototype guide](../context/compose-deployment.md) describes current behavi
 ### External checks
 
 - [x] Verify public ACME issuance and trusted HTTPS through the released proxy and [native Go Ingress](#restore-a-native-https-host).
-- [ ] Observe renewal of a public certificate on a long-lived deployment. The native Go certificate survived a proxy restart, a move to another Docker daemon and a host reboot. Only a private issuer exercised renewal.
+- [x] Verify [Let's Encrypt renewal under traffic](#public-certificate-renewal-under-traffic) with an accelerated timer. Confirm that the standard image reuses the renewed certificate.
+- [ ] Observe the normal renewal schedule on a long-lived deployment. The accelerated test covered the renewal operation but skipped the wait of about 60 days.
 - [x] Verify GitHub Actions deployment and direct signed push delivery to a dedicated webhook listener.
 
 ## Completion evidence
@@ -49,7 +50,7 @@ A second disposable Debian 13 amd64 guest started without Docker. From a macOS a
 
 ### Shared HTTPS
 
-A disposable Debian 13 amd64 guest hosted two independent Projects. The first used `forj deploy --host USER@HOST --provision --grant-docker-access --domain proof.localhost`. The second used `forj deploy --host USER@HOST --domain ledger.localhost`. Both returned HTTP 200 at `/-/ready` with the guest's Caddy root as the trust anchor. Each ingress network contained only its default App and the proxy. The sibling admin App and SQLite migration service stayed off both networks. Stopping Ledger returned 502 there while Proof kept returning 200. Trying to deploy Ledger with Proof's domain failed and identified the owner. Restarting Caddy restored both HTTPS endpoints. Removed the guest, disks and SSH key. Public ACME issuance and renewal remain unverified.
+A disposable Debian 13 amd64 guest hosted two independent Projects. The first used `forj deploy --host USER@HOST --provision --grant-docker-access --domain proof.localhost`. The second used `forj deploy --host USER@HOST --domain ledger.localhost`. Both returned HTTP 200 at `/-/ready` with the guest's Caddy root as the trust anchor. Each ingress network contained only its default App and the proxy. The sibling admin App and SQLite migration service stayed off both networks. Stopping Ledger returned 502 there while Proof kept returning 200. Trying to deploy Ledger with Proof's domain failed and identified the owner. Restarting Caddy restored both HTTPS endpoints. Removed the guest, disks and SSH key. That test did not exercise public issuance or renewal.
 
 ### Release recovery
 
@@ -123,7 +124,7 @@ A repeat deployment preserved both App containers, the proxy and the certificate
 
 Isolated Docker tests on amd64 and arm64 covered two domains, conflicting ownership, proxy recreation and route withdrawal. An additional arm64 test sent client-supplied forwarding headers and verified the upstream received the actual peer address, public host, HTTPS scheme and port 443. A WebSocket client completed the upgrade and received a data frame through NGINX.
 
-The private ACME authority did not issue a two-minute certificate during the test window. With a six-minute lifetime, the served expiry advanced from 17:28:13 UTC to 17:30:45 UTC without a restart or route update. The client verified HTTPS again with the lab root. Public renewal still requires a long-lived deployment.
+The private ACME authority did not issue a two-minute certificate during the test window. With a six-minute lifetime, the served expiry advanced from 17:28:13 UTC to 17:30:45 UTC without a restart or route update. The client verified HTTPS again with the lab root. This test used only the private issuer.
 
 In a disposable container, hiding the NGINX PID file forced a reload failure when adding a second domain. The original route list and HTTPS response survived. Restoring the PID file and retrying brought both domains online.
 
@@ -442,3 +443,13 @@ Inside the console, `ps` showed the healthy App. Both `about --json` and `app ab
 Two independent local Compose projects, `qa-eu` and `qa-us`, both used `APP_ENV=staging`. The `about` command returned the expected region in each console. Both stacks were removed. On the SSH host, an approved `down` kept the App's named volume. After checking its ownership, the test removed the fixture volume and image and verified no fixture resources remained.
 
 The PTY tests also ran three times on the Linux host. They cover changing a target during confirmation, rejecting queued answers, and leaving the console with Ctrl+D.
+
+### Public certificate renewal under traffic
+
+On December 29, 2026, the CLI at `bfaf4091` deployed an HTTP App to Debian 13 amd64 over SSH. The command `forj deploy --host USER@HOST --domain HOSTNAME --json` ran without prompts. A temporary DNS-only A record pointed directly to the host. Native GoForj Ingress at `9076d9128191` obtained a trusted Let's Encrypt certificate. HTTP returned 308 and preserved the path and query.
+
+A test build reused the certificate volume. It shortened the wait for the first renewal to 45 seconds in the `autocert` scheduler. The host clock, public issuer and TLS checks stayed unchanged. All 520 requests returned the expected body. Of the 260 fresh TLS connections, 220 saw the original certificate and 40 saw its replacement. One connection carried the other 260 requests across renewal. Neither container restarted during the measurement.
+
+The certificate serial number changed. In `forj deploy:status`, the expiry advanced from 23:51:26 to 23:55:28 UTC on March 28, 2027. Ingress scheduled the next renewal for about 60 days later.
+
+The standard image loaded the renewed certificate on restart. A repeat `forj deploy` kept both containers and the renewed certificate. After `forj deploy:unroute`, Ingress refused TLS for that name and the App stayed healthy. The test removed the DNS record, containers, networks, volumes and temporary image.
