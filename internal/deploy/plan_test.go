@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"goforj.dev/console"
 	"goforj.dev/internal/commandtest"
 	"goforj.dev/internal/compose"
 	"goforj.dev/internal/testkit"
@@ -95,6 +96,55 @@ func TestDeploymentPreviewCommand(t *testing.T) {
 	revision := strings.Repeat("b", 40)
 	if got := (Cmd{Revision: revision, DryRun: true}).deployCommand(); got != "forj deploy --revision "+revision {
 		t.Fatal(got)
+	}
+}
+
+// TestDeploymentExposure distinguishes a loopback binding from a second path to the same HTTP port.
+func TestDeploymentExposure(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api")
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := planDeployment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.route("shop.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.publishPorts([]string{"9001:3000", "9000:3000", "9002:3000/udp", "9003:invoices:3000"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.bindSource("ops@host"); err != nil {
+		t.Fatal(err)
+	}
+	const saved = "--ingress loopback keeps https://shop.example.com public"
+	const plain = "Public HTTP on TCP 9000, 9001 reaches app:3000 without TLS"
+	preview := deploymentPreviewOutput(t, "--ingress", "loopback")
+	if !strings.Contains(preview, saved) || !strings.Contains(preview, "forj deploy:unroute") || !strings.Contains(preview, plain) {
+		t.Fatal(preview)
+	}
+	original := deploymentProgress
+	t.Cleanup(func() { deploymentProgress = original })
+	var out strings.Builder
+	deploymentProgress = console.New(console.Config{Stdout: &out, Stderr: &out})
+	plan.keepHTTPS = true
+	plan.reportChanges()
+	if !strings.Contains(out.String(), saved) || !strings.Contains(out.String(), plain) {
+		t.Fatal(out.String())
+	}
+	if err := forgetDomain(); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"loopback", "external"} {
+		preview = deploymentPreviewOutput(t, "--ingress", mode)
+		if strings.Contains(preview, "Private port") || strings.Contains(preview, saved) || !strings.Contains(preview, plain) {
+			t.Fatal(preview)
+		}
+	}
+	preview = deploymentPreviewOutput(t, "--publish", "9001:3000/udp", "--publish", "9002:3001")
+	if strings.Contains(preview, "without TLS") || !strings.Contains(preview, "Private port") {
+		t.Fatal(preview)
 	}
 }
 

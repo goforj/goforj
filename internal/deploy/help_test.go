@@ -36,6 +36,7 @@ func TestDeploymentOfflineHelp(t *testing.T) {
 		{[]string{"use", "production", "deploy", "--help"}, []string{"Run forj deploy from the Project root", "ship source changes"}},
 		{[]string{"help", "ps"}, []string{"forj ps [--all]", "--format json"}},
 		{[]string{"use", "production", "logs", "--help"}, []string{"forj use production logs", "--tail", "--since"}},
+		{[]string{"use", "production", "down", "--help"}, []string{"keep named volumes", "without confirmation", "open a console with forj use production"}},
 		{[]string{"deploy", "-h"}, []string{"forj deploy to run migrations"}},
 		{[]string{"up", "--help"}, []string{"--wait-timeout", "forj deploy to run migrations"}},
 	} {
@@ -91,6 +92,10 @@ func TestDeploymentHints(t *testing.T) {
 		{"deploy status", false, "Run forj deploy:status"},
 		{"deploy rollback", false, "Run forj deploy:rollback"},
 		{"deploy logs", false, "Run forj use production logs -f"},
+		{"use production status", true, "Run forj use production ps to inspect services."},
+		{"use qa-eu status", true, "Run forj use qa-eu ps to inspect services."},
+		{"status", true, "Run forj ps to inspect services."},
+		{"status", false, ""},
 		{"deploy:log", false, "Run forj use production logs -f"},
 		{"deploy:logs", true, "Run forj logs -f"},
 		{"use staging deploy:logs", true, "Run forj use staging logs -f"},

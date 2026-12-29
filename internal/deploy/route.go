@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -14,6 +15,19 @@ type ingressRoute struct {
 
 // ingressEndpoints maps container IDs to names on one Project's private network.
 type ingressEndpoints map[string]struct{ Name string }
+
+// pendingWithdrawal protects the last record of a draining domain until the proxy disconnects.
+func (r deploymentRelease) pendingWithdrawal(ctx context.Context, args []string, domain string) (bool, error) {
+	if r.Domain == "" || domain != "" {
+		return false, nil
+	}
+	networks, err := proxyDocker(ctx, args, "ps", "--no-trunc",
+		"--filter", "name=^/"+proxyContainer+"$", "--filter", "label="+proxyOwner, "--format", "{{.Networks}}")
+	if err != nil {
+		return false, fmt.Errorf("check proxy connection for %s: %w", r.Domain, err)
+	}
+	return slices.Contains(strings.Split(networks, ","), r.Project+"-ingress"), nil
+}
 
 // inspectIngressEndpoints uses Docker's network view independently of route registration and TLS.
 func inspectIngressEndpoints(ctx context.Context, args []string, project string) ingressEndpoints {

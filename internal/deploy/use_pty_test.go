@@ -43,7 +43,10 @@ shift 2
 printf '%s\n' "$*" >>calls
 case "$*" in
   'info --format {{.ID}}') echo qa-daemon ;;
-  'compose --project-name shop-qa --env-file /dev/null --file compose.yml ps') echo PTY-PS ;;
+  'compose --project-name shop-qa --env-file /dev/null --file compose.yml ps --format table {{.Service}}\t{{.Status}}\t{{.Ports}}') echo PTY-PS ;;
+  'compose --project-name shop-qa --env-file /dev/null --file compose.yml ps -a --format table {{.Service}}\t{{.Status}}\t{{.Ports}}') echo PTY-ALL ;;
+  'compose --project-name shop-qa --env-file /dev/null --file compose.yml ps --format json') echo PTY-JSON ;;
+  'compose --project-name shop-qa --env-file /dev/null --file compose.yml ps -q') echo PTY-QUIET ;;
   'ps -a --filter label=com.docker.compose.project=shop-qa '*"--no-trunc --filter label=com.docker.compose.service=api")
     echo '{"Project":"shop-qa","Service":"api","State":"running","ID":"` + fixtureContainerID + `"}' ;;
   'exec -i -t ` + fixtureContainerID + ` /app about') echo PTY-ABOUT ;;
@@ -70,6 +73,9 @@ esac
 			if ending == "exit\r" {
 				for _, command := range []struct{ input, marker string }{
 					{"ps\r", "PTY-PS"},
+					{"ps -a\r", "PTY-ALL"},
+					{"ps --format json\r", "PTY-JSON"},
+					{"ps -q\r", "PTY-QUIET"},
 					{"about\r", "PTY-ABOUT"},
 					{"app about\r", "PTY-ABOUT"},
 					{"forj ab\t\r", "PTY-ABOUT"},

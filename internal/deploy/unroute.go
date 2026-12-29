@@ -21,9 +21,10 @@ type UnrouteCmd struct{}
 func (c *UnrouteCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy:unroute").Summary("Remove this Project's managed HTTPS route and keep its services running")
 	cmd.Description(`Run this from the checkout that deployed the Project through GoForj Ingress.
-The HTTP App stays private on repeat deployments unless you supply another domain.
-Remove FORJ_DOMAIN from CI to avoid republishing it. TCP and UDP ports stay
-open until you run forj deploy --publish none.`)
+Repeat deployments leave HTTPS off unless you supply a domain. Remove
+FORJ_DOMAIN and FORJ_INGRESS from CI. Published TCP and UDP ports, including
+any that forward plain HTTP, stay open until you run forj deploy --publish none.
+If requests are still draining, retry forj deploy:unroute.`)
 }
 
 // Run requires the last successful deployment to match before withdrawing a live domain.
@@ -37,14 +38,15 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 	if err != nil {
 		return err
 	}
-	if target.Domain == "" {
-		return errors.New("no managed domain saved for this Project")
-	}
 	history, err := readDeploymentHistory()
 	if err != nil {
 		return err
 	}
-	if target.Project != history.Active.Project || target.Domain != history.Active.Domain {
+	domain := history.Active.Domain
+	if target.Domain == "" && (domain == "" || target.Project == "") {
+		return errors.New("no managed domain saved for this Project")
+	}
+	if target.Project != history.Active.Project || target.Domain != "" && target.Domain != domain {
 		return errors.New("the saved route differs from the last deployment")
 	}
 	ctx, err = pinDockerContext(ctx, target.Host)
@@ -76,34 +78,38 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 	if route.Domain != "" && (route.Domain != target.Domain || !strings.HasPrefix(route.Upstream, target.Project+"-web:")) {
 		return fmt.Errorf("the live route for %s differs from the saved main service. Check forj deploy:status and finish any interrupted deployment before removing HTTPS", target.Project)
 	}
-	if _, err := run("exec", proxyContainer, "ingress", "remove", "--project", target.Project, "--domain", target.Domain); err != nil {
-		return err
+	// Only the original request can remove a route. A retry after withdrawal
+	// uses the last release's domain solely to finish draining its requests.
+	if target.Domain != "" {
+		if _, err := run("exec", proxyContainer, "ingress", "remove", "--project", target.Project, "--domain", domain); err != nil {
+			return err
+		}
+		if err := forgetDomain(); err != nil {
+			return fmt.Errorf("HTTPS for %s is withdrawn but the domain is still saved. Retry forj deploy:unroute before deploying again: %w", domain, err)
+		}
 	}
 	network := target.Project + "-ingress"
 	attached, err := run("inspect", "-f", `{{range $key, $_ := .NetworkSettings.Networks}}{{println $key}}{{end}}`, proxyContainer)
 	if err != nil {
-		return err
+		return fmt.Errorf("HTTPS for %s is withdrawn. Retry forj deploy:unroute to disconnect the proxy: %w", domain, err)
 	}
 	if slices.Contains(strings.Fields(attached), network) {
-		stack := deploymentStack{Domain: target.Domain, nativeProxy: owner == "go-v1"}
+		stack := deploymentStack{Domain: domain, nativeProxy: owner == "go-v1"}
 		if err := stack.drainIngress(ctx, args); err != nil {
-			return fmt.Errorf("HTTPS for %s is withdrawn. Leave the network connected and retry forj deploy:unroute after active requests finish: %w", target.Domain, err)
+			return fmt.Errorf("HTTPS for %s is withdrawn. Leave the network connected and retry forj deploy:unroute after active requests finish: %w", domain, err)
 		}
 		if _, err := run("network", "disconnect", network, proxyContainer); err != nil {
-			return err
+			return fmt.Errorf("HTTPS for %s is withdrawn. Retry forj deploy:unroute to disconnect the proxy: %w", domain, err)
 		}
 	}
-	if err := forgetDomain(); err != nil {
-		return fmt.Errorf("route removed but could not clear saved domain: %w", err)
-	}
-	console.Successf("Removed HTTPS route for %s", target.Domain)
+	console.Successf("Removed HTTPS route for %s", domain)
 	if target.Publish != "" {
 		console.Infof("TCP and UDP ports are unchanged. Remove them with forj deploy --publish none")
 	}
 	return nil
 }
 
-// forgetDomain preserves the other generated settings so a repeat deploy stays private.
+// forgetDomain prevents a repeat deploy from restoring HTTPS while old requests drain.
 func forgetDomain() error {
 	path := deploymentDir + ".yml"
 	raw, err := os.ReadFile(path)

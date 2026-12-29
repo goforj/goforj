@@ -24,6 +24,7 @@ type deploymentPlan struct {
 	excluded        []string
 	localDefaults   map[string][]string
 	savedHost       bool
+	keepHTTPS       bool
 	override        bool
 	createEnv       bool
 	offline         bool
@@ -138,11 +139,24 @@ func deploymentDefaults(c project.Components) []string {
 	return defaults
 }
 
-// reportExcluded makes it clear that CLI-only Apps have no long-running service.
-func (p deploymentPlan) reportExcluded() {
+// reportChanges makes exclusions and public exposure visible before building or provisioning.
+func (p deploymentPlan) reportChanges() {
 	if len(p.excluded) > 0 {
 		deploymentProgress.Infof("Skipping CLI-only Apps without a runtime · %s", strings.Join(p.excluded, ", "))
 	}
+	if p.keepHTTPS {
+		deploymentProgress.Warnf("%s", p.savedRouteHint())
+	}
+	for _, name := range p.HTTPApps {
+		if warning := p.Listeners.httpWarning(name, p.previewApp(name).InternalPort); warning != "" {
+			deploymentProgress.Warnf("%s", warning)
+		}
+	}
+}
+
+// savedRouteHint distinguishes the Compose binding from the shared proxy's public route.
+func (p deploymentPlan) savedRouteHint() string {
+	return fmt.Sprintf("--ingress loopback keeps https://%s public. To remove HTTPS, run forj deploy:unroute.", p.Domain)
 }
 
 // needsDeploymentEnvironment distinguishes a new Project from a bundle that lost its secrets.
@@ -291,6 +305,7 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 	hasDefaults := false
 	for _, name := range p.apps {
 		app := report.Apps[name]
+		warning := p.Listeners.httpWarning(name, app.InternalPort)
 		fmt.Fprintf(&b, "\n  App        %s (%s)\n", name, strings.Join(app.Roles, ", "))
 		switch app.HTTP {
 		case "https":
@@ -305,7 +320,12 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 		case "external":
 			fmt.Fprintf(&b, "  HTTP       Internal port %s for an external proxy\n", app.InternalPort)
 		case "loopback":
-			fmt.Fprintln(&b, "  HTTP       Private port on the Docker host (127.0.0.1)")
+			if warning == "" {
+				fmt.Fprintln(&b, "  HTTP       Private port on the Docker host (127.0.0.1)")
+			}
+		}
+		if warning != "" {
+			fmt.Fprintf(&b, "  Warning    %s\n", warning)
 		}
 		if app.Database != "" {
 			fmt.Fprintf(&b, "  Database   %s (%s)\n", app.Database, app.DatabaseOwner)
@@ -322,7 +342,11 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 		fmt.Fprintf(&b, "\nProduction settings can override defaults. Check with %s after deployment.\n", deploymentAbout("forj use production", p.Apps))
 	}
 	if p.Domain != "" && !goIngress(p.Ingress) {
-		fmt.Fprintln(&b, "GoForj reuses the host's managed proxy. A new host uses native GoForj Ingress by default.")
+		if p.keepHTTPS {
+			fmt.Fprintf(&b, "\n%s\n", p.savedRouteHint())
+		} else {
+			fmt.Fprintln(&b, "\nGoForj reuses the host's managed proxy. A new host uses native GoForj Ingress by default.")
+		}
 	}
 	if len(report.Listeners) != 0 {
 		fmt.Fprintln(&b, "\nPublic ports on all IPv4 interfaces of the Docker host")

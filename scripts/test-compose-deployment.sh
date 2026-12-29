@@ -615,6 +615,18 @@ YAML
     fi
     grep -Fq 'retry forj deploy:unroute' "$work/unroute-interrupted.log"
     docker inspect -f '{{range $key, $_ := .NetworkSettings.Networks}}{{println $key}}{{end}}' "$edge" | grep -Fx "$project-ingress"
+    forj deploy:status >"$work/unroute-status.log"
+    grep -Fq 'forj deploy:unroute' "$work/unroute-status.log"
+    forj deploy --dry-run --json >"$work/unroute-next.json"
+    if grep -Eq '"domain":|"ingress":"(native|pooled)"' "$work/unroute-next.json"; then
+      echo "An interrupted drain would republish the withdrawn domain." >&2
+      exit 1
+    fi
+    if forj deploy --json >"$work/draining.json" 2>"$work/draining.log"; then
+      echo "Unexpectedly replaced a release while HTTPS was draining." >&2
+      exit 1
+    fi
+    grep -Fq 'Retry forj deploy:unroute' "$work/draining.log" || { cat "$work/draining.log" >&2; exit 1; }
   fi
 elif ! $sqlite; then
   # Take ownership back from the simulated CI runner before removing its route.

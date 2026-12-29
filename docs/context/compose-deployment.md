@@ -28,7 +28,9 @@ $ forj use production
 [production] shop-production · deploy@shop.example.com > logs -f
 ```
 
-Press Ctrl+C to stop following logs. Type `help` for service controls and App names. Use `app about` for the default App or `admin about` for an App named `admin`. Type `exit` or press Ctrl+D to return to your shell. Other terminals keep their own context.
+In the console, `ps` shows services, status and ports. Use `ps -a` to include stopped containers. Press Ctrl+C to stop following logs.
+
+Type `help` for service controls and App names. Use `app about` for the default App or `admin about` for an App named `admin`. Type `exit` or press Ctrl+D to return to your shell. Other terminals keep their own context.
 
 The console asks before changing services. Pressing Enter cancels. To run `down` or an unfamiliar App command, type the Compose project name shown in the prompt. Commands such as `ps`, `route:list` and `migrate --dry-run` run directly.
 
@@ -279,7 +281,11 @@ Rollback refuses to take over an update or a temporary App from a different rele
 
 ### Withdraw a public route
 
-Run `forj deploy:unroute` in the source checkout that deployed the Project through GoForj Ingress. It verifies the live release and route, stops accepting new requests for that domain and waits for active requests to finish before disconnecting the proxy. If the wait times out, leave the network connected and retry `forj deploy:unroute`. On success, GoForj clears the saved domain and Go proxy selection. The containers, certificate data, TCP and UDP ports and other Projects stay in place. Manage public DNS separately. Clear `FORJ_DOMAIN` and `FORJ_INGRESS` in CI. To close this Project's TCP and UDP ports as well, run `forj deploy --publish none`.
+Run `forj deploy:unroute` in the source checkout that deployed the Project through GoForj Ingress. GoForj verifies the live release and route, stops accepting new requests for the domain and clears the saved domain and proxy selection. It then waits for active requests to finish before disconnecting the proxy.
+
+If the wait times out, leave the network connected and retry `forj deploy:unroute` before deploying privately. The retry only finishes cleanup. It refuses to remove a route registered in the meantime. Run `forj deploy:status` to check whether the proxy still needs to disconnect.
+
+The containers, certificate data and other Projects stay in place. Manage public DNS separately. Clear `FORJ_DOMAIN` and `FORJ_INGRESS` in CI to prevent a later deployment from restoring HTTPS. Published TCP and UDP ports stay open. To close them all, run `forj deploy --publish none`.
 
 ## Publish TCP and UDP ports
 
@@ -290,7 +296,9 @@ forj deploy --host deploy@game.example.com --publish 9000:7000/tcp --publish 900
 forj deploy:status
 ```
 
-These ports listen on **all IPv4 interfaces** of the Docker host by default. The App handles authentication and encryption. A managed HTTPS domain protects only its HTTP traffic. Ingress checks TCP connectivity and resolves UDP destinations at startup. Verify packet delivery with your UDP client.
+These ports listen on **all IPv4 interfaces** of the Docker host by default. The App handles authentication and encryption. If the App listens for HTTP on port 3000, `--publish 9000:3000` exposes that HTTP endpoint without TLS on port 9000, even with a managed HTTPS domain. Use `--domain` alone for public HTTPS.
+
+Ingress checks TCP connectivity and resolves UDP destinations at startup. Verify packet delivery with your UDP client.
 
 | Flag | Destination |
 | --- | --- |

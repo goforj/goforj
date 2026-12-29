@@ -53,6 +53,8 @@ type deploymentStatus struct {
 	rollingBack       bool
 	rollbackCheckErr  error
 	noHTTP            bool
+	routeHint         string
+	httpWarnings      []string
 	SchemaVersion     int                    `json:"schema_version"`
 	Project           string                 `json:"project"`
 	Host              string                 `json:"host"`
@@ -127,7 +129,7 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	host := targetLabel(target.Host)
+	host := deploymentDockerChoice(ctx, target.Host)
 	if c.JSON && target.Host == "" {
 		// Keep the original machine-readable value for Docker-selected targets.
 		host = "active Docker context"
@@ -150,20 +152,9 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 		return err
 	}
 	status.observeRelease(h.Active)
-	if status.Domain == "" && status.LiveState == "different" {
-		// Another checkout may have made a private App public. Avoid the extra
-		// registry lookup on the ordinary private status path.
-		proxy, err := managedHostProxy(ctx, args)
-		if err != nil {
+	if status.Domain == "" {
+		if err := status.inspectUnboundRoute(ctx, args, h.Active); err != nil {
 			return err
-		}
-		if proxy.name == proxyContainer && proxy.running {
-			if err := status.inspectIngress(ctx, args); err != nil {
-				return err
-			}
-			if status.Domain != "" {
-				status.resolveRoute(inspectIngressEndpoints(ctx, args, status.Project))
-			}
 		}
 	}
 	status.resolveAccess(target.Host, h.Active)
@@ -200,6 +191,27 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 	// Preserve the text command's failure signal after printing the available
 	// service diagnostics. JSON carries the failed check in rollback_reason.
 	return status.rollbackCheckErr
+}
+
+// inspectUnboundRoute checks for an unfinished withdrawal or a route added by another checkout.
+func (s *deploymentStatus) inspectUnboundRoute(ctx context.Context, args []string, active deploymentRelease) error {
+	if s.LiveState == "different" {
+		proxy, err := managedHostProxy(ctx, args)
+		if err != nil || proxy.name != proxyContainer || !proxy.running {
+			return err
+		}
+	} else if pending, err := active.pendingWithdrawal(ctx, args, s.Domain); err != nil || !pending {
+		return err
+	}
+	if err := s.inspectIngress(ctx, args); err != nil {
+		return err
+	}
+	if s.Domain != "" {
+		s.resolveRoute(inspectIngressEndpoints(ctx, args, s.Project))
+	} else if s.LiveState != "different" {
+		s.routeHint = "Route withdrawn. Run forj deploy:unroute again after active requests finish to disconnect the proxy."
+	}
+	return nil
 }
 
 // inspect overlaps the independent container and route queries after verifying the Docker host.
@@ -317,7 +329,10 @@ func (s *deploymentStatus) inspectIngress(ctx context.Context, args []string) er
 		return err
 	}
 	s.Ingress = "unavailable"
-	if hasLegacyProxy(ctx, args) {
+	if err == nil {
+		// The registry confirmed absence. A stopped proxy cannot make that claim.
+		s.routeHint = "To finish removing the route, retry forj deploy:unroute. To restore public HTTPS, run forj deploy."
+	} else if hasLegacyProxy(ctx, args) {
 		s.Ingress = "legacy Caddy"
 	}
 	return nil
@@ -459,6 +474,9 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 	if len(s.Listeners) > 0 {
 		fmt.Fprintln(out, "Configured ports")
 		s.Listeners.print(out)
+		for _, warning := range s.httpWarnings {
+			fmt.Fprintln(out, "Warning ", warning)
+		}
 	}
 	if s.LiveState == "current" {
 		s.Current.print(out, "Live")
@@ -505,12 +523,16 @@ func (s deploymentStatus) printRecovery(out io.Writer, apps []string) {
 	if s.rollingBack || s.rollbackCheckErr != nil {
 		return
 	}
-	if s.needsRouteRepair() || s.LiveState == "incomplete" || s.LiveState == "mixed" {
-		fmt.Fprintln(out, "Repair   forj deploy  (use the intended checkout if no deployment is in progress)")
-		return
-	}
 	if s.LiveState == "different" {
 		fmt.Fprintln(out, "Manage   Use the checkout that deployed the live release.")
+		return
+	}
+	if s.routeHint != "" {
+		fmt.Fprintln(out, "HTTPS   ", s.routeHint)
+		return
+	}
+	if s.needsRouteRepair() || s.LiveState == "incomplete" || s.LiveState == "mixed" {
+		fmt.Fprintln(out, "Repair   forj deploy  (use the intended checkout if no deployment is in progress)")
 		return
 	}
 	for _, app := range apps {
@@ -529,6 +551,12 @@ func (s *deploymentStatus) resolveAccess(host string, release deploymentRelease)
 	var manifest releaseManifest
 	if yaml.Unmarshal([]byte(release.Manifest), &manifest) != nil {
 		return
+	}
+	for _, name := range release.Apps {
+		port := manifest.Services[name].Environment["API_HTTP_PORT"]
+		if warning := s.Listeners.httpWarning(name, port); warning != "" {
+			s.httpWarnings = append(s.httpWarnings, warning)
+		}
 	}
 	s.noHTTP = len(release.Apps) > 0 && !slices.ContainsFunc(release.Apps, func(app string) bool {
 		service, exists := manifest.Services[app]

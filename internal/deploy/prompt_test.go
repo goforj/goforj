@@ -89,7 +89,7 @@ func TestDeploymentPrompt(t *testing.T) {
 	}
 }
 
-// TestDeploymentDockerChoice keeps the optional context label local to the first interactive prompt.
+// TestDeploymentDockerChoice keeps the pinned context visible until the operator selects SSH.
 func TestDeploymentDockerChoice(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
@@ -107,15 +107,15 @@ echo "$CHOICE"
 	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if got := deploymentDockerChoice(t.Context()); got != "the host selected by DOCKER_HOST" {
+	if got := deploymentDockerChoice(t.Context(), ""); got != "the host selected by DOCKER_HOST" {
 		t.Fatal(got)
 	}
 	t.Setenv("DOCKER_CONTEXT", "lab-2")
-	if got := deploymentDockerChoice(t.Context()); !strings.Contains(got, "both DOCKER_HOST and DOCKER_CONTEXT") {
+	if got := deploymentDockerChoice(t.Context(), ""); !strings.Contains(got, "both DOCKER_HOST and DOCKER_CONTEXT") {
 		t.Fatal(got)
 	}
 	t.Setenv("DOCKER_HOST", "")
-	if got := deploymentDockerChoice(t.Context()); got != `Docker context "lab-2"` {
+	if got := deploymentDockerChoice(t.Context(), ""); got != `Docker context "lab-2"` {
 		t.Fatal(got)
 	}
 	t.Setenv("DOCKER_CONTEXT", "")
@@ -125,6 +125,9 @@ echo "$CHOICE"
 	ctx, err := pinDockerContext(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := deploymentDockerChoice(ctx, "ops@server"); got != "ops@server" {
+		t.Fatalf("explicit SSH target was hidden by the local context: %s", got)
 	}
 	if err := cmd.askDestination(ctx, "shop", false, strings.NewReader("bad host\n\n"), &out); err != nil {
 		t.Fatal(err)

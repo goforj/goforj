@@ -149,9 +149,6 @@ func (d selectedDeployment) help(out io.Writer, operation string) error {
 			fmt.Fprintln(&b, "\nFollow logs with logs -f. Press Ctrl+C to return to the prompt.")
 		} else {
 			fmt.Fprintf(&b, "\nFollow logs with %slogs -f\n", prefix)
-			if strings.HasPrefix(d.prefix, "forj use ") {
-				fmt.Fprintf(&b, "Open a deployment console with %s\n", d.prefix)
-			}
 		}
 	}
 	if operation == "" || operation == "deploy" || operation == "up" {
@@ -171,6 +168,9 @@ func (d selectedDeployment) help(out io.Writer, operation string) error {
 			fmt.Fprintf(&b, "Use %sdeploy to run migrations before replacing Apps.\n", prefix)
 		}
 	}
+	if strings.HasPrefix(d.prefix, "forj use ") && (operation == "" || changesStack(operation)) {
+		fmt.Fprintf(&b, "One-off commands run without confirmation. For prompts, open a console with %s.\n", d.prefix)
+	}
 	_, err := io.WriteString(out, b.String())
 	return err
 }
@@ -188,6 +188,8 @@ func Hint(args []string, bound bool) string {
 	}
 	if bound {
 		switch args[0] {
+		case "status":
+			return "Run " + prefix + " ps to inspect services."
 		case "deploy:status", "deploy:rollback", "deploy:unroute":
 			if prefix != "forj" {
 				d, err := selectDeployment(original)

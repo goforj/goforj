@@ -329,6 +329,11 @@ esac`
 	if err := status.inspect(ctx, nil, []string{"app"}); err != nil || status.Ingress != "unavailable" || len(status.Services) != 1 || status.Services[0].ID != "one" {
 		t.Fatalf("missing route: %+v, %v", status, err)
 	}
+	var out strings.Builder
+	status.print(&out, []string{"app"})
+	if !strings.Contains(out.String(), "retry forj deploy:unroute") || !strings.Contains(out.String(), "restore public HTTPS") || strings.Contains(out.String(), "Repair   forj deploy") {
+		t.Fatalf("missing route needs an explicit choice: %s", out.String())
+	}
 	for _, mode := range []string{"failed", "malformed"} {
 		t.Setenv("MODE", mode)
 		if err := status.inspect(ctx, nil, []string{"app"}); err == nil {
@@ -571,6 +576,13 @@ func TestDeploymentAccess(t *testing.T) {
 	if got := out.String(); !strings.Contains(got, urls) || strings.Contains(got, "Ingress ") || strings.Contains(got, "41002->") ||
 		!strings.Contains(got, "127.0.0.1:1->3000/udp") || !strings.Contains(got, "127.0.0.1:6->3306/tcp") {
 		t.Fatalf("duplicate HTTP details or missing custom bindings: %s", got)
+	}
+	out.Reset()
+	status = deploymentStatus{Ingress: "loopback", Listeners: deploymentListeners{"tcp:9000": "admin:8080", "udp:9001": "app:3000"}}
+	status.resolveAccess("host", release)
+	status.print(&out, release.Apps)
+	if !strings.Contains(out.String(), "Public HTTP on TCP 9000 reaches admin:8080 without TLS") || strings.Count(out.String(), "without TLS") != 1 {
+		t.Fatalf("missing HTTP exposure warning: %s", out.String())
 	}
 	out.Reset()
 	status = deploymentStatus{Ingress: "external", Services: []serviceStatus{{Service: "app", State: "running", Ports: "127.0.0.1:41001->3000/tcp"}}}

@@ -28,7 +28,7 @@ type deploymentListeners map[string]string
 
 // deploymentPublishFlag keeps the portable bundle and the managed deployment on the same syntax.
 func deploymentPublishFlag(cmd *command.Command, publish *[]string) {
-	cmd.Flag(publish).Separator(',').Help("Publish on all IPv4 interfaces, e.g. 9000:7000 (TCP) or 9000:game:7000/udp. Repeat for more ports or use none to clear the set")
+	cmd.Flag(publish).Separator(',').Help("Forward raw TCP or UDP on all IPv4 interfaces, e.g. 9000:7000 or 9000:game:7000/udp. Repeat for more ports or use none to clear the set")
 }
 
 // deploymentPort requires the same canonical decimal notation as the ingress listener parser.
@@ -82,6 +82,22 @@ func (l deploymentListeners) spec() string {
 		specs = append(specs, port+":"+l[key]+"/"+proto)
 	}
 	return strings.Join(specs, ",")
+}
+
+// httpWarning catches raw TCP mappings that bypass HTTPS even when the App has a domain.
+func (l deploymentListeners) httpWarning(app, port string) string {
+	var ports []string
+	upstream := app + ":" + port
+	for key, target := range l {
+		if host, tcp := strings.CutPrefix(key, "tcp:"); tcp && target == upstream {
+			ports = append(ports, host)
+		}
+	}
+	if len(ports) == 0 {
+		return ""
+	}
+	slices.Sort(ports)
+	return fmt.Sprintf("Public HTTP on TCP %s reaches %s without TLS.", strings.Join(ports, ", "), upstream)
 }
 
 // print describes the requested public exposure separately from private HTTP addresses.

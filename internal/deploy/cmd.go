@@ -69,7 +69,7 @@ func (c *RenderCmd) Run(ctx context.Context) error {
 	if err := plan.publishPorts(c.Publish); err != nil {
 		return err
 	}
-	plan.reportExcluded()
+	plan.reportChanges()
 	if err := plan.build(ctx, c.Arch, ""); err != nil {
 		return err
 	}
@@ -119,9 +119,13 @@ func (c *Cmd) Define(cmd *command.Command) {
 	cmd.Description(`Usage
   forj deploy                   Choose a host once, then ship changes
   forj deploy --dry-run         Preview Apps, routing and migrations
+  forj use --help               Learn how to select a target
+
+After deployment
   forj deploy:status            Check health, URLs and rollback
   forj use production           Open a console for the deployed Project
-  forj use production --help    List App commands and service controls
+  forj use production --help    List Apps and service controls
+  forj deploy:unroute           Remove managed HTTPS and keep the App running
 
 Examples
   forj deploy --host deploy@server.example.com --domain shop.example.com
@@ -130,7 +134,8 @@ Examples
   forj use production logs -f
 
 New HTTPS hosts use native GoForj Ingress. With --domain, use --ingress native
-or --ingress pooled to require a specific engine.`)
+or --ingress pooled to require a specific engine. Use forj deploy:unroute
+to withdraw HTTPS. Switching to --ingress loopback keeps a saved domain public.`)
 	cmd.Flag(&c.DryRun).Help("Preview without builds, file changes or host access")
 	cmd.Flag(&c.NoInteraction).Help("Use the saved target or Docker context without prompts")
 	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port]. Skips setup prompts")
@@ -183,6 +188,7 @@ func (c *Cmd) Run(ctx context.Context) error {
 	}
 	stack := plan.deploymentStack
 	plan.savedHost = savedHost
+	plan.keepHTTPS = requested.Ingress == "loopback" && requested.Domain == "" && c.Domain != ""
 	stack.configureIngress(c.Ingress)
 	if !guided {
 		if err := stack.route(c.Domain); err != nil {
@@ -196,7 +202,7 @@ func (c *Cmd) Run(ctx context.Context) error {
 		requested.DryRun = false
 		return plan.preview(os.Stdout, *c, requested.deployCommand(), requested.firstRun(target))
 	}
-	plan.reportExcluded()
+	plan.reportChanges()
 	if err := checkDeploymentCompose(ctx); err != nil {
 		return err
 	}
@@ -272,6 +278,11 @@ func (c Cmd) apply(ctx context.Context, plan *deploymentPlan, engine deploymentE
 	}
 	if err := stack.prepareProxy(ctx, engine.args, engine.arch); err != nil {
 		return err
+	}
+	if pending, err := history.Active.pendingWithdrawal(ctx, engine.args, stack.Domain); err != nil {
+		return err
+	} else if pending {
+		return fmt.Errorf("the proxy is still connected after withdrawing HTTPS for %s. Retry forj deploy:unroute before replacing the App", history.Active.Domain)
 	}
 	if err := stack.stampBuilds(history.Active); err != nil {
 		return err

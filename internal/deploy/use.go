@@ -53,13 +53,9 @@ func (c *UseCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	host := targetLabel(d.Host)
-	if d.Host == "" {
-		host = deploymentDockerChoice(ctx)
-	}
 	d.prefix = ""
 	session := consoleSession{
-		selectedDeployment: *d, target: c.Target, host: host, release: release,
+		selectedDeployment: *d, target: c.Target, host: deploymentDockerChoice(ctx, d.Host), release: release,
 		terminal: newConsoleTerminal(os.Stdin, os.Stderr),
 	}
 	return session.run(ctx)
@@ -85,6 +81,7 @@ func listTargets(out io.Writer) error {
 	}
 	w := tabwriter.NewWriter(out, 0, 2, 3, ' ', 0)
 	fmt.Fprintln(w, "TARGET\tPROJECT\tHOST")
+	var example string
 	for _, name := range names {
 		d, err := selectTarget(name, nil)
 		if err != nil {
@@ -92,8 +89,15 @@ func listTargets(out io.Writer) error {
 			continue
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\n", name, d.Project, targetLabel(d.Host))
+		if example == "" {
+			example = name
+		} else {
+			example = "TARGET"
+		}
 	}
-	fmt.Fprintln(w, "\nOpen a console with forj use <target>")
+	if example != "" {
+		fmt.Fprintln(w, "\nOpen a console with forj use "+example)
+	}
 	return w.Flush()
 }
 

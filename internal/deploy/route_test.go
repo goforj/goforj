@@ -36,6 +36,44 @@ func TestDeploymentNetworkVisibility(t *testing.T) {
 	}
 }
 
+// TestPendingWithdrawal keeps a private replacement from losing the domain needed to drain old requests.
+func TestPendingWithdrawal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	const docker = `#!/bin/sh
+test "$1 $2" = "--host ssh://ops@host" || exit 7
+shift 2
+test "$*" = 'ps --no-trunc --filter name=^/forj-ingress$ --filter label=dev.goforj.proxy --format {{.Networks}}' || exit 8
+test "$NETWORKS" != offline || exit 9
+echo "$NETWORKS"`
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, before, after, networks string
+		pending, fail                 bool
+	}{
+		{"private", "", "", "offline", false, false},
+		{"public", "shop.test", "shop.test", "offline", false, false},
+		{"proxy removed", "shop.test", "", "", false, false},
+		{"other Project", "shop.test", "", "myshop-ingress,shop-ingress-v2", false, false},
+		{"still draining", "shop.test", "", "other-ingress,shop-ingress,bridge", true, false},
+		{"Docker unavailable", "shop.test", "", "offline", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("NETWORKS", tc.networks)
+			active := deploymentRelease{Project: "shop", Domain: tc.before}
+			pending, err := active.pendingWithdrawal(t.Context(), []string{"--host", "ssh://ops@host"}, tc.after)
+			if pending != tc.pending || (err != nil) != tc.fail {
+				t.Fatalf("pending = %v, err = %v", pending, err)
+			}
+		})
+	}
+}
+
 // TestDeploymentHostRoute exercises a fresh runner and two Projects that share one proxy.
 func TestDeploymentHostRoute(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -98,6 +136,14 @@ esac`
 	}
 	t.Setenv("PROXY", proxy)
 	t.Setenv("ROUTES", live)
+	for _, mode := range []string{"offline", "broken", "ready"} {
+		t.Setenv("MODE", mode)
+		status := deploymentStatus{Project: "shop", LiveState: "different"}
+		err := status.inspectUnboundRoute(t.Context(), args, deploymentRelease{})
+		if (err == nil) != (mode == "ready") || err == nil && status.Domain != "shop.example.com" || status.routeHint != "" {
+			t.Fatalf("%s: expected the other checkout's route or a lookup error, got %+v, %v", mode, status, err)
+		}
+	}
 	stack := handoffStack()
 	stack.Domain = "different.example.com"
 	if err := stack.prepareProxy(t.Context(), args, "arm64"); err == nil || !strings.Contains(err.Error(), "shop.example.com") {

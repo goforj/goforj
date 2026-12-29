@@ -15,6 +15,7 @@ import (
 
 	"goforj.dev/console"
 	"goforj.dev/internal/descriptor"
+	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
 )
 
@@ -202,7 +203,7 @@ func TestUnrouteBinding(t *testing.T) {
 	}
 }
 
-// TestUnrouteOwnership keeps the saved domain available for retry when Docker refuses a step.
+// TestUnrouteOwnership keeps a withdrawn domain out of repeat deploys while old requests drain.
 func TestUnrouteOwnership(t *testing.T) {
 	t.Setenv("DOCKER_CONTEXT", "fixture")
 	if runtime.GOOS == "windows" {
@@ -217,6 +218,8 @@ case "$1 $2" in
 "volume inspect") read -r value < owner; echo "$value" ;;
 "volume rm") /bin/rm owner ;;
 "container inspect") echo "$OWNER" ;;
+"ps -a") case "$*" in *name=*) echo "running forj-ingress $OWNER" ;; esac ;;
+"ps --no-trunc") echo "$NETWORK" ;;
 "exec forj-ingress")
   case "$3 $4" in
   "ingress list")
@@ -226,7 +229,9 @@ case "$1 $2" in
     retry) echo '[]' ;;
     *) echo '[{"project":"demo-production","domain":"demo.example.com","upstream":"demo-production-web:3000"}]' ;;
     esac ;;
-  "ingress remove") [ "$FAIL" != remove ] && [ "$*" = "exec forj-ingress ingress remove --project demo-production --domain demo.example.com" ] ;;
+  "ingress remove")
+    if [ "$FAIL" = write ]; then /bin/mv deploy/production.yml saved.yml; fi
+    [ "$FAIL" != remove ] && [ "$*" = "exec forj-ingress ingress remove --project demo-production --domain demo.example.com" ] ;;
   "ingress drain") [ "$FAIL" != drain ] && [ "$OWNER $5 $6" = "go-v1 --domain demo.example.com" ] ;;
   "sh -ec") [ "$FAIL" != drain ] && [ "$OWNER" = nginx-v1 ] ;;
   *) exit 12 ;;
@@ -242,6 +247,7 @@ esac`
 		{"container", "host", "", "", "requires a managed"},
 		{"exec", "host", "nginx-v1", "", "proxy exec"},
 		{"remove", "host", "go-v1", "", "proxy exec"},
+		{"write", "host", "go-v1", "", "Retry forj deploy:unroute before deploying again"},
 		{"handoff", "host", "go-v1", "", "finish any interrupted deployment"},
 		{"changed", "host", "go-v1", "", "differs from the saved main service"},
 		{"drain", "host", "go-v1", "demo-production-ingress", "retry forj deploy:unroute"},
@@ -283,8 +289,14 @@ esac`
 			if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %q, got %v", tc.want, err)
 			}
+			if tc.fail == "write" {
+				if err := os.Rename("saved.yml", deploymentDir+".yml"); err != nil {
+					t.Fatal(err)
+				}
+			}
 			dest, err := deploymentDestination()
-			if err != nil || (dest.Domain == "") != (tc.want == "") {
+			withdrawn := tc.want == "" || tc.fail == "drain" || tc.fail == "inspect" || tc.fail == "network"
+			if err != nil || (dest.Domain == "") != withdrawn {
 				t.Fatal(dest, err)
 			}
 			calls, err := os.ReadFile("calls")
@@ -308,6 +320,35 @@ esac`
 			}
 			if _, err := os.Stat("owner"); !os.IsNotExist(err) {
 				t.Fatal("lock remains")
+			}
+			if tc.fail != "drain" {
+				return
+			}
+			t.Setenv("FAIL", "retry")
+			status := testkit.CaptureStdout(t, func() {
+				if err := (&StatusCmd{}).Run(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if !strings.Contains(status, "forj deploy:unroute") || strings.Contains(status, "Repair   forj deploy") {
+				t.Fatalf("unsafe recovery after withdrawal: %s", status)
+			}
+			t.Setenv("FAIL", "reappeared")
+			active := deploymentRelease{Project: stack.Name, Domain: stack.Domain}
+			live := deploymentStatus{Project: stack.Name, LiveState: "current"}
+			if err := live.inspectUnboundRoute(t.Context(), nil, active); err != nil || live.Domain != stack.Domain || live.routeHint != "" {
+				t.Fatalf("status should show the newly registered route: %+v, %v", live, err)
+			}
+			if err := (&UnrouteCmd{}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "differs") {
+				t.Fatalf("accepted a new route during cleanup: %v", err)
+			}
+			t.Setenv("FAIL", "retry")
+			if err := (&UnrouteCmd{}).Run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			calls, err = os.ReadFile("calls")
+			if err != nil || strings.Count(string(calls), "ingress remove") != 1 || strings.Count(string(calls), "network disconnect") != 1 {
+				t.Fatalf("retry must finish disconnection without another removal: %s, %v", calls, err)
 			}
 		})
 	}

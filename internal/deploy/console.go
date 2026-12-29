@@ -77,6 +77,9 @@ func (s *consoleSession) execute(ctx context.Context, line string) error {
 		return errConsoleExit
 	case args[0] == "use":
 		return errors.New("type exit before opening another target with forj use <target>")
+	case args[0] == "ps" && (len(args) == 1 || len(args) == 2 && (args[1] == "-a" || args[1] == "--all")):
+		// Keep long image IDs out of the prompt. Explicit formats and scripts use Compose's output.
+		args = append(args, "--format", `table {{.Service}}\t{{.Status}}\t{{.Ports}}`)
 	case args[0] == "deploy:status":
 		return errors.New("run ps to inspect services on this target")
 	case args[0] == "deploy:logs" || args[0] == "deploy:log":

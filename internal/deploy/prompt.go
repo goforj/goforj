@@ -71,11 +71,11 @@ func pinDockerContext(ctx context.Context, host string) (context.Context, error)
 }
 
 // deploymentDockerChoice names the same destination the following Docker commands will use.
-func deploymentDockerChoice(ctx context.Context) string {
-	if name := compose.DockerContext(ctx); name != "" {
+func deploymentDockerChoice(ctx context.Context, host string) string {
+	if name := compose.DockerContext(ctx); host == "" && name != "" {
 		return fmt.Sprintf("Docker context %q", name)
 	}
-	return targetLabel("")
+	return targetLabel(host)
 }
 
 // askDestination finishes input validation before offering privileged host changes.
@@ -92,7 +92,7 @@ func (c *Cmd) askDestination(ctx context.Context, name string, web bool, in io.R
 		return strings.TrimSpace(scanner.Text()), nil
 	}
 	fmt.Fprintf(out, "Deploy %s to production\n", name)
-	choice := deploymentDockerChoice(ctx)
+	choice := deploymentDockerChoice(ctx, "")
 	for {
 		host, err := ask("SSH host (user@host, Enter for " + choice + ")")
 		if err != nil {

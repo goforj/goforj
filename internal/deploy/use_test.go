@@ -39,12 +39,18 @@ func TestUseTargets(t *testing.T) {
 		if err := os.WriteFile("deploy/"+name+".yml", []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
+		if name == "qa-us" {
+			out.Reset()
+			if err := listTargets(&out); err != nil || !strings.Contains(out.String(), "Open a console with forj use qa-us") {
+				t.Fatalf("single target needs a runnable command: %s (%v)", out.String(), err)
+			}
+		}
 	}
 	out.Reset()
 	if err := listTargets(&out); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Check deploy/broken.yml", "shop-qa-eu", "ops@qa-eu", "shop-qa-us", "ops@qa-us", "forj use"} {
+	for _, want := range []string{"Check deploy/broken.yml", "shop-qa-eu", "ops@qa-eu", "shop-qa-us", "ops@qa-us", "forj use TARGET"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in %s", want, out.String())
 		}
