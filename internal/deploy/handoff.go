@@ -43,6 +43,14 @@ func (s deploymentStack) httpPort() string {
 	return s.Services[project.DefaultAppName]["environment"].(map[string]string)["API_HTTP_PORT"]
 }
 
+// handoffRetryCommand preserves the operator's release choice when a handoff needs recovery.
+func (s deploymentStack) handoffRetryCommand() string {
+	if s.rollbackState != nil {
+		return "forj deploy:rollback"
+	}
+	return "forj deploy"
+}
+
 // activateRouted keeps the public route independent of Compose's stop-before-start replacement.
 func (s deploymentStack) activateRouted(ctx context.Context, args []string, previous, next deploymentRelease, verbose bool, activate func(images []handoffImage, prepared *exec.Cmd) error) error {
 	regular := func() error {
@@ -72,7 +80,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	name, label := s.handoffIdentity()
 	port := s.httpPort()
 	if strings.HasPrefix(upstream, name+":") && upstream != name+":"+port {
-		return fmt.Errorf("HTTPS for %s still points to %s. Restore the previous HTTP port and retry deployment before replacing the temporary App", s.Domain, upstream)
+		return fmt.Errorf("HTTPS for %s still points to %s. Restore the previous HTTP port and retry %s before replacing the temporary App", s.Domain, upstream, s.handoffRetryCommand())
 	}
 	find := func() (string, error) {
 		return proxyDocker(ctx, args, "ps", "-aq", "--no-trunc", "--filter", "name=^/"+name+"$", "--filter", "label="+label)
@@ -140,7 +148,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 			return errors.Join(err, retireHandoff(ctx, args, id))
 		}
 		if _, err := proxyDocker(ctx, args, "exec", proxyContainer, "ingress", "register", "--project", s.Name, "--domain", s.Domain, "--upstream", name+":"+port); err != nil {
-			return fmt.Errorf("switch HTTPS to %s, retry deployment to reconcile the route: %w", name, err)
+			return fmt.Errorf("switch HTTPS to %s, retry %s to reconcile the route: %w", name, s.handoffRetryCommand(), err)
 		}
 	} else if !validDockerID(id) {
 		return errors.New("expected one handoff container")
@@ -331,11 +339,11 @@ func (s deploymentStack) replaceBehindHandoff(ctx context.Context, args []string
 			"--filter", "label=com.docker.compose.oneoff=False",
 			"--filter", "health=healthy")
 		if err != nil || len(strings.Fields(ready)) != 1 {
-			return errors.Join(activationErr, err, fmt.Errorf("kept %s for HTTPS until a healthy service is available, retry deployment", name))
+			return errors.Join(activationErr, err, fmt.Errorf("kept %s for HTTPS until a healthy service is available, retry %s", name, s.handoffRetryCommand()))
 		}
 	}
 	if err := s.proxyRoute(ctx, args, "publish"); err != nil {
-		return errors.Join(activationErr, fmt.Errorf("kept %s for HTTPS, retry deployment: %w", name, err))
+		return errors.Join(activationErr, fmt.Errorf("kept %s for HTTPS, retry %s: %w", name, s.handoffRetryCommand(), err))
 	}
 	if err := s.drainHandoff(ctx, args, s.Name+"-web"); err != nil {
 		return errors.Join(activationErr, err)
@@ -525,7 +533,7 @@ func waitHandoff(ctx context.Context, args []string, id, port string) error {
 // drainHandoff reports where new traffic goes even when the command exits before cleanup.
 func (s deploymentStack) drainHandoff(ctx context.Context, args []string, serving string) error {
 	if err := s.drainIngress(ctx, args); err != nil {
-		return fmt.Errorf("%w\nHTTPS for %s points to %s. Leave both containers in place and retry the same command after active requests finish", err, s.Domain, serving)
+		return fmt.Errorf("%w\nHTTPS for %s points to %s. Leave both containers in place and retry %s after active requests finish", err, s.Domain, serving, s.handoffRetryCommand())
 	}
 	return nil
 }

@@ -128,9 +128,21 @@ func deploymentDockerInfo(ctx context.Context, host, format string) (string, []s
 	return strings.TrimSpace(string(raw)), args, nil
 }
 
+// reportDestination names the selected host once, including when provisioning already announced it.
+func (c Cmd) reportDestination(ctx context.Context, saved, guided bool) {
+	if c.Host != "" && (guided || c.Provision) {
+		return
+	}
+	target := deploymentDockerChoice(ctx, c.Host)
+	if saved {
+		deploymentProgress.Actionf("Checking %s from %s.yml", target, deploymentDir)
+	} else {
+		deploymentProgress.Actionf("Checking %s", target)
+	}
+}
+
 // inspectDocker uses one request for platform selection and saved destination verification.
 func (c Cmd) inspectDocker(ctx context.Context) (deploymentEngine, error) {
-	deploymentProgress.Actionf("Checking Docker on %s", deploymentDockerChoice(ctx, c.Host))
 	raw, args, err := deploymentDockerInfo(ctx, c.Host, "{{.Architecture}} {{.ID}}")
 	engine := deploymentEngine{args: args}
 	if err != nil {

@@ -7,8 +7,36 @@ import (
 	"strings"
 	"testing"
 
+	"goforj.dev/console"
 	"goforj.dev/internal/compose"
 )
+
+// TestDeploymentDestinationProgress covers the local, explicit and SSH setup paths.
+func TestDeploymentDestinationProgress(t *testing.T) {
+	ctx := compose.WithDockerContext(t.Context(), "studio")
+	var out strings.Builder
+	original := deploymentProgress
+	t.Cleanup(func() { deploymentProgress = original })
+	deploymentProgress = console.New(console.Config{Stdout: &out, Stderr: &out})
+	for _, tc := range []struct {
+		cmd           Cmd
+		saved, guided bool
+		want          string
+	}{
+		{Cmd{}, false, true, `Checking Docker context "studio"`},
+		{Cmd{}, true, false, `Checking Docker context "studio" from deploy/production.yml`},
+		{Cmd{Host: "ops@lab"}, false, false, "Checking ops@lab"},
+		{Cmd{Host: "ops@lab"}, true, false, "Checking ops@lab from deploy/production.yml"},
+		{Cmd{Host: "ops@lab"}, false, true, ""},
+		{Cmd{Host: "ops@lab", Provision: true}, false, false, ""},
+	} {
+		out.Reset()
+		tc.cmd.reportDestination(ctx, tc.saved, tc.guided)
+		if got := out.String(); !strings.Contains(got, tc.want) || (tc.want == "") != (got == "") {
+			t.Errorf("expected %q in %q", tc.want, got)
+		}
+	}
+}
 
 // TestDeploymentListenerTarget requires a successful deployment and verifies live identity on every check.
 func TestDeploymentListenerTarget(t *testing.T) {

@@ -76,6 +76,9 @@ func loadDeployment(path, prefix string, args []string) (*selectedDeployment, er
 			if path == filepath.Join("deploy", "production.yml") {
 				return nil, fmt.Errorf("no production deployment in this checkout (%s). Preview with forj deploy --dry-run, then run forj deploy", path)
 			}
+			if names, _ := targetNames(); len(names) > 0 {
+				return nil, fmt.Errorf("no %s. Targets in this checkout: %s", path, strings.Join(names, ", "))
+			}
 			return nil, fmt.Errorf("no deployment binding at %s. Run forj use to list targets", path)
 		}
 		// A dangling deployment binding must never fall back to local execution.
@@ -388,8 +391,7 @@ func (d selectedDeployment) validateOperation(args []string) error {
 		if !slices.Contains(operationFlags(op), flag) {
 			return fmt.Errorf("unsupported deployment option %q for %s", flag, op)
 		}
-		switch flag {
-		case "--pull", "--scale", "--wait-timeout", "--tail", "--since", "--format":
+		if operationFlagTakesValue(flag) {
 			if !inline && i+1 < len(args) {
 				i++
 				value = args[i]
@@ -510,6 +512,10 @@ func (d selectedDeployment) execApp(ctx context.Context, name string, args []str
 	execution := []string{"exec", "-i"}
 	if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) {
 		execution = append(execution, "-t")
+	}
+	// Scope examples to this App without changing the environment of ordinary commands.
+	if appCommandHelp(args) {
+		execution = append(execution, "--env", "FORJ_COMMAND_PREFIX="+deploymentAppPrefix(d.prefix, name))
 	}
 	execution = append(execution, id, app.Binary)
 	return d.docker(ctx, append(execution, args...)...), nil

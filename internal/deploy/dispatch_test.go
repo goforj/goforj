@@ -506,30 +506,44 @@ func TestDeploymentAppHelpDispatch(t *testing.T) {
 	for _, selection := range [][]string{nil, {"use", "production"}} {
 		for _, tc := range []struct {
 			args, want []string
+			exampleApp string
 		}{
-			{[]string{"help", "admin", "about"}, []string{"/admin", "about", "--help"}},
-			{[]string{"admin", "help", "about"}, []string{"/admin", "about", "--help"}},
-			{[]string{"help", "admin"}, []string{"/admin", "--help"}},
-			{[]string{"admin", "about", "--help"}, []string{"/admin", "about", "--help"}},
-			{[]string{"help", "app", "about"}, []string{"/app", "about", "--help"}},
-			{[]string{"app", "help", "about"}, []string{"/app", "about", "--help"}},
-			{[]string{"help", "about"}, []string{"/app", "help", "about"}},
-			{[]string{"help", "unknown"}, []string{"/app", "help", "unknown"}},
-			{[]string{"unknown", "help", "about"}, []string{"/app", "unknown", "help", "about"}},
-			{[]string{"about", "help"}, []string{"/app", "about", "help"}},
-			{[]string{"admin", "help", "about", "--", "two words"}, []string{"/admin", "help", "about", "--", "two words"}},
-			{[]string{"help", "admin", "--", "about"}, []string{"/app", "help", "admin", "--", "about"}},
-			{[]string{"help", "completion", "--", "about"}, []string{"/app", "help", "completion", "--", "about"}},
-			{[]string{"--", "admin", "help", "about"}, []string{"/admin", "help", "about"}},
-			{[]string{"--", "completion", "--help"}, []string{"/completion", "--help"}},
-			{[]string{"--", "use", "--help"}, []string{"/use", "--help"}},
+			{[]string{"help", "admin", "about"}, []string{"/admin", "about", "--help"}, "admin"},
+			{[]string{"admin", "help", "about"}, []string{"/admin", "about", "--help"}, "admin"},
+			{[]string{"help", "admin"}, []string{"/admin", "--help"}, ""},
+			{[]string{"admin", "about", "--help"}, []string{"/admin", "about", "--help"}, "admin"},
+			{[]string{"db", "-h"}, []string{"/app", "db", "-h"}, "app"},
+			{[]string{"admin", "cache", "--help"}, []string{"/admin", "cache", "--help"}, "admin"},
+			{[]string{"db", "--", "--help"}, []string{"/app", "db", "--", "--help"}, ""},
+			{[]string{"app", "--", "--help"}, []string{"/app", "--", "--help"}, ""},
+			{[]string{"cache", "--print"}, []string{"/app", "cache", "--print"}, ""},
+			{[]string{"help", "app", "about"}, []string{"/app", "about", "--help"}, "app"},
+			{[]string{"app", "help", "about"}, []string{"/app", "about", "--help"}, "app"},
+			{[]string{"help", "about"}, []string{"/app", "help", "about"}, "app"},
+			{[]string{"help", "unknown"}, []string{"/app", "help", "unknown"}, "app"},
+			{[]string{"unknown", "help", "about"}, []string{"/app", "unknown", "help", "about"}, ""},
+			{[]string{"about", "help"}, []string{"/app", "about", "help"}, ""},
+			{[]string{"admin", "help", "about", "--", "two words"}, []string{"/admin", "help", "about", "--", "two words"}, ""},
+			{[]string{"help", "admin", "--", "about"}, []string{"/app", "help", "admin", "--", "about"}, ""},
+			{[]string{"help", "completion", "--", "about"}, []string{"/app", "help", "completion", "--", "about"}, ""},
+			{[]string{"--", "admin", "help", "about"}, []string{"/admin", "help", "about"}, "admin"},
+			{[]string{"--", "completion", "--help"}, []string{"/completion", "--help"}, ""},
+			{[]string{"--", "use", "--help"}, []string{"/use", "--help"}, ""},
 		} {
 			args := append(append([]string{}, selection...), tc.args...)
 			cmd, handled, err := Dispatch(args, io.Discard)
 			if err != nil || !handled || cmd == nil {
 				t.Fatalf("%v: command=%v, handled=%v, error=%v", args, cmd, handled, err)
 			}
-			want := append([]string{"exec", "-i", fixtureContainerID}, tc.want...)
+			want := []string{"exec", "-i"}
+			if tc.exampleApp != "" {
+				prefix := "forj"
+				if len(selection) > 0 {
+					prefix += " use production"
+				}
+				want = append(want, "--env", "FORJ_COMMAND_PREFIX="+prefix+" "+tc.exampleApp)
+			}
+			want = append(append(want, fixtureContainerID), tc.want...)
 			if !reflect.DeepEqual(cmd.Args[1:], want) {
 				t.Errorf("%v: got %q, want %q", args, cmd.Args[1:], want)
 			}

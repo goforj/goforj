@@ -146,6 +146,10 @@ esac`
 		{"multiple", "edit-siblings", "list find siblings untag", true},
 		{"rollback", "", strings.TrimSuffix(strings.Replace(normal, " start ", " reuse ", 1), " remove"), false},
 		{"rollback", "stop", strings.TrimSuffix(strings.Replace(normal, " start ", " reuse ", 1), " remove"), true},
+		{"rollback", "switch", "list find reuse find ready switch", true},
+		{"rollback", "drain", "list find reuse find ready switch drain", true},
+		{"rollback", "promote", "list find reuse find ready switch drain promote deploy recover", true},
+		{"rollback", "publish", "list find reuse find ready switch drain promote up publish", true},
 		{"native", "", strings.ReplaceAll(normal, " drain", " native-drain"), false},
 		{"native", "native-drain", "list find start find ready switch native-drain", true},
 		{"multiple", "", multiple + "promote up publish drain stop remove", false},
@@ -165,6 +169,7 @@ esac`
 		{"retry", "", "list find drain deploy publish drain stop remove", false},
 		{"retry-port", "", "list", true},
 		{"retry-port-missing", "", "list", true},
+		{"retry-port-rollback", "", "list", true},
 		{"invalid", "", "list", true},
 		{"ambiguous", "", "list find drain", true},
 		{"lookup", "list", "list", true},
@@ -263,9 +268,12 @@ esac`
 			case "retry", "retry-multiple", "retry-multiple-ports":
 				write("exists", "")
 				routes = strings.ReplaceAll(routes, "shop-web", "shop-handoff")
-			case "retry-port", "retry-port-missing":
+			case "retry-port", "retry-port-missing", "retry-port-rollback":
 				if tc.mode == "retry-port" {
 					write("exists", "")
+				}
+				if tc.mode == "retry-port-rollback" {
+					stack.rollbackState = &rollbackSwitch{image: "forj.local/handoff:prepared"}
 				}
 				routes = strings.ReplaceAll(routes, "shop-web:3000", "shop-handoff:4000")
 			case "ambiguous":
@@ -300,6 +308,15 @@ esac`
 			if strings.HasPrefix(tc.mode, "retry-port") && (err == nil || !strings.Contains(err.Error(), "shop-handoff:4000") || !strings.Contains(err.Error(), "Restore the previous HTTP port")) {
 				t.Fatalf("missing changed-port recovery guidance: %v", err)
 			}
+			if tc.fail == "switch" || tc.fail == "promote" || tc.fail == "publish" || tc.mode == "activation" || strings.HasPrefix(tc.mode, "retry-port") {
+				command := "forj deploy"
+				if stack.rollbackState != nil {
+					command = "forj deploy:rollback"
+				}
+				if err == nil || !strings.Contains(err.Error(), "retry "+command) || stack.rollbackState == nil && strings.Contains(err.Error(), "forj deploy:rollback") {
+					t.Fatalf("missing recovery advice for %s: %v", command, err)
+				}
+			}
 			if tc.fail == "ready" && (err == nil || !strings.Contains(err.Error(), "exit code 1") || strings.Contains(err.Error(), "--verbose") == verbose || strings.Contains(err.Error(), "read temporary App logs") != (tc.mode == "logfailure")) {
 				t.Fatalf("unexpected startup diagnostics: %v", err)
 			}
@@ -326,7 +343,11 @@ esac`
 				if tc.mode == "stale" || tc.mode == "republished" {
 					serving = "shop-web"
 				}
-				for _, text := range []string{"HTTPS for shop.example.com points to " + serving, "Leave both containers in place", "retry the same command"} {
+				retry := "forj deploy"
+				if tc.mode == "rollback" {
+					retry = "forj deploy:rollback"
+				}
+				for _, text := range []string{"HTTPS for shop.example.com points to " + serving, "Leave both containers in place", "retry " + retry + " after active requests finish"} {
 					if !strings.Contains(err.Error(), text) {
 						t.Fatalf("drain failure missing %q: %v", text, err)
 					}

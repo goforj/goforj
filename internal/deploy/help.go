@@ -16,7 +16,7 @@ import (
 var deploymentOperations = []struct{ name, summary, usage string }{
 	{"up", "Start services in the background and wait for readiness", "[SERVICE...] [--build] [--pull POLICY] [--scale SERVICE=N] [--wait-timeout SECONDS]"},
 	{"deploy", "Rebuild and start the stack, running configured migrations first", ""},
-	{"ps", "Show services and published ports", "[--all] [--format json] [--quiet]"},
+	{"ps", "Show service status and published ports", "[--all] [--format json] [--quiet]"},
 	{"logs", "Read or follow service logs", "[SERVICE...] [--tail N] [--since TIME] [-f]"},
 	{"restart", "Restart services", "[SERVICE...]"},
 	{"stop", "Stop services and keep their containers", "[SERVICE...]"},
@@ -35,6 +35,15 @@ func operationFlags(op string) []string {
 		return []string{"--build", "--pull", "--scale", "--wait-timeout"}
 	}
 	return nil
+}
+
+// operationFlagTakesValue keeps option values out of the service names seen by completion.
+func operationFlagTakesValue(flag string) bool {
+	switch flag {
+	case "--pull", "--scale", "--wait-timeout", "--tail", "--since", "--format":
+		return true
+	}
+	return false
 }
 
 // isDeploymentOperation reserves only stack commands, leaving other names available to Apps.
@@ -93,6 +102,12 @@ func (d composeDeployment) normalizeAppHelp(args []string) []string {
 	return args
 }
 
+// appCommandHelp recognizes requests for command examples, never proof that an App is read-only.
+func appCommandHelp(args []string) bool {
+	return len(args) == 2 && !slices.Contains(args, "--") &&
+		(args[0] == "help" || args[1] == "--help" || args[1] == "-h")
+}
+
 // deploymentHelpRequest leaves App help to the deployed binary so it reflects the running version.
 func deploymentHelpRequest(args []string) (string, bool) {
 	if clioutput.IsRootHelp(args) {
@@ -112,31 +127,31 @@ func (d selectedDeployment) help(out io.Writer, operation string) error {
 		fmt.Fprintf(&b, "Compose deployment · %s · %s\n", d.Project, targetLabel(d.Host))
 		prefix += " "
 	}
-	if d.saved && (operation == "" || operation == "deploy" || operation == "up") {
-		fmt.Fprintln(&b, "Run forj deploy from the Project root to ship source changes.")
-		if operation != "up" {
-			fmt.Fprintf(&b, "%sup uses the saved release.\n", prefix)
-		}
-	}
-	if operation != "" {
-		for _, op := range deploymentOperations {
-			if op.name == operation && !(d.saved && op.name == "deploy") {
-				fmt.Fprintf(&b, "\n%s\n  %s\n", strings.TrimSpace(prefix+op.name+" "+op.usage), op.summary)
-				break
-			}
-		}
-	} else {
+	if operation == "" {
 		if prefix == "" {
 			fmt.Fprintln(&b, "Commands")
 		} else {
 			fmt.Fprintf(&b, "\n%sCOMMAND\n", prefix)
 		}
-		for _, op := range deploymentOperations {
-			if d.saved && op.name == "deploy" {
-				continue
-			}
-			fmt.Fprintf(&b, "  %-9s %s\n", op.name, op.summary)
+	}
+	for _, op := range deploymentOperations {
+		if d.saved && op.name == "deploy" {
+			continue
 		}
+		if d.saved && op.name == "up" {
+			op.summary = "Start the saved release and wait for readiness"
+		}
+		if operation == "" {
+			fmt.Fprintf(&b, "  %-9s %s\n", op.name, op.summary)
+		} else if op.name == operation {
+			if prefix != "" {
+				fmt.Fprintln(&b)
+			}
+			fmt.Fprintf(&b, "%s\n  %s\n", strings.TrimSpace(prefix+op.name+" "+op.usage), op.summary)
+			break
+		}
+	}
+	if operation == "" {
 		if prefix == "" {
 			fmt.Fprintln(&b, "  exit      Return to your shell")
 		}
@@ -152,27 +167,45 @@ func (d selectedDeployment) help(out io.Writer, operation string) error {
 		}
 	}
 	if operation == "" || operation == "deploy" || operation == "up" {
-		if d.portable(d.prefix) {
-			fmt.Fprintln(&b, "Use forj up to start this release. To replace a different release with this bundle, run forj deploy here.")
-			fmt.Fprintln(&b, "To ship source changes, run forj deploy in the Project root.")
-			fmt.Fprintln(&b, "To close ports from a previous bundle, use forj deploy --publish none in the new bundle without port mappings.")
-		}
-		if d.generated && d.Publish != "" {
-			fmt.Fprintln(&b, "Use forj deploy --publish from the Project root to replace the public ports. Use --publish none to remove them.")
-		}
-		if d.saved && operation == "up" {
-			fmt.Fprintf(&b, "After a portable render, %sup uses the saved release if production settings still match.\n", prefix)
-		} else if d.saved && operation == "" && prefix != "" {
-			fmt.Fprintln(&b, "Check service health and release history with forj deploy:status")
-		} else if !d.saved && len(d.Migrations) > 0 {
-			fmt.Fprintf(&b, "Use %sdeploy to run migrations before replacing Apps.\n", prefix)
-		}
+		d.writeReleaseHelp(&b, operation, prefix)
 	}
 	if strings.HasPrefix(d.prefix, "forj use ") && (operation == "" || changesStack(operation)) {
 		fmt.Fprintf(&b, "One-off commands run without confirmation. For prompts, open a console with %s.\n", d.prefix)
 	}
 	_, err := io.WriteString(out, b.String())
 	return err
+}
+
+// writeReleaseHelp keeps source builds distinct from restarting an existing release.
+func (d selectedDeployment) writeReleaseHelp(out io.Writer, operation, prefix string) {
+	if d.saved {
+		if operation == "deploy" {
+			fmt.Fprintf(out, "%sup uses the saved release.\n", prefix)
+		}
+		if prefix == "" {
+			fmt.Fprintln(out, "To ship changes, type exit and run forj deploy from the Project root.")
+			return
+		}
+		fmt.Fprintln(out, "Run forj deploy from the Project root to ship source changes.")
+		switch operation {
+		case "up":
+			fmt.Fprintf(out, "After a portable render, %sup uses the saved release if production settings still match.\n", prefix)
+		case "":
+			fmt.Fprintln(out, "Check service health and release history with forj deploy:status")
+		}
+	} else {
+		if d.portable(d.prefix) {
+			fmt.Fprintln(out, "Use forj up to start this release. To replace a different release with this bundle, run forj deploy here.")
+			fmt.Fprintln(out, "To ship source changes, run forj deploy in the Project root.")
+			fmt.Fprintln(out, "To close ports from a previous bundle, use forj deploy --publish none in the new bundle without port mappings.")
+		}
+		if len(d.Migrations) > 0 {
+			fmt.Fprintf(out, "Use %sdeploy to run migrations before replacing Apps.\n", prefix)
+		}
+	}
+	if d.generated && d.Publish != "" {
+		fmt.Fprintln(out, "Use forj deploy --publish from the Project root to replace the public ports. Use --publish none to remove them.")
+	}
 }
 
 // Hint is shown only on a usage failure so a valid App command always wins.
@@ -295,32 +328,47 @@ func (d selectedDeployment) completions(args []string) []string {
 		}
 		return names
 	}
-	if len(args) != 1 {
-		return nil
-	}
 	if !isDeploymentOperation(args[0]) {
-		if _, ok := d.Apps[args[0]]; ok {
+		if _, ok := d.Apps[args[0]]; ok && len(args) == 1 {
 			return []string{"--help", "about"}
 		}
 		return nil
 	}
-	options := []string{"--help"}
-	if args[0] != "deploy" {
-		options = append(options, operationFlags(args[0])...)
-	}
-	switch args[0] {
-	case "logs":
-		options = append(options, d.Migrations...)
-	case "deploy":
+	if args[0] == "deploy" {
+		if len(args) != 1 {
+			return nil
+		}
+		options := []string{"--help"}
 		if d.portable(d.prefix) {
 			options = append(options, "--publish=none")
 		}
 		return options
+	}
+	if err := d.validateOperation(args); err != nil {
+		return nil
+	}
+	selected := make(map[string]bool)
+	for i := 1; i < len(args); i++ {
+		name, _, inline := strings.Cut(args[i], "=")
+		selected[name] = true
+		if !inline && operationFlagTakesValue(name) {
+			i++
+		}
+	}
+	for _, pair := range [][2]string{{"-f", "--follow"}, {"-a", "--all"}, {"-q", "--quiet"}} {
+		if selected[pair[0]] || selected[pair[1]] {
+			selected[pair[0]], selected[pair[1]] = true, true
+		}
+	}
+	options := append([]string{"--help"}, operationFlags(args[0])...)
+	switch args[0] {
+	case "logs":
+		options = append(options, d.Migrations...)
 	case "down":
 		return options
 	}
 	for _, app := range d.Apps {
 		options = append(options, app.Service)
 	}
-	return options
+	return slices.DeleteFunc(options, func(name string) bool { return selected[name] })
 }

@@ -223,9 +223,7 @@ func (c *Cmd) Run(ctx context.Context) error {
 			return err
 		}
 	}
-	if savedHost {
-		deploymentProgress.Infof("Using the saved destination from %s.yml", deploymentDir)
-	}
+	c.reportDestination(ctx, savedHost, guided)
 	engine, err := c.inspectDocker(ctx)
 	if err != nil {
 		return err
@@ -407,10 +405,10 @@ func (c Cmd) report(ctx context.Context, plan *deploymentPlan, engine deployment
 		}
 	}
 	if report.Tunnel != "" {
-		console.Infof("Open locally with %s", report.Tunnel)
+		fmt.Printf("\nFor local access, keep this running in another terminal\n  %s\n", report.Tunnel)
 	}
-	console.Infof("Inspect with forj deploy:status")
-	console.Infof("Open the deployment console with forj use production")
+	fmt.Println("\nStatus   forj deploy:status")
+	fmt.Println("Console  forj use production")
 	return nil
 }
 
@@ -436,6 +434,8 @@ func deploymentTunnel(host string, endpoints []string) string {
 	if len(args) == 2 {
 		return ""
 	}
+	// Without this option ssh can stay connected after a local port conflict.
+	args = append(args, "-o", "ExitOnForwardFailure=yes")
 	name, port, custom := strings.Cut(host, ":")
 	if custom {
 		args = append(args, "-p", port)

@@ -190,7 +190,25 @@ func TestConsolePromptAndCompletion(t *testing.T) {
 	if !strings.Contains(s.prompt(), "\x1b[1;33m[qa-eu]\x1b[0m") {
 		t.Fatal(s.prompt())
 	}
-	for input, want := range map[string]string{"ex": "exit ", "forj ab": "forj about ", "admin ab": "admin about ", "logs st": "logs staff ", "deploy": "deploy", "logs --fo": "logs --follow "} {
+	for input, want := range map[string]string{
+		"ex":                "exit ",
+		"forj ab":           "forj about ",
+		"admin ab":          "admin about ",
+		"logs st":           "logs staff ",
+		"deploy":            "deploy",
+		"logs --fo":         "logs --follow ",
+		"logs -f st":        "logs -f staff ",
+		"forj logs -f st":   "forj logs -f staff ",
+		"logs api st":       "logs api staff ",
+		"logs --tail 10 st": "logs --tail 10 staff ",
+		"logs --tail=10 st": "logs --tail=10 staff ",
+		"logs --tail st":    "logs --tail st",
+		"logs --since st":   "logs --since st",
+		"up --scale st":     "up --scale st",
+		"logs staff st":     "logs staff st",
+		"logs --invalid st": "logs --invalid st",
+		"unknown st":        "unknown st",
+	} {
 		got, pos, ok := s.complete(input, len(input), '\t')
 		if !ok || got != want || pos != len(want) {
 			t.Errorf("%q completed to %q, position %d, handled %t", input, got, pos, ok)

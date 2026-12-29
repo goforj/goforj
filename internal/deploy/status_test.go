@@ -228,6 +228,25 @@ func TestDeploymentRecoveryAcrossCheckouts(t *testing.T) {
 	}
 }
 
+// TestDeploymentRecoveryAfterSwitch covers interruptions on either side of moving HTTPS back to the main App.
+func TestDeploymentRecoveryAfterSwitch(t *testing.T) {
+	for _, upstream := range []string{"shop-handoff:3000", "shop-web:3000"} {
+		s := deploymentStatus{Project: "shop", Domain: "shop.test", Ingress: "managed", Upstream: upstream, LiveState: "different"}
+		var out strings.Builder
+		s.printRecovery(&out, []string{"app"})
+		if got := out.String(); !strings.Contains(got, "checkout that deployed the live release") ||
+			!strings.Contains(got, "If forj deploy stopped") || !strings.Contains(got, "after active requests finish") {
+			t.Errorf("%s: %s", upstream, got)
+		}
+		s.rollingBack = true
+		out.Reset()
+		s.printRecovery(&out, []string{"app"})
+		if out.Len() != 0 {
+			t.Errorf("rollback should keep its own recovery advice: %s", out.String())
+		}
+	}
+}
+
 // TestDeploymentRecoveryHints distinguishes stopped Apps from completed migrations and healthy replicas.
 func TestDeploymentRecoveryHints(t *testing.T) {
 	up := serviceStatus{Service: "app", ID: "ok", State: "running"}
@@ -507,7 +526,7 @@ func TestRestoredAccess(t *testing.T) {
 		t.Fatalf("missing port fallback: %s", got)
 	}
 	services[0].Ports = "127.0.0.1:42001->3000/tcp"
-	if got := restore(release, services); !strings.Contains(got, "http://127.0.0.1:42001/-/ready") || !strings.Contains(got, "ssh -N -L 127.0.0.1:42001:127.0.0.1:42001 dev@host") {
+	if got := restore(release, services); !strings.Contains(got, "http://127.0.0.1:42001/-/ready") || !strings.Contains(got, "ssh -N -L 127.0.0.1:42001:127.0.0.1:42001 -o ExitOnForwardFailure=yes dev@host") {
 		t.Fatalf("lost the retry's verified addresses: %s", got)
 	}
 	release.Ingress = "external"
@@ -561,7 +580,7 @@ func TestDeploymentAccess(t *testing.T) {
 		t.Fatalf("missing connection details: %s %v", raw, err)
 	}
 	urls := "HTTP     app · http://127.0.0.1:41001/-/ready (Docker host)\nHTTP     admin · http://127.0.0.1:41002/-/ready (Docker host)\n"
-	if got := out.String(); got != urls+"Tunnel   ssh -N -L 127.0.0.1:41001:127.0.0.1:41001 -L 127.0.0.1:41002:127.0.0.1:41002 -p 2222 dev@host\n" {
+	if got := out.String(); got != urls+"Tunnel   ssh -N -L 127.0.0.1:41001:127.0.0.1:41001 -L 127.0.0.1:41002:127.0.0.1:41002 -o ExitOnForwardFailure=yes -p 2222 dev@host\n" {
 		t.Fatal(got)
 	}
 	out.Reset()

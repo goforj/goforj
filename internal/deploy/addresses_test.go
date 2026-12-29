@@ -1,10 +1,13 @@
 package deploy
 
 import (
+	"encoding/json"
 	"os"
 	"runtime"
 	"strings"
 	"testing"
+
+	"goforj.dev/internal/testkit"
 )
 
 // TestDeploymentAddresses covers multi-App discovery with one remote query despite local Compose settings.
@@ -61,6 +64,34 @@ echo '{"Project":"shop","Service":"admin","State":"running","Publishers":[{"Prot
 	if calls, err := os.ReadFile(deploymentDir + "/calls"); err != nil || string(calls) != "called\n" {
 		t.Fatalf("%s %v", calls, err)
 	}
+	t.Run("next steps", func(t *testing.T) {
+		for _, name := range s.HTTPApps {
+			s.Apps[name] = map[string]string{"service": name}
+			s.Roles[name] = deploymentAppReport{Roles: []string{"http"}}
+		}
+		plan := &deploymentPlan{deploymentStack: &s, apps: s.HTTPApps}
+		report := func(cmd Cmd) string {
+			t.Helper()
+			return testkit.CaptureStdout(t, func() {
+				if err := cmd.report(t.Context(), plan, deploymentEngine{args: args}); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+		const next = "Status   forj deploy:status\nConsole  forj use production\n"
+		if got := report(Cmd{}); !strings.HasSuffix(got, next) || strings.Contains(got, "ssh ") {
+			t.Fatalf("local report: %s", got)
+		}
+		remote := report(Cmd{Host: "remote"})
+		var data deploymentReport
+		raw := report(Cmd{Host: "remote", JSON: true})
+		if err := json.Unmarshal([]byte(raw), &data); err != nil || !strings.Contains(data.Tunnel, "ExitOnForwardFailure=yes") {
+			t.Fatalf("JSON report: %s (%v)", raw, err)
+		}
+		if !strings.HasSuffix(remote, next) || !strings.Contains(remote, "another terminal\n  "+data.Tunnel+"\n") {
+			t.Fatalf("remote report: %s", remote)
+		}
+	})
 	for mode, want := range map[string]string{"bad": "read published ports", "fail": "list published ports"} {
 		t.Setenv("MODE", mode)
 		if _, _, err := s.addresses(t.Context(), args); err == nil || !strings.Contains(err.Error(), want) {

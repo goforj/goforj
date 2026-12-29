@@ -28,9 +28,11 @@ $ forj use production
 [production] shop · deploy@shop.example.com > logs -f
 ```
 
-In the console, `ps` shows services, status and ports. Use `ps -a` to include stopped containers. Press Ctrl+C to stop following logs.
+In the console, `ps` shows service status and ports. Use `ps -a` to include stopped containers. To follow one service, type `logs -f`, a space and the first letters of its name. Press Tab to complete the name. Press Ctrl+C to stop following logs.
 
 Type `help` for service controls and App names. Use `app about` for the default App or `admin about` for an App named `admin`. Type `exit` or press Ctrl+D to return to your shell. Other terminals keep their own context.
+
+App commands run inside the selected container. The default image omits SQL clients and `redis-cli`. Use `db --method local --print` to preview the client command without installing it. The cache shell requires a Redis-backed store.
 
 The console asks before changing services. Pressing Enter cancels. For `down` or an unfamiliar App command, type the full Compose project name shown at confirmation, such as `shop-production`. Commands such as `ps`, `route:list` and `migrate --dry-run` run directly.
 
@@ -67,6 +69,8 @@ forj use production about
 ```
 
 Run the printed `ssh -N` command in a separate terminal to open the private HTTP URLs on your workstation. Leave that terminal open while you use the Apps.
+
+If the local port is busy, SSH exits. Change only the first port after `-L`. For example, `-L 127.0.0.1:8080:127.0.0.1:41000` lets you open `http://127.0.0.1:8080/-/ready` while the App stays on port 41000 on the Docker host.
 
 After a successful deploy, `deploy/production.yml` records the target for that checkout. Run `forj deploy` again to update it. The client keeps the Compose files and sends image build contexts to the daemon.
 

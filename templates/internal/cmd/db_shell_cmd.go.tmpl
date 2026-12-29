@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"bufio"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -119,16 +120,19 @@ func (*DBShellCmd) Preboot() {}
 
 // Help defines extended CLI help for this command.
 func (*DBShellCmd) Help() string {
+	example := "  " + cmp.Or(strings.TrimSpace(os.Getenv("FORJ_COMMAND_PREFIX")), "forj") + " db"
 	return strings.Join([]string{
+		"Local mode looks for the database client where the App runs. In a deployment, that is the App container.",
+		"",
 		"Examples:",
-		"  forj db",
-		"  forj db reporting",
-		"  forj db --connection reporting",
-		"  forj db --method compose",
-		"  forj db --print",
-		"  forj db --exec \"select count(*) from users\"",
-		"  forj db -- --batch -e \"select count(*) from users\"",
-		"  forj db reporting -- -c \"select count(*) from events\"",
+		example,
+		example + " reporting",
+		example + " --connection reporting",
+		example + " --method compose",
+		example + " --method local --print",
+		example + " --exec \"select count(*) from users\"",
+		example + " -- --batch -e \"select count(*) from users\"",
+		example + " reporting -- -c \"select count(*) from events\"",
 	}, "\n")
 }
 

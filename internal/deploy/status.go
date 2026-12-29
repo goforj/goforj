@@ -525,6 +525,9 @@ func (s deploymentStatus) printRecovery(out io.Writer, apps []string) {
 	}
 	if s.LiveState == "different" {
 		fmt.Fprintln(out, "Manage   Use the checkout that deployed the live release.")
+		if s.Ingress == "managed" {
+			fmt.Fprintln(out, "         If forj deploy stopped during a traffic switch, retry it there after active requests finish.")
+		}
 		return
 	}
 	if s.routeHint != "" {

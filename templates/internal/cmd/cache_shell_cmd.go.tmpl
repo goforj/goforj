@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"bufio"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -101,17 +102,20 @@ func (*CacheShellCmd) Preboot() {}
 
 // Help defines extended CLI help for this command.
 func (*CacheShellCmd) Help() string {
+	example := "  " + cmp.Or(strings.TrimSpace(os.Getenv("FORJ_COMMAND_PREFIX")), "forj") + " cache"
 	return strings.Join([]string{
+		"Choose a Redis-backed store. Local mode looks for redis-cli where the App runs.",
+		"",
 		"Examples:",
-		"  forj cache",
-		"  forj cache sessions",
-		"  forj cache --store sessions",
-		"  forj cache --method compose",
-		"  forj cache --print",
-		"  forj cache --exec \"PING\"",
-		"  forj cache sessions --exec \"GET user:1\"",
-		"  forj cache -- PING",
-		"  forj cache sessions -- GET user:1",
+		example,
+		example + " sessions",
+		example + " --store sessions",
+		example + " --method compose",
+		example + " --method local --print",
+		example + " --exec \"PING\"",
+		example + " sessions --exec \"GET user:1\"",
+		example + " -- PING",
+		example + " sessions -- GET user:1",
 	}, "\n")
 }
 

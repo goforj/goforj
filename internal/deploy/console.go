@@ -145,7 +145,14 @@ func (s *consoleSession) confirm(app string, argv []string) error {
 		if appInspection(argv) {
 			return nil
 		}
-		warning = fmt.Sprintf("This command can change data in App %s.", app)
+		switch {
+		case slices.Equal(argv, []string{"status"}):
+			warning = "For service status, run ps. The App command \"status\" may change data."
+		case appCommandHelp(argv):
+			warning = fmt.Sprintf("Help runs inside %q. This command may still change data.", app)
+		default:
+			warning = fmt.Sprintf("This command can change data in %q.", app)
+		}
 	case argv[0] == "down":
 		warning = "This stops and removes containers and networks. Named volumes are kept."
 	case argv[0] == "deploy":

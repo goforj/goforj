@@ -148,6 +148,28 @@ func TestDeploymentHelpTarget(t *testing.T) {
 	}
 }
 
+// TestConsoleHelp leads with commands that work at the current prompt.
+func TestConsoleHelp(t *testing.T) {
+	d := selectedDeployment{saved: true}
+	for operation, first := range map[string]string{
+		"":       "Commands\n",
+		"up":     "up [SERVICE...]",
+		"deploy": "up uses the saved release.",
+		"logs":   "logs [SERVICE...]",
+	} {
+		var out strings.Builder
+		if err := d.help(&out, operation); err != nil {
+			t.Fatal(err)
+		}
+		got := out.String()
+		if !strings.HasPrefix(got, first) || strings.Contains(got, "portable render") ||
+			strings.Contains(got, "type exit and run forj deploy") != (operation != "logs") ||
+			strings.Contains(got, "the saved release") != (operation != "logs") {
+			t.Errorf("console help for %q: %s", operation, got)
+		}
+	}
+}
+
 // TestDeploymentHelpSelection protects source help and gives recovery steps when a binding is missing.
 func TestDeploymentHelpSelection(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -160,6 +182,19 @@ func TestDeploymentHelpSelection(t *testing.T) {
 		if _, handled, err := Dispatch([]string{"use", name, "about"}, io.Discard); !handled || err == nil || !strings.Contains(err.Error(), hint) {
 			t.Errorf("missing %s: %v", name, err)
 		}
+	}
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"qa", "production"} {
+		if err := os.WriteFile("deploy/"+name+".yml", []byte(deploymentFixture), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd, handled, err := Dispatch([]string{"use", "prod", "down"}, io.Discard)
+	if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "deploy/prod.yml") ||
+		!strings.Contains(err.Error(), "production, qa") || strings.Contains(err.Error(), "down") {
+		t.Fatalf("misspelled target must list names without suggesting a destructive retry: %v", err)
 	}
 	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture), 0600); err != nil {
 		t.Fatal(err)
@@ -361,7 +396,7 @@ func TestDeploymentSavedStart(t *testing.T) {
 		if err := selection.help(&out, operation); err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(out.String(), "uses the saved release") != (operation != "ps") {
+		if strings.Contains(out.String(), "the saved release") != (operation != "ps") {
 			t.Fatal(out.String())
 		}
 	}
@@ -427,5 +462,60 @@ esac
 	}
 	if b, err := os.ReadFile("calls"); err != nil || len(b) != 0 {
 		t.Fatalf("unexpected Docker probes: %s %v", b, err)
+	}
+}
+
+// TestDeploymentOperationCompletions keeps shell suggestions useful after flags and service filters.
+func TestDeploymentOperationCompletions(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"forj.deploy.yml", "deploy/production.yml"} {
+		if err := os.WriteFile(path, []byte(deploymentFixture+"migrations: [migrate_app]\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, selection := range [][]string{nil, {"use", "production"}} {
+		for _, tc := range []struct {
+			args string
+			want []string
+		}{
+			{"logs -f", []string{"--help", "--since", "--tail", "api", "migrate_app", "staff"}},
+			{"logs --follow", []string{"--help", "--since", "--tail", "api", "migrate_app", "staff"}},
+			{"logs -f staff", []string{"--help", "--since", "--tail", "api", "migrate_app"}},
+			{"logs --tail 10 --since=1h api migrate_app", []string{"--follow", "--help", "-f", "staff"}},
+			{"logs --since staff", []string{"--follow", "--help", "--tail", "-f", "api", "migrate_app", "staff"}},
+			{"logs --tail=10 -f", []string{"--help", "--since", "api", "migrate_app", "staff"}},
+			{"up --scale staff=2 --pull=always --wait-timeout 30 api", []string{"--build", "--help", "staff"}},
+			{"up --build", []string{"--help", "--pull", "--scale", "--wait-timeout", "api", "staff"}},
+			{"ps --format json -q", []string{"--all", "--help", "-a", "api", "staff"}},
+			{"ps --all --quiet", []string{"--format", "--help", "api", "staff"}},
+			{"restart staff", []string{"--help", "api"}},
+			{"start staff api", []string{"--help"}},
+			{"stop api", []string{"--help", "staff"}},
+			{"logs --tail", nil},
+			{"logs --since", nil},
+			{"logs --since=", nil},
+			{"up --scale", nil},
+			{"up --pull", nil},
+			{"up --wait-timeout", nil},
+			{"ps --format", nil},
+			{"logs --tail --follow", nil},
+			{"logs --invalid", nil},
+			{"logs --build", nil},
+			{"logs --help", nil},
+			{"stop --follow", nil},
+			{"unknown -f", nil},
+			{"admin about", nil},
+		} {
+			args := append(slices.Clone(selection), strings.Fields(tc.args)...)
+			got, handled := Completions(args)
+			slices.Sort(got)
+			if !handled || !slices.Equal(got, tc.want) {
+				t.Errorf("%v: got %v, handled %v, want %v", args, got, handled, tc.want)
+			}
+		}
 	}
 }
