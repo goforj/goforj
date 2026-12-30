@@ -427,6 +427,37 @@ func TestSelectionPinsComposeProject(t *testing.T) {
 	}
 }
 
+// TestUnconfiguredDeployConsent protects a fresh clone or branch without deploy.yaml
+// from deploying to whichever Docker daemon the calling process happens to use.
+func TestUnconfiguredDeployConsent(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api")
+	t.Setenv("DOCKER_CONTEXT", "another-project")
+	for _, ci := range []string{"", "true"} {
+		t.Setenv("CI", ci)
+		for _, cmd := range []Cmd{{}, {NoInteraction: true}, {JSON: true}, {Domain: "shop.test"}} {
+			_, _, err := captureUseOutput(t, func() error { return cmd.Run(t.Context()) })
+			if err == nil || !strings.Contains(err.Error(), "targets.production.context") {
+				t.Fatalf("unattended bootstrap reached Docker with CI=%q: %v", ci, err)
+			}
+		}
+	}
+}
+
+// TestSharedHostConsent prevents an SSH login override from approving a
+// mutation on whichever target happens to be selected.
+func TestSharedHostConsent(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api")
+	if err := (targets.Config{}).Save("staging", targets.Target{Host: "deploy@server"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []Cmd{{Host: "me@server"}, {Host: "me@server", NoInteraction: true}} {
+		_, stderr, err := captureUseOutput(t, func() error { return cmd.Run(t.Context()) })
+		if err == nil || !strings.Contains(err.Error(), "Confirmation required") || !strings.Contains(stderr, "me@server") {
+			t.Fatalf("SSH login override approved an implicit deployment: %q %v", stderr, err)
+		}
+	}
+}
+
 // TestImplicitDeployConsent checks that unattended deployment cannot turn a
 // developer's saved choice into approval, even if it is the only shared target.
 func TestImplicitDeployConsent(t *testing.T) {

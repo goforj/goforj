@@ -244,8 +244,19 @@ func TestDeploymentDockerUnavailable(t *testing.T) {
 		{"user@host:2222", "forj host:provision user@host:2222 --dry-run"},
 	} {
 		cmd := Cmd{Host: tc.host, NoInteraction: true}
+		if tc.host == "" {
+			if err := (targets.Config{}).Save("production", targets.Target{Context: "default"}); err != nil {
+				t.Fatal(err)
+			}
+			cmd.Target = "production"
+		}
 		if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), tc.hint) {
 			t.Fatalf("want %q, got %v", tc.hint, err)
+		}
+		if tc.host == "" {
+			if err := os.Remove("deploy.yaml"); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }

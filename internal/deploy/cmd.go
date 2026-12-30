@@ -142,7 +142,7 @@ keeps a saved domain public.`)
 	cmd.Flag(&c.Target).Help("Target in deploy.yaml, defaulting to the active selection")
 	cmd.Flag(&c.EnvFile).Help("Supply production settings for this deployment, replacing the host copy")
 	cmd.Flag(&c.DryRun).Help("Preview without builds, file changes or host access")
-	cmd.Flag(&c.NoInteraction).Help("Skip prompts with an explicit --target or --host")
+	cmd.Flag(&c.NoInteraction).Help("Skip prompts with --target, or --host for a new destination")
 	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port]. Skips setup prompts")
 	cmd.Flag(&c.Revision).Help("Require a clean checkout at this full Git commit ID")
 	cmd.Flag(&c.Domain).Help("Serve the default App over HTTPS on ports 80 and 443")
@@ -210,7 +210,13 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 			d.shared.Host = c.Host
 		}
 	}
-	confirm := d.configured && requested.Host == "" && !(requested.Target != "" && requested.NoInteraction)
+	// An empty checkout must never turn the caller's ambient Docker settings
+	// into permission to replace an existing deployment on that daemon.
+	bootstrapContext := !d.configured && !guided && requested.Host == ""
+	if bootstrapContext && (requested.NoInteraction || !deploymentTerminal()) {
+		return fmt.Errorf("choose a deployment destination before continuing. Run forj deploy interactively, pass --host USER@HOST, or set targets.%s.context in deploy.yaml and use --target %s --no-interaction", d.name, d.name)
+	}
+	confirm := d.configured && !(requested.Target != "" && requested.NoInteraction)
 	if confirm {
 		if err := approveOperation(d.name, d.project, d.label(), requested.Target != "", requested.NoInteraction, operationWarning("", []string{"deploy"})); err != nil {
 			return err
@@ -225,12 +231,17 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 			return err
 		}
 	}
+	if bootstrapContext {
+		if err := approveOperation(d.name, d.project, deploymentDockerChoice(ctx, ""), false, false, operationWarning("", []string{"deploy"})); err != nil {
+			return err
+		}
+	}
 	if c.Provision {
 		if err := provision.Deploy(ctx, c.Host, provision.Options{Grant: c.GrantDockerAccess, Verbose: c.Verbose}, os.Stderr); err != nil {
 			return err
 		}
 	}
-	if !confirm {
+	if !confirm && !bootstrapContext {
 		c.reportDestination(ctx, d.configured, guided)
 	}
 	engine, err := d.inspect(ctx)
