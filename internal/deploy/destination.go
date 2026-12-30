@@ -44,13 +44,17 @@ func composeProject(projectName, target string) (string, error) {
 	return name, nil
 }
 
-// activeTarget ignores developer preferences on CI runners. An invalid selection
-// must stop an interactive command before it could run against local services.
-func activeTarget() (targets.Selection, error) {
+// activeTarget keeps the daemon pin for the selected target, including when
+// named explicitly. CI and one-off commands for other targets use their own destination.
+func activeTarget(requested string) (targets.Selection, error) {
 	if os.Getenv("CI") != "" {
 		return targets.Selection{}, nil
 	}
-	return targets.Active()
+	selected, err := targets.Active()
+	if requested != "" && requested != selected.Name {
+		return targets.Selection{}, err
+	}
+	return selected, err
 }
 
 // deploymentCommand keeps recovery on the inspected target even when another target is selected.
@@ -80,14 +84,12 @@ func resolveDestination(requested string, bootstrap bool) (destination, error) {
 	if err != nil {
 		return destination{}, err
 	}
-	selected, err := activeTarget()
+	selected, err := activeTarget(requested)
 	if err != nil {
 		return destination{}, err
 	}
 	if requested == "" {
 		requested = selected.Name
-	} else if requested != selected.Name {
-		selected = targets.Selection{}
 	}
 	return configuredDestination(config, requested, selected, bootstrap)
 }
@@ -112,9 +114,7 @@ func configuredDestination(config targets.Config, requested string, selected tar
 	}
 	shared, ok := config.Targets[requested]
 	if !ok {
-		if _, err := os.Lstat(filepath.Join("deploy", requested+".yml")); err == nil {
-			return destination{}, fmt.Errorf("deploy/%s.yml is a custom Compose binding. Run forj use %s deploy to apply those files", requested, requested)
-		} else if !os.IsNotExist(err) {
+		if err := rejectCustomBinding(requested); err != nil {
 			return destination{}, err
 		}
 		if !bootstrap || selected.Name != "" {
@@ -136,6 +136,19 @@ func configuredDestination(config targets.Config, requested string, selected tar
 		return destination{}, fmt.Errorf("the Compose project for %s changed. Review the Project and run forj use %s again", requested, requested)
 	}
 	return destination{name: requested, project: name, module: cfg.GoModuleName, shared: shared, configured: ok, selected: selected}, nil
+}
+
+// rejectCustomBinding keeps managed recovery and previews from suggesting a
+// Compose update when the operator only asked to inspect a custom target.
+func rejectCustomBinding(name string) error {
+	path := filepath.Join("deploy", name+".yml")
+	if _, err := os.Lstat(path); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	prefix := runtimePrefix(name)
+	return fmt.Errorf("%s is a custom Compose binding. Run %s ps to inspect services or %s deploy --help for deployment options", path, prefix, prefix)
 }
 
 // transport fixes an explicit Docker context for the entire command, even

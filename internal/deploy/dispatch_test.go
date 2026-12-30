@@ -614,6 +614,41 @@ func TestMissingTargetRecovery(t *testing.T) {
 	check("production", `no target "production" in this bundle. Run forj --help here`)
 }
 
+// TestCustomBindingRecovery never turns status, help or a preview into advice to update a live stack.
+func TestCustomBindingRecovery(t *testing.T) {
+	setupManagedHelp(t)
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"custom", "staging"} {
+		if err := os.WriteFile(filepath.Join("deploy", name+".yml"), []byte(deploymentFixture), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ command, want string }{
+		{"use custom deploy:status", "forj use custom ps"},
+		{"use custom --no-interaction deploy:rollback", "forj use custom ps"},
+		{"use custom help deploy:unroute", "forj use custom ps"},
+		{"use custom deploy --dry-run", "forj use custom deploy --help"},
+		{"use staging deploy:status", "forj deploy:status --target staging"},
+	} {
+		cmd, handled, err := Dispatch(strings.Fields(tc.command), io.Discard)
+		if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "to apply") {
+			t.Errorf("%s: cmd=%v, handled=%v, error=%v, want %s", tc.command, cmd, handled, err, tc.want)
+		}
+	}
+	if err := os.Remove("deploy.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir("deploy.yaml", 0700); err != nil {
+		t.Fatal(err)
+	}
+	cmd, handled, err := Dispatch([]string{"use", "staging", "deploy:status"}, io.Discard)
+	if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "deploy.yaml must be a regular file") {
+		t.Fatalf("broken shared config fell back to a custom binding: %v, %v, %v", cmd, handled, err)
+	}
+}
+
 // TestOneShotManagedSourceRecovery keeps source-only recovery on the requested target without host access.
 func TestOneShotManagedSourceRecovery(t *testing.T) {
 	setupManagedHelp(t)

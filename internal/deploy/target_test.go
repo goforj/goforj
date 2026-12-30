@@ -142,10 +142,10 @@ func TestVerifyDeploymentTarget(t *testing.T) {
 	if _, _, err := openDeployment(t.Context(), "production"); err == nil || !strings.Contains(err.Error(), "custom Compose binding") {
 		t.Fatalf("custom binding was accepted as a managed target: %v", err)
 	}
-	if err := (&StatusCmd{Target: "production"}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj use production") {
+	if err := (&StatusCmd{Target: "production"}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj use production ps") {
 		t.Fatalf("missing custom binding advice: %v", err)
 	}
-	if err := (&Cmd{Target: "production", DryRun: true}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj use production deploy") {
+	if err := (&Cmd{Target: "production", DryRun: true}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj use production deploy --help") {
 		t.Fatalf("missing custom deployment advice: %v", err)
 	}
 }

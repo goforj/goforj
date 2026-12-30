@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -240,6 +241,25 @@ func deploymentSourceCommand(name string, args []string, unattended bool) string
 	return cmd
 }
 
+// explicitSourceError keeps source operations local. Only deployment commands
+// need to distinguish managed releases from custom Compose files.
+func explicitSourceError(name string, args []string, unattended bool) error {
+	hint := deploymentSourceHint(name, args, unattended)
+	if hint == "" {
+		return errors.New("this command runs locally from the Project checkout. Run forj COMMAND without use NAME")
+	}
+	cfg, err := targets.Load()
+	if err != nil {
+		return err
+	}
+	if _, managed := cfg.Targets[name]; !managed {
+		if err := rejectCustomBinding(name); err != nil {
+			return err
+		}
+	}
+	return errors.New(hint)
+}
+
 // deploymentSourceHint supplies executable recovery for host operations owned by the source CLI.
 func deploymentSourceHint(name string, args []string, unattended bool) string {
 	if len(args) > 1 && args[0] == "help" {
@@ -265,7 +285,7 @@ func Hint(args []string, bound bool) string {
 	if explicit {
 		name, args = args[1], args[2:]
 		prefix += " use " + name
-	} else if selected, err := activeTarget(); err == nil {
+	} else if selected, err := activeTarget(""); err == nil {
 		name = selected.Name
 	}
 	if len(args) == 0 {
@@ -344,7 +364,7 @@ func Completions(args []string) ([]string, bool) {
 	if explicit {
 		name, args = args[1], args[2:]
 	} else {
-		selection, err := activeTarget()
+		selection, err := activeTarget("")
 		if err != nil || selection.Name == "" {
 			return nil, err != nil
 		}

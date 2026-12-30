@@ -116,7 +116,7 @@ func listTargets(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	active, err := activeTarget()
+	active, err := activeTarget("")
 	if err != nil {
 		return err
 	}
@@ -208,6 +208,7 @@ func customTarget(name string, args []string) (*selectedDeployment, error) {
 	if d.generated {
 		return nil, fmt.Errorf("deploy/%s.yml is generated. Configure %s in deploy.yaml to use the host release", name, name)
 	}
+	d.target = name
 	return d, nil
 }
 

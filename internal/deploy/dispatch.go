@@ -108,10 +108,11 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 		}
 	}
 	var choice targets.Selection
+	var name string
 	if explicit {
-		choice.Name, args = args[1], args[2:]
+		name, args = args[1], args[2:]
 		args = runtimeArgs(args)
-		if err := targets.ValidateName(choice.Name); err != nil {
+		if err := targets.ValidateName(name); err != nil {
 			return nil, true, err
 		}
 	} else {
@@ -126,6 +127,7 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 		if os.Getenv("CI") != "" {
 			return nil, true, errors.New("CI cannot inherit an interactive target. Specify forj use NAME COMMAND and use --no-interaction for changes")
 		}
+		name = choice.Name
 	}
 	unattended := explicit && len(args) > 0 && args[0] == "--no-interaction"
 	if unattended {
@@ -135,31 +137,21 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 		return nil, true, errors.New("supply a command after the deployment target")
 	}
 	if explicit && explicitSourceCommand(args) {
-		if hint := deploymentSourceHint(choice.Name, args, unattended); hint != "" {
-			return nil, true, errors.New(hint)
-		}
-		return nil, true, errors.New("this command runs locally from the Project checkout. Run forj COMMAND without use NAME")
+		return nil, true, explicitSourceError(name, args, unattended)
 	}
 	cfg, err := targets.Load()
 	if err != nil {
 		return nil, true, err
 	}
 	if explicit {
-		selected, err := activeTarget()
+		choice, err = activeTarget(name)
 		if err != nil {
 			return nil, true, err
 		}
-		if selected.Name == choice.Name {
-			choice = selected
-		}
 	}
-	if _, managed := cfg.Targets[choice.Name]; managed {
+	if _, managed := cfg.Targets[name]; managed {
 		if err := requireDeploymentProject(); err != nil {
 			return nil, true, err
-		}
-		name := choice.Name
-		if choice.Daemon == "" {
-			choice = targets.Selection{}
 		}
 		d, err := configuredDestination(cfg, name, choice, false)
 		if err != nil {
@@ -178,10 +170,11 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 		cmd, err := host.runtime(ctx, args, out, explicit, unattended)
 		return cmd, true, err
 	}
-	d, err := customTarget(choice.Name, args)
+	d, err := customTarget(name, args)
 	if err != nil {
 		return nil, true, err
 	}
+	var pinned *deploymentRelease
 	if choice.Daemon != "" {
 		ctx, err = d.selectionContext(ctx, choice)
 		if err != nil {
@@ -190,13 +183,10 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 		if !explicit {
 			d.prefix = "forj"
 		}
-	}
-	var pinned *deploymentRelease
-	if choice.Daemon != "" {
 		pinned = &deploymentRelease{Project: d.Project, Daemon: choice.Daemon}
 	}
 	approve := func(app string, argv []string) error {
-		return approveOperation(choice.Name, d.Project, deploymentDockerChoice(ctx, d.Host), explicit, unattended, operationWarning(app, argv))
+		return approveOperation(name, d.Project, deploymentDockerChoice(ctx, d.Host), explicit, unattended, operationWarning(app, argv))
 	}
 	cmd, err := d.dispatch(ctx, out, pinned, approve)
 	return cmd, true, err
@@ -420,6 +410,9 @@ func (d selectedDeployment) validateOperation(args []string) error {
 			return managedDeployHint(d.target, args, false)
 		}
 		if slices.Contains(args[1:], "--dry-run") {
+			if d.target != "" {
+				return fmt.Errorf("custom Compose deployments do not support --dry-run. Run %s deploy --help for available options", runtimePrefix(d.target))
+			}
 			return errors.New("preview a source deployment from the Project root with forj deploy --dry-run")
 		}
 		if d.portable(d.prefix) && withdrawBundlePorts(args) {
