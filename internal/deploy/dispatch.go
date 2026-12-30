@@ -276,6 +276,8 @@ func changesStack(operation string) bool {
 
 // runLocked keeps the host lock until Compose has finished changing the selected services.
 func (d selectedDeployment) runLocked(ctx context.Context, out io.Writer) error {
+	ctx, stop := deploymentSignals(ctx)
+	defer stop()
 	activate := func() error {
 		cmd, err := d.command(ctx, d.args)
 		if err != nil {

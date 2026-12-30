@@ -152,6 +152,8 @@ func (c *ListenCmd) Run(ctx context.Context) error {
 	if c.Port < 1 || c.Port > 65535 {
 		return errors.New("expected a port between 1 and 65535")
 	}
+	ctx, stop := deploymentSignals(ctx)
+	defer stop()
 	if err := c.verifyTarget(ctx); err != nil {
 		return err
 	}
@@ -185,6 +187,9 @@ func (c *ListenCmd) Run(ctx context.Context) error {
 		case <-queue.rescan:
 		}
 		if err := c.drain(ctx, dir, revision); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
 			deploymentProgress.Errorf("Deployment queue: %v", err)
 		}
 	}

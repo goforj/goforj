@@ -5,11 +5,20 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"goforj.dev/internal/compose"
 )
+
+// deploymentSignals lets an approved operation unwind its host lock and recover
+// the previous release. Prompts keep the terminal's normal interrupt behavior.
+func deploymentSignals(ctx context.Context) (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+}
 
 // lockDeploymentHost coordinates independent checkouts through the target daemon.
 // Docker reuses an existing named volume without replacing its creation labels.
@@ -24,9 +33,6 @@ func lockDeploymentHost(ctx context.Context, dockerArgs []string, project string
 			return "", fmt.Errorf("deployment lock %s on target Docker host (%s): %w", name, args[0], err)
 		}
 		return strings.TrimSpace(string(output)), nil
-	}
-	if _, err := run(ctx, "create", "--label", label+"="+owner, name); err != nil {
-		return nil, err
 	}
 	held := fmt.Errorf("deployment lock %s is held on the target Docker host, check for another deployment before retrying", name)
 	check := func(ctx context.Context) error {
@@ -48,15 +54,19 @@ func lockDeploymentHost(ctx context.Context, dockerArgs []string, project string
 		_, err := run(cleanup, "rm", name)
 		return err
 	}
-	if err := check(ctx); err != nil {
-		// A lost inspect response after create can strand our lock. Cleanup
-		// checks ownership again with an independent timeout before removal.
-		if err != held {
-			if cleanupErr := unlock(); cleanupErr != nil {
-				return nil, errors.Join(err, fmt.Errorf("check deployment lock cleanup: %w", cleanupErr))
-			}
-		}
-		return nil, err
+	_, err := run(ctx, "create", "--label", label+"="+owner, name)
+	if err == nil {
+		err = check(ctx)
 	}
-	return unlock, nil
+	if err == nil {
+		return unlock, nil
+	}
+	// Docker can create the volume even when the client loses the create
+	// or inspect response. Cleanup independently verifies our owner label.
+	if err != held {
+		if cleanupErr := unlock(); cleanupErr != nil && cleanupErr != held {
+			return nil, errors.Join(err, fmt.Errorf("check deployment lock cleanup: %w", cleanupErr))
+		}
+	}
+	return nil, err
 }

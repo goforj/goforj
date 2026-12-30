@@ -48,6 +48,8 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 	if err := h.approve(c.Target, c.NoInteraction, "Remove public HTTPS for "+domain); err != nil {
 		return err
 	}
+	ctx, stop := deploymentSignals(ctx)
+	defer stop()
 	args := h.engine.args
 	run := func(a ...string) (string, error) { return proxyDocker(ctx, args, a...) }
 	release, err := h.lock(ctx)

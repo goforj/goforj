@@ -92,6 +92,8 @@ func (d composeDeployment) inspectCommand(ctx context.Context, argv []string, ma
 
 // mutate keeps the lock through Docker execution and rechecks after a prompt.
 func (h *hostDeployment) mutate(ctx context.Context, d selectedDeployment, app string, argv []string, out io.Writer) (runErr error) {
+	ctx, stop := deploymentSignals(ctx)
+	defer stop()
 	unlock, err := h.lock(ctx)
 	if err != nil {
 		return err

@@ -270,6 +270,8 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 			return err
 		}
 	}
+	ctx, stop := deploymentSignals(ctx)
+	defer stop()
 	if err := h.sourceInputs(c.EnvFile); err != nil {
 		return err
 	}

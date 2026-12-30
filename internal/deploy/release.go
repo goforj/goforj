@@ -166,8 +166,25 @@ func (w *releaseWork) runOnHost(host string, verbose bool) releaseRunner {
 		}
 		// The controller already checks and reconciles ports under the Project lock.
 		cmd.Env = append(cmd.Environ(), deploymentParent+"="+strconv.Itoa(os.Getpid()))
-		return activateDeployment(cmd, verbose)
+		return runBundleController(ctx, cmd, verbose)
 	}
+}
+
+// runBundleController lets the child stop Compose before recovery starts, even
+// when a CI runner sends TERM only to the parent. Bound the wait for a stuck child.
+func runBundleController(ctx context.Context, cmd *exec.Cmd, verbose bool) error {
+	cmd.Cancel = func() error {
+		if err := cmd.Process.Signal(os.Interrupt); err != nil {
+			return cmd.Process.Kill()
+		}
+		return nil
+	}
+	cmd.WaitDelay = 10 * time.Second
+	err := activateDeployment(cmd, verbose)
+	if err != nil && ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	return err
 }
 
 // descriptors limits rollback and retry checks to the generated files that identify this release.
@@ -584,6 +601,8 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 	if err := h.approve(c.Target, c.NoInteraction, "Restore release "+history.Previous.summary().ID); err != nil {
 		return err
 	}
+	ctx, stop := deploymentSignals(ctx)
+	defer stop()
 	unlock, err := h.lock(ctx)
 	if err != nil {
 		return err
