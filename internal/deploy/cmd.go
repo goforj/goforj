@@ -331,17 +331,12 @@ func (c Cmd) apply(ctx context.Context, plan *deploymentPlan, h *hostDeployment)
 		deploymentProgress.Infof("Migrations run before App replacement. Keep schema changes compatible with the running release. Automatic rollback is disabled.")
 	}
 	release.Revision = c.Revision
-	if err := h.stage(ctx, release, false); err != nil {
+	if err := h.stage(ctx, pendingRelease{Release: release, WithdrawPorts: slices.Equal(c.Publish, []string{"none"})}); err != nil {
 		return err
 	}
 	deploymentProgress.Actionf("Starting %s", stack.Name)
 	if err := history.deploy(ctx, engine.args, stack, release, c.Verbose, h.work.runOnHost(c.Host, c.Verbose)); err != nil {
 		return err
-	}
-	if slices.Equal(c.Publish, []string{"none"}) {
-		if err := removePortProxy(ctx, engine.args, stack.Name); err != nil {
-			return fmt.Errorf("check the published ports with forj deploy:status and retry forj deploy --publish none: %w", err)
-		}
 	}
 	return h.finish(ctx)
 }

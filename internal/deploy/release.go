@@ -299,6 +299,20 @@ type rollbackSwitch struct {
 	promoted  bool
 }
 
+// pendingRollbackRelease recognizes durable recovery authority only for the
+// saved predecessor and services belonging to these two recorded releases.
+func (s hostRecord) pendingRollbackRelease(services []serviceStatus) bool {
+	p := s.Pending
+	r := s.History.Previous
+	if p == nil || !p.Rollback || p.Release.ID != r.ID || !p.Release.sameTarget(r) ||
+		p.Release.Manifest != r.Manifest || p.Release.Binding != r.Binding ||
+		settingsDigest(p.Environment, p.Override, p.Files) != r.Inputs {
+		return false
+	}
+	_, state := s.History.Active.identifyRelease(services)
+	return state == "missing" || matchesReleases(services, s.History.Active, r)
+}
+
 // pendingRollback accepts stopped proof only after the saved release is live on its original port.
 func (r deploymentRelease) pendingRollback(ctx context.Context, args []string, upstream, liveID string) (rollbackSwitch, error) {
 	stack := r.rollbackStack()
@@ -591,7 +605,8 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 			return err
 		}
 	}
-	if p := h.record.Pending; p != nil && p.Rollback && p.Release.ID == history.Previous.ID && pending.candidate == "" && id == p.Release.ID && id != history.Active.ID && p.Release.servicesReady(services) {
+	durableRollback := h.record.pendingRollbackRelease(services)
+	if durableRollback && pending.candidate == "" && id == history.Previous.ID && id != history.Active.ID && history.Previous.servicesReady(services) {
 		if err := h.finish(ctx); err != nil {
 			return err
 		}
@@ -602,13 +617,13 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 		history.Previous.printRestoredAccess(ctx, os.Stdout, dockerArgs, target.Host, services)
 		return nil
 	}
-	if err := history.verifyLiveRollback(id, state, pending.candidate != "", services); err != nil {
+	if err := history.verifyLiveRollback(id, state, pending.candidate != "" || durableRollback, services); err != nil {
 		return err
 	}
 	if err := history.Previous.fetchBuilds(ctx); err != nil {
 		return err
 	}
-	if err := h.stage(ctx, history.Previous, true); err != nil {
+	if err := h.stage(ctx, pendingRelease{Release: history.Previous, Rollback: true}); err != nil {
 		return err
 	}
 	deploymentProgress.Actionf("Restoring %s", target.Project)

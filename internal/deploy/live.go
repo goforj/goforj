@@ -232,8 +232,8 @@ func (s hostRecord) forUpdate(ctx context.Context, engine deploymentEngine, proj
 	return h, nil
 }
 
-// verifyLiveRollback allows an interrupted switch only after the proxy and the
-// temporary container have both identified this specific rollback.
+// verifyLiveRollback accepts a partial switch only for a saved rollback or
+// a verified handoff, and only when surviving Apps match the recorded releases.
 func (h deploymentHistory) verifyLiveRollback(id, state string, pending bool, services []serviceStatus) error {
 	if pending {
 		if state == "missing" || id != "" && id == h.Previous.ID {

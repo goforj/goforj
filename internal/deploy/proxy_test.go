@@ -425,17 +425,35 @@ esac`
 	if err := os.WriteFile("docker", []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	stack := handoffStack()
-	start := time.Now()
-	err := stack.prepareProxy(ctx, nil, "amd64")
-	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "ingress did not start") ||
-		!strings.Contains(err.Error(), "docker logs --tail 50 forj-ingress on the Docker host") || time.Since(start) > 2*time.Second {
-		t.Fatalf("Docker readiness cancellation: elapsed=%s, error=%v", time.Since(start), err)
+	done := make(chan error, 1)
+	go func() { done <- stack.prepareProxy(ctx, nil, "amd64") }()
+	// Cancel the probe itself, even on a busy runner where Docker discovery
+	// takes longer than an arbitrary timeout.
+	deadline := time.After(10 * time.Second)
+	for {
+		if _, err := os.Stat("probing"); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("readiness returned before the probe started: %v", err)
+		case <-deadline:
+			t.Fatal("Docker health probe did not start")
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
-	if _, err := os.Stat("probing"); err != nil {
-		t.Fatalf("Docker health probe did not start: %v", err)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "ingress did not start") ||
+			!strings.Contains(err.Error(), "docker logs --tail 50 forj-ingress on the Docker host") {
+			t.Fatalf("Docker readiness cancellation: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the Docker health probe outlived cancellation")
 	}
 }
 

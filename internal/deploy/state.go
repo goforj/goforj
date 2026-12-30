@@ -9,11 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"goforj.dev/internal/compose"
 	"goforj.dev/internal/deploy/hoststate"
+	"goforj.dev/project"
+	"gopkg.in/yaml.v3"
 )
 
 // hostRecord is the single commit point for a Project on one Docker daemon.
@@ -35,11 +38,12 @@ type hostRecord struct {
 
 // pendingRelease distinguishes a new deployment from a retry of a rollback.
 type pendingRelease struct {
-	Release     deploymentRelease
-	Environment []byte
-	Override    []byte
-	Files       overrideFiles `json:",omitempty"`
-	Rollback    bool
+	Release       deploymentRelease
+	Environment   []byte
+	Override      []byte
+	Files         overrideFiles `json:",omitempty"`
+	Rollback      bool
+	WithdrawPorts bool `json:",omitempty"`
 }
 
 // hostDeployment binds the request to the same host for inspection, writing
@@ -125,6 +129,9 @@ func (s hostRecord) validate(d destination, daemon string) error {
 	}
 	releases := []deploymentRelease{s.History.Active, s.History.Previous}
 	if s.Pending != nil {
+		if s.Pending.WithdrawPorts && (s.Pending.Rollback || s.Pending.Release.Publish != "") {
+			return errors.New("invalid request to withdraw ports from a pending release")
+		}
 		if s.Pending.Release.Project == "" || len(s.Pending.Environment) == 0 {
 			return errors.New("invalid pending release on Docker host")
 		}
@@ -240,8 +247,9 @@ func (h *hostDeployment) save(ctx context.Context) error {
 
 // stage records enough evidence for a different operator to finish a
 // successful activation if the originating laptop disconnects.
-func (h *hostDeployment) stage(ctx context.Context, next deploymentRelease, rollback bool) error {
-	if !rollback {
+func (h *hostDeployment) stage(ctx context.Context, p pendingRelease) error {
+	next := &p.Release
+	if !p.Rollback {
 		if err := next.storeBuilds(ctx); err != nil {
 			return err
 		}
@@ -255,7 +263,8 @@ func (h *hostDeployment) stage(ctx context.Context, next deploymentRelease, roll
 		return err
 	}
 	next.DeployedAt = time.Now().UTC().Format(time.RFC3339)
-	h.record.Pending = &pendingRelease{Release: next, Environment: env, Override: override, Files: h.work.files, Rollback: rollback}
+	p.Environment, p.Override, p.Files = env, override, h.work.files
+	h.record.Pending = &p
 	return h.save(ctx)
 }
 
@@ -275,6 +284,11 @@ func (s *hostRecord) promote() {
 // finish makes the verified pending release active. Repeating an unchanged
 // deployment keeps the previous distinct release available for rollback.
 func (h *hostDeployment) finish(ctx context.Context) error {
+	if h.record.Pending.WithdrawPorts {
+		if err := removePortProxy(ctx, h.engine.args, h.project); err != nil {
+			return fmt.Errorf("check the published ports with forj deploy:status and retry forj deploy --publish none: %w", err)
+		}
+	}
 	h.record.promote()
 	history := &h.record.History
 	kept := make(map[string]artifact)
@@ -331,8 +345,16 @@ func (h *hostDeployment) recoverPending(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if route.Domain != r.Domain || !strings.HasPrefix(route.Upstream, h.project+"-web:") {
-			// The normal handoff path can complete an interrupted switch.
+		var manifest releaseManifest
+		if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+			return fmt.Errorf("read interrupted release listener: %w", err)
+		}
+		port := manifest.Services[project.DefaultAppName].Environment["API_HTTP_PORT"]
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return errors.New("interrupted HTTPS release lacks a valid App port")
+		}
+		if route.Domain != r.Domain || route.Upstream != h.project+"-web:"+port {
+			// Activation may have changed the listener before publishing the new route.
 			return nil
 		}
 	}

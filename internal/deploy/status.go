@@ -150,8 +150,10 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 		if status.needsRouteRepair() || status.liveID != "" && status.liveID == h.Previous.ID {
 			pending, err := h.Previous.pendingRollback(ctx, args, status.Upstream, status.liveID)
 			status.rollbackCheckErr = err
-			status.rollingBack = pending.candidate != "" || !status.needsRouteRepair() && remote.record.Pending != nil && remote.record.Pending.Rollback && status.liveID == h.Previous.ID && h.Previous.servicesReady(status.Services)
+			status.rollingBack = pending.candidate != ""
 		}
+		mainRoute := status.Domain == "" || status.Ingress == "legacy Caddy" || strings.HasPrefix(status.Upstream, status.Project+"-web:")
+		status.rollingBack = status.rollingBack || mainRoute && remote.record.pendingRollbackRelease(status.Services)
 		status.RollbackReason = status.rollbackReason(h, target)
 		if status.RollbackReason == "" && h.Active.Inputs != settingsDigest(remote.record.Environment, remote.record.Override, remote.record.Files) {
 			status.RollbackReason = "production settings differ from the recorded release"

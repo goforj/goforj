@@ -74,6 +74,13 @@ func TestHostRecordValidation(t *testing.T) {
 		}, "invalid saved release"},
 		{"pending missing release", func(s *hostRecord) { s.Pending = &pendingRelease{Environment: []byte("KEY=next")} }, "invalid pending release"},
 		{"pending missing settings", func(s *hostRecord) { s.Pending = &pendingRelease{Release: s.History.Active} }, "invalid pending release"},
+		{"withdraw during rollback", func(s *hostRecord) {
+			s.Pending = &pendingRelease{Release: s.History.Active, Environment: s.Environment, WithdrawPorts: true, Rollback: true}
+		}, "invalid request to withdraw"},
+		{"publish while withdrawing", func(s *hostRecord) {
+			s.Pending = &pendingRelease{Release: s.History.Active, Environment: s.Environment, WithdrawPorts: true}
+			s.Pending.Release.Publish = "8443:app:3000/tcp"
+		}, "invalid request to withdraw"},
 		{"pending first release", func(s *hostRecord) {
 			s.Pending = &pendingRelease{Release: s.History.Active, Environment: s.Environment}
 			s.History = deploymentHistory{}
