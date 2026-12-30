@@ -1,0 +1,118 @@
+package app_test
+
+import (
+	"crypto/rand"
+	"errors"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"testing"
+
+	"example.com/maximum/app"
+	"example.com/maximum/internal/inspects"
+	"example.com/maximum/internal/metrics"
+	"example.com/maximum/internal/resources/caches"
+	"example.com/maximum/internal/resources/database"
+	"github.com/goforj/auth"
+	"github.com/goforj/auth/authapp"
+	"github.com/goforj/auth/ormauth"
+	"github.com/goforj/authz/rbac"
+	"github.com/goforj/authz/rbac/ormrbac"
+	"goforj.dev/orm"
+)
+
+// TestProvisioningDriver runs against a disposable, migrated Project database.
+// The ordinary App test kit intentionally replaces the database with SQLite.
+func TestProvisioningDriver(t *testing.T) {
+	driver := os.Getenv("GOFORJ_TEST_AUTHORIZATION_DRIVER")
+	if driver != "postgres" && driver != "mysql" {
+		t.Skip("requires a disposable MySQL or PostgreSQL database")
+	}
+	ctx := t.Context()
+	connections := database.NewConnections(metrics.NewManager(), inspects.NewLocalManager())
+	defer connections.Close(ctx)
+	db, err := connections.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, dialect, err := connections.DefaultSQL()
+	if err != nil || dialect != driver {
+		t.Fatalf("database driver %q, expected %q, err %v", dialect, driver, err)
+	}
+	worker, err := app.NewRoles(connections, caches.NewIsolatedManager())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The child opens independent connections and uses its own generated provider.
+	if scope := os.Getenv("GOFORJ_TEST_ENROLLMENT_SCOPE"); scope != "" {
+		subject := os.Getenv("GOFORJ_TEST_ENROLLMENT_SUBJECT")
+		if !strings.HasPrefix(scope, "enroll-") || subject == "" {
+			t.Fatal("expected a synthetic enrollment")
+		}
+		if err := worker.Scope(scope).As("operator").Remove(ctx, subject, "reader"); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	scope := "enroll-" + rand.Text()
+	credentials := auth.LocalCredentials{
+		Username: "enroll-" + rand.Text(),
+		Password: rand.Text(),
+		Active:   true,
+	}
+	credentials.Email = credentials.Username + "@example.test"
+	aborted := errors.New("cancel enrollment")
+	for _, outcome := range []error{aborted, nil} {
+		var id int64
+		err := db.Transaction(ctx, func(tx orm.DB) error {
+			accounts := ormauth.New(tx, orm.Dialect(dialect))
+			var err error
+			id, err = accounts.CreateLocal(ctx, auth.PasswordPolicy{}, credentials)
+			if err != nil {
+				return err
+			}
+			if _, err := ormrbac.New(tx).Apply(ctx, scope, "operator", 0,
+				rbac.Create("reader", "read"), rbac.Assign(strconv.FormatInt(id, 10), "reader")); err != nil {
+				return err
+			}
+			return outcome
+		})
+		if !errors.Is(err, outcome) || id <= 0 {
+			t.Fatalf("enrollment did not reach the expected outcome: %v", err)
+		}
+		count, err := db.Query[authapp.User]().WhereID(id).Count(ctx)
+		if err != nil || (count == 1) != (outcome == nil) {
+			t.Fatalf("account count %d, err %v", count, err)
+		}
+		subject := strconv.FormatInt(id, 10)
+		member, err := worker.Lookup(ctx, scope, subject)
+		if err != nil || member.Grants.Can("read") != (outcome == nil) || (member.Revision == 1) != (outcome == nil) {
+			t.Fatalf("worker saw revision %d and grants %v, err %v", member.Revision, member.Grants.Permissions(), err)
+		}
+		query := "SELECT COUNT(*) FROM authz_audit_log WHERE scope_key = ?"
+		if driver == "postgres" {
+			query = "SELECT COUNT(*) FROM authz_audit_log WHERE scope_key = $1"
+		}
+		var audits int
+		if err := pool.QueryRowContext(ctx, query, scope).Scan(&audits); err != nil || audits != int(member.Revision) {
+			t.Fatalf("expected %d audit rows, got %d, err %v", member.Revision, audits, err)
+		}
+		if outcome == nil {
+			view, err := worker.At(ctx, scope, 1)
+			if err != nil || view.Actor() != "operator" || !view.Allows(subject, "read") {
+				t.Fatalf("unexpected history at revision 1: %v", err)
+			}
+			child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestProvisioningDriver$")
+			child.Env = append(os.Environ(), "GOFORJ_TEST_ENROLLMENT_SCOPE="+scope, "GOFORJ_TEST_ENROLLMENT_SUBJECT="+subject)
+			if out, err := child.CombinedOutput(); err != nil {
+				t.Fatalf("separate process failed: %v, %s", err, out)
+			}
+			member, err := worker.Lookup(ctx, scope, subject)
+			if err != nil || member.Revision != 2 || member.Grants.Can("read") {
+				t.Fatalf("worker did not observe revocation: %v", err)
+			}
+		}
+	}
+	t.Logf("%s: account, membership and audit rolled back together, then committed and revoked by a separate process", dialect)
+}

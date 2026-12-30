@@ -28,6 +28,7 @@ import (
 	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/devwatch"
 	"goforj.dev/internal/launcher"
+	"goforj.dev/internal/ormtool"
 	"goforj.dev/internal/projectlayout"
 	"goforj.dev/project"
 	"goforj.dev/str/v3"
@@ -181,6 +182,13 @@ func (c *DevCmd) Run() (resultErr error) {
 		return err
 	}
 	defer unlock()
+	if project.ProjectComponents(config).HasDatabase() {
+		cleanup, err := ormtool.StartSession()
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+	}
 	restoreReadinessToken, err := installDevLifecycleReadinessToken()
 	if err != nil {
 		return err

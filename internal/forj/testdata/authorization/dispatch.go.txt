@@ -1,0 +1,120 @@
+package reports
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"example.com/dispatch/internal/resources/database"
+	"example.com/dispatch/internal/resources/queues"
+	"github.com/goforj/auth/authapp"
+	"github.com/goforj/authz"
+	"github.com/goforj/authz/rbac"
+	"goforj.dev/queue"
+	"goforj.dev/web"
+)
+
+// Request carries identity across processes. A grant at submission time expires with the request.
+type Request struct {
+	Ticket  string
+	Subject string
+}
+
+var publish = queue.Define[Request]("reports.publish")
+
+// Controller submits reports after the route checks report:publish.
+type Controller struct {
+	queues *queues.Manager
+}
+
+// NewController uses the App's configured queue.
+func NewController(queues *queues.Manager) *Controller {
+	return &Controller{queues: queues}
+}
+
+// Routes exposes the report submission endpoint.
+func (c *Controller) Routes() []web.Route {
+	return []web.Route{web.NewRoute(http.MethodPost, "/reports", c.Submit)}
+}
+
+// Submit takes the subject from the verified session.
+func (c *Controller) Submit(r web.Context) error {
+	user := authapp.CurrentUser(r)
+	if user == nil {
+		return r.Text(http.StatusUnauthorized, "Sign in required")
+	}
+	request := Request{Ticket: rand.Text(), Subject: strconv.FormatInt(user.ID, 10)}
+	if err := publish.Sender(c.queues)(r.Context(), request); err != nil {
+		return err
+	}
+	return r.JSON(http.StatusAccepted, map[string]string{"ticket": request.Ticket})
+}
+
+// Register reloads permissions after a revision conflict before queue delivery succeeds.
+func Register(queues *queues.Manager, roles *rbac.Store, db *database.Connections) {
+	publish.Register(queues, func(ctx context.Context, request Request) error {
+		pool, _, err := db.DefaultSQL()
+		if err != nil {
+			return err
+		}
+		// Bound work per delivery when administrators keep changing the scope.
+		for range 3 {
+			member, err := roles.Lookup(ctx, "app", request.Subject)
+			if err != nil {
+				return err
+			}
+			err = commitReport(ctx, pool, request, member)
+			if !errors.Is(err, authz.ErrConflict) {
+				return err
+			}
+		}
+		return authz.ErrConflict
+	})
+}
+
+// commitReport conditions the business write on the revision checked by the worker.
+// PostgreSQL READ COMMITTED takes a new snapshot for the conditional insert after
+// any wait on the audit table. The report and audit row commit together.
+func commitReport(ctx context.Context, pool *sql.DB, request Request, member rbac.Member) error {
+	decision := "published"
+	if err := member.Grants.Require("report:publish"); err != nil {
+		if !errors.Is(err, authz.ErrDenied) {
+			return err
+		}
+		decision = "denied"
+	}
+	tx, err := pool.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, "INSERT INTO dispatch_audit (ticket, subject, revision, decision) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING", request.Ticket, request.Subject, member.Revision, decision)
+	if err != nil {
+		return err
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil || inserted == 0 {
+		return err
+	}
+	if decision == "published" {
+		result, err := tx.ExecContext(ctx, `
+			INSERT INTO published_reports (ticket, subject)
+			SELECT $1, $2 WHERE
+				(SELECT MAX(revision) FROM authz_revisions WHERE scope_key = 'app') = $3
+		`, request.Ticket, request.Subject, member.Revision)
+		if err != nil {
+			return err
+		}
+		inserted, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if inserted != 1 {
+			return authz.ErrConflict
+		}
+	}
+	return tx.Commit()
+}

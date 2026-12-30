@@ -118,3 +118,28 @@ func TestCommandDiagnostics(t *testing.T) {
 		t.Fatalf("captured error = %v", err)
 	}
 }
+
+// TestPinnedToolCache checks that a warm dev build never calls the module resolver.
+func TestPinnedToolCache(t *testing.T) {
+	cache := t.TempDir()
+	calls := 0
+	prepare := func() (string, error) {
+		return prepareTool(t.Context(), "ormgen", "v1.0.0", "", cache, "example.com/ormgen", func() error {
+			calls++
+			return os.ErrInvalid
+		})
+	}
+	if _, err := prepare(); err != os.ErrInvalid {
+		t.Fatalf("download failure lost: %v", err)
+	}
+	bin := filepath.Join(cache, runtime.GOOS+"-"+runtime.GOARCH, "v1.0.0", "ormgen")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	if err := os.WriteFile(bin, []byte("cached"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := prepare(); err != nil || got != bin || calls != 1 {
+		t.Fatalf("path %s, %d downloads: %v", got, calls, err)
+	}
+}

@@ -1,0 +1,51 @@
+package app
+
+import (
+	"errors"
+	"net/http"
+
+	"example.com/desk/internal/http/grants"
+	"example.com/desk/internal/notes"
+	"example.com/desk/internal/resources/database"
+	"github.com/goforj/authz"
+	"github.com/goforj/authz/rbac"
+	"goforj.dev/web"
+)
+
+// DeclaredRoutes keeps the route policy visible to route:list.
+type DeclaredRoutes []web.RouteGroup
+
+// RequireDeclaration fails if a caller assembles the protected mount without its rules.
+func RequireDeclaration(web.Handler) web.Handler { panic("missing route declarations") }
+
+// AuthorizeRoutes derives the role scope from the verified help-desk member.
+func AuthorizeRoutes(groups DeclaredRoutes, roles *rbac.Store, db *database.Connections) ([]web.RouteGroup, error) {
+	pool, _, err := db.DefaultSQL()
+	if err != nil {
+		return nil, err
+	}
+	rules := grants.Rules{
+		"GET /api/v1/hello":              grants.Public(),
+		"POST /api/v1/desk-session":      grants.Public(),
+		"POST /api/v1/rename-note":       grants.Require("note:rename"),
+		"POST /api/v1/notes/bulk-rename": grants.Require("note:rename"),
+		"GET /api/v1/notes":              grants.Require("note:read"),
+		"GET /api/v1/notes/export":       grants.Require("note:export"),
+		"GET /api/v1/notes/audit":        grants.Require("note:audit"),
+	}
+	return rules.Protect(groups, RequireDeclaration, func(r web.Context, _ authz.Permission) (authz.Grants, error) {
+		cookie, err := r.Cookie("desk_session")
+		if errors.Is(err, http.ErrNoCookie) {
+			return authz.Grants{}, authz.ErrUnauthenticated
+		}
+		if err != nil {
+			return authz.Grants{}, err
+		}
+		member, err := notes.Resolve(r.Context(), pool, cookie.Value)
+		if err != nil {
+			return authz.Grants{}, err
+		}
+		r.Set("desk.member", member)
+		return roles.Grants(r.Context(), member.Workspace, member.ID)
+	})
+}

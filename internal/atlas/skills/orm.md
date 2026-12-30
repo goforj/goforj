@@ -26,6 +26,27 @@ func (q PostQuery) Titled(title string) PostQuery {
 
 With GoForj ORM v0.4.1 or later, if only `*Code` implements both `sql.Scanner` and `driver.Valuer`, pass decoded keys to filters and `orm.Constraint.Value`. For example, if `Value` adds the prefix `stored-`, use `Code("a")` to match `stored-a`. In `Where` or a policy constraint, pass the plain string `"stored-a"` if you already encoded it. The ORM encodes `Code("stored-a")` as `"stored-stored-a"`, which can match a different row.
 
+For PostgreSQL counts, keep typed Boolean filters such as `p.Published.Eq(flag)`. Check `internal/resources/database/connections_gen.go` for the `goforj.dev/orm/plugins/pgx` import. With that adapter, PostgreSQL logs can show `TRUE` or `FALSE` for repeated counts. An ORM logger keeps values bound. Generated Projects with the Metrics component install one for database metrics and query traces. If the value must stay bound, use the session returned by `db.WithoutAutomaticStatementReuse()`. Leave the generated registration intact.
+
+## Store a field as JSON, compressed data, or ciphertext
+
+Check `go list -m goforj.dev goforj.dev/orm` in the Project. Native field storage needs ORM v0.7.0 or later and a framework maker that runs ormgen v0.5.0 or later. Refreshing Atlas alone does not update either dependency.
+
+For a `labels` column stored as JSON or text, use `Labels []string` on `Post`. Add `import "goforj.dev/orm"` and declare the rule in `internal/blog/post.go` outside the generated markers.
+
+```go
+// Fields stores labels as one JSON array.
+func (p Post) Fields(f orm.Fields) {
+    f.Field(p.Labels).JSON()
+}
+```
+
+Run `forj make:model posts --package blog --diff`, review the changes, then rerun without `--diff`. Commit the model and `queries_gen.go` together. Test a typed update and read the stored value independently. A nil slice writes SQL NULL. An empty string slice writes `[]`.
+
+For another format, use `.Codec(codec)` instead of `.JSON()`. The stock database resource supplies no compression or encryption providers. Pass application-owned, concurrency-safe providers declared at package scope, for example `f.Field(p.Body).Compress(compressor).Encrypt(cipher)` for a string or byte slice. Writes serialize first, then compress and encrypt. Reads reverse those steps. Use a binary column for bytes or variable-length text for base64. Keep fields used in keys, filters, and ordering separate.
+
+Typed patches apply field rules but skip record hooks. Use full-record saves for rules that depend on another field. The maker flags `--encrypt` and `--compress` create hooks on new models. Never apply both a hook and a field rule to the same value. Before changing an existing format, verify old rows, defaults, NULLs, and empty values. Plan a data migration if the formats differ.
+
 ## Declare relationships without foreign keys
 
 The maker infers supported relationships from database foreign keys within the model package. A field named `DepartmentID` alone does not declare a relationship. When the schema omits constraints, declare the links in Go. This does not enforce referential integrity in the database.
@@ -102,7 +123,35 @@ rows, err := db.Query[Ticket]().
     All(ctx)
 ```
 
-For a window function or custom join, check `go list -m goforj.dev/orm` first. With v0.5.0 or later, use `RawAs` for a slice of structs. This SQLite example returns the latest entry ID for each ticket in one department.
+## Generate typed methods from SQL
+
+Use the fluent builder for composable filters. For a reusable join or report, use ORM v0.8.0 or later and ormgen v0.6.1 or later. Install sqlc v1.32.0 on your PATH. Apply migrations to the App's default development database before generating queries.
+
+For a method on `TicketQuery`, put a named statement in `ticket.sql` beside `ticket.go`. For a result that spans models, put the SQL in its own file. This example in `internal/reports/activity.sql` counts entries per ticket.
+
+```sql
+-- orm:queries
+
+-- name: ByTicket :many
+SELECT ticket_id, COUNT(*) AS entry_count
+FROM entries
+GROUP BY ticket_id
+ORDER BY ticket_id;
+```
+
+Run `forj dev` with a managed database App. Saving the SQL triggers the normal generation phase. GoForj caches the pinned ormgen executable across runs. On startup, ormgen checks the schema and writes `queries_gen.go` before compilation. During development, unrelated Go edits skip SQL generation. If you change the schema outside the Project, restart `forj dev` to recheck every query.
+
+Call the generated method on the current session.
+
+```go
+rows, err := db.Query[reports.Activity]().ByTicket(ctx)
+```
+
+Keep tenant and soft-delete predicates in the SQL. Start with a fresh query. Commit the SQL and generated Go files together. Ordinary builds use the committed bindings. For manual generation, set `ORM_DATABASE` to the migrated database and run `ormgen sync -native -driver sqlite -dir internal/reports` with the matching driver. Use `-check` in CI.
+
+## Run inline SQL
+
+For a one-off window function or custom join, check `go list -m goforj.dev/orm` first. With v0.5.0 or later, use `RawAs` for a slice of structs. This SQLite example returns the latest entry ID for each ticket in one department.
 
 ```go
 type Latest struct {

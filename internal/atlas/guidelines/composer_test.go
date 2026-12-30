@@ -40,6 +40,8 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 		"forj host:provision USER@HOST --dry-run",
 		"Installing just the Compose plugin leaves Docker access unchanged",
 		"Inspect `.goforj.yml`",
+		"Before writing or delegating persistence code",
+		"Reserve direct database/sql calls",
 		"The `forj` binary you invoke runs the command.",
 		"The App uses the dependencies in `go.mod`.",
 		"Keep the App's configured database",
@@ -123,9 +125,9 @@ func TestComposePermitsIntentionalManualOwnership(t *testing.T) {
 // TestStarterKitGuidance makes the design choice discoverable without MCP or installed skills.
 func TestStarterKitGuidance(t *testing.T) {
 	for _, tc := range []struct{ kit, name, component string }{
-		{"vue", "goforj-vue-starter-kit", "shadcn-vue"},
-		{"react", "goforj-react-starter-kit", "shadcn/ui"},
-		{"templ_htmx", "goforj-templ-htmx-starter-kit", "shared layout"},
+		{"vue", "goforj-vue-starter-kit", "goforj-shadcn-vue"},
+		{"react", "goforj-react-starter-kit", "goforj-shadcn-react"},
+		{"templ_htmx", "goforj-templ-htmx-starter-kit", "goforj-templ-components"},
 	} {
 		t.Run(tc.kit, func(t *testing.T) {
 			body := Compose(project.Project{Name: "support", FrontendKit: tc.kit})
@@ -134,13 +136,13 @@ func TestStarterKitGuidance(t *testing.T) {
 					t.Errorf("missing %q", want)
 				}
 			}
-			if tc.kit == "templ_htmx" {
-				if strings.Contains(body, "shadcn") {
-					t.Error("templ inherited SPA instructions")
-				}
-				return
+			if strings.Contains(body, "ask once") {
+				t.Error("starter should default to its installed components")
 			}
-			for _, want := range []string{"ask once", "existing frontend already selects reuse", "unattended runs", "custom design"} {
+			if tc.kit == "templ_htmx" && strings.Contains(body, "shadcn") {
+				t.Error("templ inherited SPA instructions")
+			}
+			for _, want := range []string{"goforj-frontend-app-builder", "goforj-impeccable", "goforj-ui-quality-gates", "neutral surfaces", "failed saves", "review.mjs"} {
 				if !strings.Contains(body, want) {
 					t.Errorf("missing %q", want)
 				}

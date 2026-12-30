@@ -11,6 +11,7 @@ import (
 // TestCatalogContainsFoundationSkills covers the catalog entries outside the workflow section checks.
 func TestCatalogContainsFoundationSkills(t *testing.T) {
 	for _, name := range []string{
+		"goforj-authorization",
 		"goforj-feature-rollouts",
 		"goforj-app-architecture",
 		"goforj-app-registration",
@@ -237,7 +238,13 @@ func TestStarterKitReuse(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing %s", name)
 		}
-		for _, want := range []string{tc.entry, tc.shell, "components.json", "src/components/ui", "src/style.css", "ask once", "unattended runs"} {
+		wantText := []string{tc.entry, tc.shell, "better serves the audience or task", "components.json", "src/components/ui", "src/style.css"}
+		if tc.kit == "vue" {
+			wantText = append(wantText, "reuse the installed kit", "SidebarMenuButton", "Vue Router", "neutral surfaces", "failed saves", "review.mjs")
+		} else {
+			wantText = append(wantText, "reuse the installed kit", "SidebarMenuButton", "React Router", "neutral surfaces", "failed saves", "review.mjs")
+		}
+		for _, want := range wantText {
 			if !strings.Contains(kit.Content, want) {
 				t.Errorf("%s missing %q", name, want)
 			}
@@ -335,6 +342,9 @@ func TestQueryLayout(t *testing.T) {
 		"Query[Delivery]().\n    Filter(\n        Deliveries().Sent.Eq(0),\n        Deliveries().RetryAt.Lte(now),\n    ).\n    Limit(100).\n    All(ctx)",
 		"ticket, err := s.db.Query[Ticket]().ByID(ctx, id)",
 		"db.RawAs[Latest](ctx, query, departmentID)",
+		"-- orm:queries",
+		"db.Query[reports.Activity]().ByTicket(ctx)",
+		"ormgen sync -native -driver sqlite -dir internal/reports",
 		"v0.5.0 or later",
 		"From ORM v0.6.0",
 		"Return query and scan errors from the transaction callback",
@@ -370,5 +380,58 @@ func TestScheduleGuidance(t *testing.T) {
 	if !ok || !strings.Contains(guide.Content, ScheduleDesign) ||
 		!strings.Contains(guide.Content, `def.Name("tickets:check").EveryMinute()`) {
 		t.Fatal("missing schedule definition guidance")
+	}
+}
+
+// TestAuthorizationCollectionGuidance keeps the installed skill aligned with the generated Desk fixture.
+func TestAuthorizationCollectionGuidance(t *testing.T) {
+	skill, ok := ByName("goforj-authorization")
+	if !ok {
+		t.Fatal("missing authorization skill")
+	}
+	for _, phrase := range []string{"before search, counts, pagination and exports", "same scope for audit history", "check every target inside the write transaction", "mixed batch with an allowed item first"} {
+		if !strings.Contains(skill.Content, phrase) {
+			t.Fatalf("missing authorization guidance %q", phrase)
+		}
+	}
+}
+
+// TestPersistenceGuidance keeps offline implementation and validation skills aligned.
+func TestPersistenceGuidance(t *testing.T) {
+	for _, name := range []string{"goforj-orm", "goforj-database-and-data-access", "goforj-add-data-resource", "goforj-validate-change", "goforj-testing-and-validation"} {
+		skill, ok := ByName(name)
+		if !ok || !strings.Contains(skill.Content, DataAccessReview) {
+			t.Errorf("%s lacks the data access review", name)
+		}
+		if strings.Contains(name, "validation") || name == "goforj-validate-change" {
+			continue
+		}
+		if !strings.Contains(skill.Content, ModelPreparation) {
+			t.Errorf("%s lacks model preparation", name)
+		}
+	}
+}
+
+// TestFrontendSkillSelection checks starter aliases and prevents cross-kit guidance.
+func TestFrontendSkillSelection(t *testing.T) {
+	for kit, component := range map[string]string{
+		"vue": "goforj-shadcn-vue", "react": "goforj-shadcn-react",
+		"templ": "goforj-templ-components", "templ-htmx": "goforj-templ-components",
+		"templ_htmx": "goforj-templ-components", "htmx": "goforj-templ-components",
+		"": "", "custom": "",
+	} {
+		t.Run(kit, func(t *testing.T) {
+			names := RecommendedNames(project.Project{Name: "sample", FrontendKit: kit})
+			for _, workflow := range frontendSkills {
+				if slices.Contains(names, workflow.Name) != (component != "") {
+					t.Errorf("unexpected selection for %q: %s", kit, workflow.Name)
+				}
+			}
+			for _, candidate := range componentSkills {
+				if slices.Contains(names, candidate.Name) != (candidate.Name == component) {
+					t.Errorf("unexpected component for %q: %s", kit, candidate.Name)
+				}
+			}
+		})
 	}
 }

@@ -328,6 +328,19 @@ func TestPreparationEnvironmentDigestIgnoresOnlyAttemptIsolationPaths(t *testing
 	}
 }
 
+// TestPreparationEnvironmentDigestIgnoresPrivateTelemetryPath keeps paired homes comparable while Go telemetry remains disabled.
+func TestPreparationEnvironmentDigestIgnoresPrivateTelemetryPath(t *testing.T) {
+	left := []string{"APP_ENV=test", "TEST_TELEMETRY_DIR=/tmp/base/telemetry", "GOWORK=off"}
+	right := []string{"APP_ENV=test", "TEST_TELEMETRY_DIR=/tmp/attempt/telemetry", "GOWORK=off"}
+	if preparationEnvironmentDigest(left) != preparationEnvironmentDigest(right) {
+		t.Fatal("private telemetry path changed the preparation environment identity")
+	}
+	right[0] = "APP_ENV=production"
+	if preparationEnvironmentDigest(left) == preparationEnvironmentDigest(right) {
+		t.Fatal("material environment drift retained the same preparation identity")
+	}
+}
+
 // testPreparationEnvironment supplies explicit PATH-selected Go and Wire executables for preparation identity tests.
 func testPreparationEnvironment(t *testing.T, goContents, goWork string) []string {
 	t.Helper()

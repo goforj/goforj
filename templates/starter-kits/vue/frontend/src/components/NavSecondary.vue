@@ -9,7 +9,7 @@
             <span>{{ item.title }}</span>
             <span
               v-if="item.shortcut"
-              class="ml-auto inline-flex items-center rounded-full border border-sidebar-border bg-sidebar/50 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.16em] text-sidebar-foreground/70"
+              class="ml-auto inline-flex items-center rounded-full border border-sidebar-border bg-sidebar/50 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.16em] text-sidebar-foreground/80"
             >
               {{ item.shortcut }}
             </span>
@@ -19,7 +19,7 @@
             <span>{{ item.title }}</span>
             <span
               v-if="item.shortcut"
-              class="ml-auto inline-flex items-center rounded-full border border-sidebar-border bg-sidebar/50 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.16em] text-sidebar-foreground/70"
+              class="ml-auto inline-flex items-center rounded-full border border-sidebar-border bg-sidebar/50 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.16em] text-sidebar-foreground/80"
             >
               {{ item.shortcut }}
             </span>
@@ -29,7 +29,7 @@
             <span>{{ item.title }}</span>
             <span
               v-if="item.shortcut"
-              class="ml-auto inline-flex items-center rounded-full border border-sidebar-border bg-sidebar/50 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.16em] text-sidebar-foreground/70"
+              class="ml-auto inline-flex items-center rounded-full border border-sidebar-border bg-sidebar/50 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.16em] text-sidebar-foreground/80"
             >
               {{ item.shortcut }}
             </span>

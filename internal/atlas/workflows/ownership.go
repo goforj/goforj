@@ -85,7 +85,7 @@ func FilePolicy(req FilePolicyRequest) FilePolicyResult {
 	case appScoped && strings.HasSuffix(clean, "/search.go"):
 		return FilePolicyResult{Path: clean, Classification: appScopedClassification(namedApp, "schema"), Editable: true, PreferredAction: "direct edit schema declarations", ChangeThrough: "SearchDefinitions() and explicit provisioning", App: appName, Owner: "app", Reason: "The owning App declares domain search schemas in Go; schema changes require an explicit rebuild policy."}
 	case strings.HasSuffix(clean, "/queries_gen.go") && strings.HasPrefix(clean, "internal/"):
-		return FilePolicyResult{Path: clean, Classification: "generated", PreferredAction: "regenerate", ChangeThrough: "forj make:model <table> --package <package>", Owner: "ormgen", Reason: "Extend native query types in the model file. Verify the ormgen header before regenerating."}
+		return FilePolicyResult{Path: clean, Classification: "generated", PreferredAction: "regenerate", ChangeThrough: "forj make:model <table> --package <package> for models or forj dev for named SQL", Owner: "ormgen", Reason: "Edit the model or its SQL source. Standalone reports start with -- orm:queries. Verify the ormgen header before regenerating."}
 	case strings.HasSuffix(clean, "wire_gen.go"):
 		return FilePolicyResult{Path: clean, Classification: "generated", Editable: false, PreferredAction: "regenerate", ChangeThrough: "forj build", App: appName, Owner: "framework-generator", Reason: "Wire generated output must not be edited by hand.", Warnings: []string{"Fix provider sets, then regenerate with forj build."}}
 	case strings.Contains(clean, "/wire/") && strings.HasPrefix(clean, "app/"):

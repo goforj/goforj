@@ -4,11 +4,27 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 When a release moves generated code into a framework package, remove each stock local copy as part of the upgrade. Follow the [component migration guides](docs/upgrades/) at the target tag to identify the old files, switch App-owned callers, and rerender. Keep any adapters the guide identifies. If a copy has custom behavior, port it and its tests first, or document the specific reason it must stay.
 
-## Managed HTTPS deployment
+## Deployments with Docker Compose
 
-New hosts use one GoForj Ingress image with `forj deploy --domain shop.example.com`. Remove `--ingress native` and `--ingress pooled` from scripts. Clear the corresponding `FORJ_INGRESS` value in CI and keep `FORJ_DOMAIN` for managed HTTPS. The remaining `--ingress` values are `loopback` and `external`.
+Run `forj deploy --dry-run` from the Project root to review the production services. On the first deploy, specify an SSH host or use the prompt. Review and commit `deploy.yaml` so a teammate can select the same destination. Keep production credentials out of Git. Back up the host's `forj-deploy-state-<project>` volume alongside application data, databases and ingress certificates.
 
-Existing deployment bindings retain their saved domain. The CLI reads earlier engine values as private HTTP routing with managed HTTPS and saves the current routing value on the next successful deployment. Existing managed proxies keep their image, routes and certificate data. Changing a host-wide proxy requires a separate maintenance procedure.
+`forj use production` selects the target for this user and checkout across terminals. Check `forj use` before running a command that changes data. Run `forj use local` to return to local development. Source commands such as `forj build` and `forj dev` always run locally.
+
+If you tested an earlier deployment preview, preserve its original bundle, credentials and data before switching. The new CLI expects release history on the Docker host. It cannot import checkout history or infer ownership of existing volumes. Test the new deployment under a distinct Project or target name before moving traffic. Review old scripts for engine flags and checkout-specific paths. Use `--domain` for managed HTTPS. See [Deploy with Docker Compose](docs/context/compose-deployment.md) for recovery and automation.
+
+## Database driver updates
+
+Run `forj generate --db` with the upgraded CLI to refresh database imports and their module requirements. This also picks up GoForj SQLite v1.0.1 in Projects that already import the driver. A normal `forj build` can leave existing pins in place when generated imports are unchanged.
+
+### PostgreSQL Boolean counts
+
+When a Project builds with PostgreSQL support, the generated driver registration now imports `goforj.dev/orm/plugins/pgx`. Keep using typed filters such as `p.Published.Eq(flag)`. Check `internal/resources/database/connections_gen.go` after `forj build`. Projects with an active replacement for the ORM or pgx in `go.mod` keep the standard pgx registration.
+
+The adapter applies to eligible pgx pools in the process. The first count binds the value. For repeated counts with one Boolean equality, PostgreSQL can plan separately for `TRUE` and `FALSE`. Database logs can show these values. To keep values bound, use the session returned by `db.WithoutAutomaticStatementReuse()`. Writes and transactions keep their usual bindings.
+
+Sessions with an ORM logger also keep values bound. Generated Projects with the Metrics component attach a logger for database metrics and query traces, even when console query logging is off.
+
+The adapter can retain up to 12 prepared statements per physical connection. See [Boolean counts with pgx](https://github.com/goforj/orm/blob/v0.14.0/SESSIONS.md#count-boolean-values-with-pgx) for the statement limits and driver checks.
 
 ## Authentication in new Projects
 
@@ -38,6 +54,28 @@ Clear the old `90s` value only if it came from the template and the App still us
 After rebuilding an App with the scheduler enabled, run `forj about` or `forj <app> about` in the affected environment. After this change, the Runtime section should show `30s` for both settings. If you still see `1m30s (effective 30s)`, check which override supplies the old value.
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
+
+## v0.61.1
+
+### Update authorization to v0.3.1
+
+Install the CLI with `go install goforj.dev/forj@v0.61.1` and check `forj --version`.
+
+Authorization-enabled Projects can adopt [authz v0.3.1](https://github.com/goforj/authz/releases/tag/v0.3.1) with `go get github.com/goforj/authz@v0.3.1`. Run `go test ./...` and `forj build` from the Project root. The framework now selects this patch when rendering authorization dependencies. Existing route rules, cache providers, table prefixes and migrations stay in place.
+
+Direct SQL lookups now retain compiled role graphs and check the primary revision before reuse. After restoring a database, recreate store handles and rotate shared cache namespaces before serving requests. See the [cache guidance](https://github.com/goforj/authz/blob/v0.3.1/docs/administration.md).
+
+## v0.61.0
+
+### Check ORM field storage before adopting it
+
+New database Projects use GoForj ORM v0.7.0. The framework's model maker runs ormgen v0.5.0. Existing models can keep their bindings and stored data.
+
+Install the CLI with `go install goforj.dev/forj@v0.61.0` and check `forj --version`. The App compiles its model maker from the Project's framework dependency. Updating the CLI or refreshing Atlas alone does not change that dependency.
+
+To use `Fields`, run `go list -m goforj.dev goforj.dev/orm` from the Project root. If the framework is older than v0.61.0, run `go get goforj.dev@v0.61.0`. If the ORM is older than v0.7.0, run `go get goforj.dev/orm@v0.7.0`. Run `forj atlas:update` to refresh the guidance.
+
+Review [field storage](https://github.com/goforj/orm/blob/v0.7.0/README.md#compress-and-encrypt-fields) before converting existing hooks. The maker still generates hooks for `--encrypt` and `--compress`. Do not apply the same transform twice. Verify compatibility with existing rows and defaults before deploying a new encoding. Regenerate each affected model package with `forj make:model` and test full saves and typed patches.
 
 ## v0.60.0
 

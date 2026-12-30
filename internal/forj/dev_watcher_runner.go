@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -14,6 +15,7 @@ import (
 
 	"goforj.dev/internal/build"
 	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/ormtool"
 	"goforj.dev/project"
 )
 
@@ -97,6 +99,7 @@ type devWatcherTask struct {
 	runtimePID          int
 	paused              bool
 	pending             bool
+	ormCheckPending     bool
 	busy                bool
 	startAfterReconcile bool
 	startupTracked      bool
@@ -607,7 +610,14 @@ func (c *devWatcherController) forwardEngineEvents(engine *devwatch.Engine) {
 					// The outer dev loop reloads process environment before rebuilding all apps.
 					continue
 				}
-				task.request()
+				if task.spec.WatchORM {
+					if devORMOutputsOnly(event) {
+						continue
+					}
+					task.requestWithORMCheck(devORMInputsChanged(event))
+				} else {
+					task.request()
+				}
 			}
 		}
 	}
@@ -728,6 +738,57 @@ func (c *devWatcherController) handleProcessExit(exit devwatch.Exit) {
 
 // request coalesces duplicate events and interrupts only restart-style custom commands.
 func (t *devWatcherTask) request() {
+	t.requestWithORMCheck(true)
+}
+
+// devORMOutputsOnly suppresses a rebuild only when this session already
+// published every changed file. Other tools may also own queries_gen.go.
+func devORMOutputsOnly(event devwatch.Event) bool {
+	for _, change := range event.Changes {
+		if filepath.Base(change.Path) != "queries_gen.go" || !ormtool.CurrentOutput(change.Path) {
+			return false
+		}
+	}
+	return len(event.Changes) != 0
+}
+
+// devORMInputsChanged avoids walking the project for a Go save in an unrelated package.
+// Unknown events, migrations, SQL edits and package changes near SQL require a full check.
+func devORMInputsChanged(event devwatch.Event) bool {
+	if len(event.Changes) == 0 {
+		return true
+	}
+	var lastDir string
+	for _, change := range event.Changes {
+		if filepath.Ext(change.Path) != ".go" || strings.HasPrefix(filepath.ToSlash(change.RelativePath), "migrations/") {
+			return true
+		}
+		dir := filepath.Dir(change.Path)
+		if dir == lastDir {
+			continue
+		}
+		lastDir = dir
+		// An unrelated save needs only sibling names, in any order.
+		f, err := os.Open(dir)
+		if err != nil {
+			return true
+		}
+		names, err := f.Readdirnames(-1)
+		f.Close()
+		if err != nil {
+			return true
+		}
+		for _, name := range names {
+			if name == "queries_gen.go" || filepath.Ext(name) == ".sql" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// requestWithORMCheck preserves SQL work across coalesced and paused builds.
+func (t *devWatcherTask) requestWithORMCheck(check bool) {
 	structuredLifecycle := !t.spec.Legacy &&
 		(t.spec.Kind == devWatcherAppBuild || t.spec.Kind == devWatcherSPABuild || t.spec.Kind == devWatcherAppRun)
 	if structuredLifecycle {
@@ -735,6 +796,9 @@ func (t *devWatcherTask) request() {
 		defer t.controller.mu.Unlock()
 	}
 	t.mu.Lock()
+	if t.spec.PhasedBuild {
+		t.ormCheckPending = t.ormCheckPending || check
+	}
 	if t.paused {
 		t.pending = true
 		t.mu.Unlock()
@@ -1149,9 +1213,21 @@ func (t *devWatcherTask) commandTransition() (string, string) {
 // runPhasedAppBuild stabilizes generated inputs exclusively before joining concurrent App analysis and compilation.
 func (t *devWatcherTask) runPhasedAppBuild() (devwatch.Exit, error) {
 	t.controller.projectBuild.acquire(devWatcherBuildPhasePrepare)
-	exit, err := t.runSupervisedCommand(devCommandWithBuildPhase(t.spec.Command, build.DevBuildPhasePrepare))
+	prepare := devCommandWithBuildPhase(t.spec.Command, build.DevBuildPhasePrepare)
+	t.mu.Lock()
+	prepare.Env[build.DevSkipORMEnvironment] = "0"
+	if t.spec.WatchORM && !t.ormCheckPending {
+		prepare.Env[build.DevSkipORMEnvironment] = "1"
+	}
+	t.ormCheckPending = false
+	t.mu.Unlock()
+	exit, err := t.runSupervisedCommand(prepare)
 	t.controller.projectBuild.release(devWatcherBuildPhasePrepare)
 	if err != nil || !exit.OK() || exit.Intentional() || t.controller.ctx.Err() != nil {
+		// A subsequent unrelated save must retry a failed SQL edit.
+		t.mu.Lock()
+		t.ormCheckPending = true
+		t.mu.Unlock()
 		return exit, err
 	}
 

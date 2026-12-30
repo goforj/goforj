@@ -45,14 +45,27 @@ func TestDevProcessSupervisorPTYBoundsBlockedSink(t *testing.T) {
 	writer := &blockingDevProcessWriter{started: make(chan struct{}), release: make(chan struct{})}
 	supervisor := NewSupervisor(SupervisorOptions{})
 	registerDevProcessSupervisorCleanup(t, supervisor, writer.releaseOutput)
+	// Keep the child alive until the sink blocks so startup cannot race the PTY drain deadline.
+	stdin, exitGate, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe() error = %v", err)
+	}
+	t.Cleanup(func() {
+		_ = stdin.Close()
+		_ = exitGate.Close()
+	})
 	if _, err := supervisor.StartRuntime(context.Background(), "blocked-pty", Command{
-		Shell:  "printf blocked-pty",
+		Shell:  "printf blocked-pty; read release",
+		Stdin:  stdin,
 		Stdout: writer,
 		PTY:    true,
 	}); err != nil {
 		t.Fatalf("StartRuntime() error = %v", err)
 	}
 	waitForDevProcessWriter(t, writer)
+	if _, err := io.WriteString(exitGate, "\n"); err != nil {
+		t.Fatalf("release PTY child: %v", err)
+	}
 	select {
 	case exit := <-supervisor.Exits():
 		if !exit.OK() {

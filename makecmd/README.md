@@ -52,6 +52,8 @@ posts, err := s.db.Query[blog.Post]().
     All(ctx)
 ```
 
+For storage rules that must also apply to typed updates, declare `Fields(f orm.Fields)` on the model and rerun the maker. For example, `f.Field(p.Labels).JSON()` stores a `[]string` as JSON. Supply application providers for compression and encryption. See [field storage](https://github.com/goforj/orm/blob/v0.7.0/README.md#compress-and-encrypt-fields). Do not combine a rule with hooks that already transform the same value.
+
 Use `--encrypt` and `--compress` on the first run for string or nullable string columns. For example, `forj make:model notes --encrypt=body --compress=body` creates hooks for the body field. Maintain those hooks in the model file. Test partial writes separately because they can bypass model hooks.
 
 Follow the [ORM upgrade guide](../docs/upgrades/orm.md) for existing Projects.

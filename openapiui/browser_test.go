@@ -1,6 +1,7 @@
 package openapiui
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -46,9 +47,11 @@ func TestBrowserRendersParameterContracts(t *testing.T) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, chrome, "--headless", "--disable-gpu", "--disable-dev-shm-usage", "--user-data-dir="+t.TempDir(),
 		"--virtual-time-budget=5000", "--dump-dom", server.URL+"/openapi")
+	var diagnostics bytes.Buffer
+	cmd.Stderr = &diagnostics
 	output, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("render reference in Chrome: %v", err)
+		t.Fatalf("render reference in Chrome: %v (context: %v)\n%s", err, ctx.Err(), diagnostics.String())
 	}
 	_, main, ok := strings.Cut(string(output), `<main id="content"`)
 	if !ok {

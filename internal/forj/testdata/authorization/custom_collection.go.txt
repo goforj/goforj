@@ -1,0 +1,123 @@
+package notes
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/csv"
+	"net/http"
+	"strconv"
+
+	"goforj.dev/web"
+)
+
+// note is the public projection shared by the list and export.
+type note struct {
+	ID    int64
+	Title string
+}
+
+// page counts matching notes before applying the requested window.
+type page struct {
+	Total int
+	Notes []note
+}
+
+// visible reads the count and records in one snapshot. Filtering before LIMIT keeps
+// hidden rows from changing the visible page boundaries.
+func visible(ctx context.Context, pool *sql.DB, member Member, search string, offset, limit int) (page, error) {
+	tx, err := pool.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return page{}, err
+	}
+	defer tx.Rollback()
+	const filter = " FROM desk_notes WHERE workspace = ? AND owner = ? AND instr(title, ?) > 0"
+	var result page
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*)"+filter, member.Workspace, member.ID, search).Scan(&result.Total); err != nil {
+		return page{}, err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id, title"+filter+" ORDER BY id LIMIT ? OFFSET ?", member.Workspace, member.ID, search, limit, offset)
+	if err != nil {
+		return page{}, err
+	}
+	defer rows.Close()
+	result.Notes = []note{}
+	for rows.Next() {
+		var item note
+		if err := rows.Scan(&item.ID, &item.Title); err != nil {
+			return page{}, err
+		}
+		result.Notes = append(result.Notes, item)
+	}
+	if err := rows.Err(); err != nil {
+		return page{}, err
+	}
+	return result, tx.Commit()
+}
+
+// list uses a fixed page size so a caller cannot request an unrestricted scan.
+func (c *Controller) list(r web.Context) error {
+	offset := 0
+	if value := r.Query("offset"); value != "" {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 0 {
+			return r.NoContent(http.StatusBadRequest)
+		}
+		offset = n
+	}
+	result, err := visible(r.Context(), c.pool, r.Get("desk.member").(Member), r.Query("q"), offset, 2)
+	if err != nil {
+		return r.NoContent(http.StatusInternalServerError)
+	}
+	return r.JSON(http.StatusOK, result)
+}
+
+// export applies the same search and visibility rules to the complete result.
+func (c *Controller) export(r web.Context) error {
+	result, err := visible(r.Context(), c.pool, r.Get("desk.member").(Member), r.Query("q"), 0, 100)
+	if err != nil {
+		return r.NoContent(http.StatusInternalServerError)
+	}
+	if result.Total > len(result.Notes) {
+		return r.NoContent(http.StatusRequestEntityTooLarge)
+	}
+	var data bytes.Buffer
+	out := csv.NewWriter(&data)
+	if err := out.Write([]string{"id", "title"}); err != nil {
+		return r.NoContent(http.StatusInternalServerError)
+	}
+	for _, item := range result.Notes {
+		if err := out.Write([]string{strconv.FormatInt(item.ID, 10), item.Title}); err != nil {
+			return r.NoContent(http.StatusInternalServerError)
+		}
+	}
+	out.Flush()
+	if err := out.Error(); err != nil {
+		return r.NoContent(http.StatusInternalServerError)
+	}
+	return r.Blob(http.StatusOK, "text/csv", data.Bytes())
+}
+
+// audit shows history only for notes the current member can see.
+func (c *Controller) audit(r web.Context) error {
+	member := r.Get("desk.member").(Member)
+	rows, err := c.pool.QueryContext(r.Context(), `SELECT a.note_id, a.title FROM desk_audit a
+		JOIN desk_notes n ON n.id = a.note_id AND n.workspace = a.workspace
+		WHERE n.workspace = ? AND n.owner = ? ORDER BY a.rowid LIMIT 100`, member.Workspace, member.ID)
+	if err != nil {
+		return r.NoContent(http.StatusInternalServerError)
+	}
+	defer rows.Close()
+	events := []note{}
+	for rows.Next() {
+		var event note
+		if err := rows.Scan(&event.ID, &event.Title); err != nil {
+			return r.NoContent(http.StatusInternalServerError)
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return r.NoContent(http.StatusInternalServerError)
+	}
+	return r.JSON(http.StatusOK, events)
+}

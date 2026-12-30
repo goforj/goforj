@@ -75,6 +75,18 @@ func planSkills(opts WriteOptions, overlays []ProjectSkill) ([]projection, error
 	isCopilot := opts.Agent == agents.Copilot
 	var plan []projection
 	for _, skill := range Recommended(opts.Project) {
+		if skill.Name == "goforj-ui-quality-gates" {
+			for _, file := range []string{"review.mjs", "tools-lock.json"} {
+				content, err := reviewFiles.ReadFile("frontend/ui-quality-gates/" + file)
+				if err != nil {
+					return nil, err
+				}
+				plan = append(plan, projection{
+					path:    filepath.Join(root, skill.Name, file),
+					content: string(content),
+				})
+			}
+		}
 		if isCopilot {
 			plan = append(plan, projection{path: filepath.Join(root, skill.Name+".instructions.md"), content: copilotInstruction(skill)})
 		} else {
@@ -288,7 +300,26 @@ func copilotPrompt(prompt Prompt) string {
 
 // title converts stable skill ids into readable Markdown titles.
 func title(name string) string {
-	if name == "goforj-orm" {
+	switch name {
+	case "goforj-vue-starter-kit":
+		return "GoForj Vue Starter Kit"
+	case "goforj-react-starter-kit":
+		return "GoForj React Starter Kit"
+	case "goforj-templ-htmx-starter-kit":
+		return "GoForj templ and htmx Starter Kit"
+	case "goforj-shadcn-react":
+		return "GoForj shadcn/ui for React"
+	case "goforj-templ-components":
+		return "GoForj templ Components"
+	case "goforj-shadcn-vue":
+		return "GoForj shadcn-vue"
+	case "goforj-frontend-app-builder":
+		return "GoForj Frontend App Builder"
+	case "goforj-impeccable":
+		return "GoForj Impeccable"
+	case "goforj-ui-quality-gates":
+		return "GoForj UI Quality Gates"
+	case "goforj-orm":
 		return "GoForj ORM"
 	}
 	parts := strings.Split(name, "-")

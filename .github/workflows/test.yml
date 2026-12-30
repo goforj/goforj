@@ -19,7 +19,7 @@ env:
   GENERATOR_DOCKER_CACHE_VERSION: "v1"
   GOPRIVATE: "github.com/goforj/*"
   GONOPROXY: "none"
-  WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.4.0"
+  WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.5.0"
 
 jobs:
   checks:
@@ -88,7 +88,7 @@ jobs:
       matrix:
         include:
           - name: macos
-            os: macos-latest
+            os: macos-26-intel
           - name: windows
             os: windows-latest
 
@@ -117,6 +117,10 @@ jobs:
 
       - name: run portable build-herd stress test
         run: go test -tags=watcherstress -count=1 -timeout=5m ./internal/forj -run '^TestDevWatcherBuildThunderingHerd$'
+
+      - name: repeat blocked PTY completion regression
+        if: matrix.name == 'macos'
+        run: go test -count=20 -timeout=1m ./internal/devwatch -run '^TestDevProcessSupervisorPTYBoundsBlockedSink$'
 
   watcher-stress:
     name: watcher churn (race)
@@ -394,6 +398,9 @@ jobs:
         id: fixtures
         run: |
           plan="$RUNNER_TEMP/framework/shard-${{ matrix.shard }}"
+          if grep -q $'\tTestNativeModelFlow$' "$plan"; then
+            echo "native-model=true" >> "$GITHUB_OUTPUT"
+          fi
           fixtures=$(awk '
             $2 == "TestAuthorizationProject" ||
             $2 == "TestRenderedAppTestkit" ||
@@ -454,6 +461,17 @@ jobs:
         env:
           GOCACHE: ${{ runner.temp }}/fixture-build
         run: go -C tools/renderwarm test -trimpath -count=1 ./calibration
+
+      - name: install sqlc for the native model workflow
+        if: steps.fixtures.outputs.native-model == 'true'
+        working-directory: ${{ runner.temp }}/framework
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --max-time 30 -o sqlc.tar.gz \
+            https://github.com/sqlc-dev/sqlc/releases/download/v1.32.0/sqlc_1.32.0_linux_amd64.tar.gz
+          echo '5e7d5d0b13627b92b57f742a7ffeec3bcbf55ffbd99d7df3b70db4a38546fd91  sqlc.tar.gz' | sha256sum -c -
+          tar -xzf sqlc.tar.gz sqlc
+          sqlc version
 
       - name: run framework shard
         if: matrix.shard

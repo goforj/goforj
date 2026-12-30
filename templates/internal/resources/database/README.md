@@ -6,6 +6,21 @@ This package owns database connection configuration, lazy connection creation, a
 
 Inject `orm.DB` into a service and use `db.Query[Post]().All(ctx)` for the default connection. For a named connection, inject `*database.Connections` and use `connections.Connection("analytics")`. Pass the callback session to every helper in `db.Transaction(ctx, func(tx orm.DB) error { ... })`. The registry owns the underlying pools.
 
+## Field storage
+
+For a `labels` column stored as JSON or text, declare `Labels []string` on the model. In the same file, import `goforj.dev/orm` and add the field rule.
+
+```go
+// Fields stores labels as one JSON array.
+func (p Post) Fields(f orm.Fields) {
+    f.Field(p.Labels).JSON()
+}
+```
+
+For `internal/blog/post.go`, run `forj make:model posts --package blog --diff` to review the bindings. Run it again without `--diff` to apply them. Commit the model and `queries_gen.go` together.
+
+The registry does not set default compression or encryption providers. Pass providers on the field declaration for those operations. See [field storage](https://github.com/goforj/orm/blob/v0.7.0/README.md#compress-and-encrypt-fields) for column types and provider contracts. Avoid duplicating a transformation in a record hook.
+
 ## Overview
 
 - `database.Connections` provides access to the default connection and any named connections.

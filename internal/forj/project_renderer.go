@@ -3414,7 +3414,7 @@ func (p *ProjectRenderer) usesTemplHTMX() bool {
 
 // runTemplGenerate centralizes run templ generate behavior so callers follow the same contract.
 func (p *ProjectRenderer) runTemplGenerate() error {
-	cmd := exec.Command("go", "run", "github.com/a-h/templ/cmd/templ@v0.3.1020", "generate")
+	cmd := exec.Command("go", "run", "github.com/a-h/templ/cmd/templ@v0.3.1118", "generate")
 	cmd.Dir = p.workspace.path()
 	cmd.Env = os.Environ()
 	output, err := cmd.CombinedOutput()

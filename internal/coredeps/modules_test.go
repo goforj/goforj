@@ -28,7 +28,7 @@ func TestMonitoringTransportScope(t *testing.T) {
 
 // TestSyncCoreLibrariesIncludesStr verifies every rendered project receives the fluent helper used by shared templates.
 func TestSyncCoreLibrariesIncludesStr(t *testing.T) {
-	want := "goforj.dev/str/v3@v3.1.0"
+	want := "goforj.dev/str/v3@v3.1.1"
 	for _, components := range []project.Components{
 		{},
 		{CLI: true},
@@ -137,9 +137,12 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		module  string
 		version string
 	}{
-		{module: "github.com/goforj/authz", version: "v0.3.0"},
+		{module: "github.com/goforj/authz", version: "v0.3.1"},
 		{module: "github.com/goforj/authz/rbac/ormrbac", version: "v0.1.0"},
 		{module: "goforj.dev/metrics", version: "v0.3.0"},
+		{module: "goforj.dev/orm", version: "v0.14.0"},
+		{module: "goforj.dev/orm/plugins/pgx", version: "v0.1.0"},
+		{module: "goforj.dev/sqlite", version: "v1.0.1"},
 		{module: "goforj.dev/search", version: "v0.3.0"},
 		{module: "goforj.dev/search/driver/blevesearch", version: "v0.3.0"},
 		{module: "goforj.dev/cache", version: "v0.10.2"},
@@ -164,7 +167,7 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		{module: "goforj.dev/web", version: "v0.14.0"},
 		{module: "goforj.dev/scheduler/v2", version: "v2.6.0"},
 		{module: "github.com/goforj/null/v6", version: "v6.0.2"},
-		{module: "github.com/goforj/wire", version: "v1.4.0"},
+		{module: "github.com/goforj/wire", version: "v1.5.0"},
 		{module: "goforj.dev/events", version: "v0.5.2"},
 		{module: "goforj.dev/events/eventscore", version: "v0.5.2"},
 		{module: "goforj.dev/events/driver/gcppubsubevents", version: "v0.5.2"},
@@ -176,7 +179,7 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		{module: "goforj.dev/events/eventsfake", version: "v0.5.2"},
 		{module: "goforj.dev/events/eventstest", version: "v0.5.2"},
 		{module: "goforj.dev/env/v3", version: "v3.0.0"},
-		{module: "goforj.dev/str/v3", version: "v3.1.0"},
+		{module: "goforj.dev/str/v3", version: "v3.1.1"},
 		{module: "goforj.dev/queue", version: "v0.8.1"},
 		{module: "goforj.dev/queue/driver/mysqlqueue", version: "v0.8.0"},
 		{module: "goforj.dev/queue/driver/natsqueue", version: "v0.8.0"},
@@ -333,7 +336,7 @@ func TestIsDownloadedFramework(t *testing.T) {
 // TestDatabaseRendersPinORM prevents tidy from searching the parent framework for a nested module.
 func TestDatabaseRendersPinORM(t *testing.T) {
 	for _, components := range []project.Components{{DatabaseSQLite: true}, {DatabaseMySQL: true}, {DatabasePostgres: true}, {DemoApp: true}} {
-		if !slices.Contains(SyncCoreLibraries(components), "goforj.dev/orm@v0.6.0") {
+		if !slices.Contains(SyncCoreLibraries(components), "goforj.dev/orm@v0.14.0") {
 			t.Errorf("missing native ORM requirement before tidy for %+v", components)
 		}
 	}

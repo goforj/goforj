@@ -360,7 +360,7 @@ func usesTemplHTMX(cfg *project.Config, app project.App) bool {
 
 // runTemplGenerate keeps template discovery inside the selected project without changing process state.
 func (p Pipeline) runTemplGenerate(root string) (string, error) {
-	cmd := exec.Command("go", "run", "github.com/a-h/templ/cmd/templ@v0.3.1020", "generate")
+	cmd := exec.Command("go", "run", "github.com/a-h/templ/cmd/templ@v0.3.1118", "generate")
 	cmd.Dir = root
 	cmd.Env = os.Environ()
 	output, err := cmd.CombinedOutput()
@@ -506,6 +506,21 @@ func (p Pipeline) generateProjectFiles(root string) (string, error) {
 	}
 	if config != nil {
 		selection = generate.GenerationSelectionFromComponents(project.ProjectComponents(config))
+	}
+	if selection.Database && os.Getenv("FORJ_COMMAND_ORIGIN") == "dev_command" &&
+		os.Getenv(DevSkipORMEnvironment) != "1" {
+		app := ActiveApp()
+		enabled := true
+		if config != nil {
+			components := config.Render.Components.WithResolvedDependencies()
+			if cfg, ok := config.Apps[app.Name]; ok && app.Name != project.DefaultAppName {
+				components = project.NormalizeConfiguredAppComponents(config, cfg.Components)
+			}
+			enabled = components.HasDatabase()
+		}
+		if enabled {
+			selection.DevORMApp = app.Name
+		}
 	}
 	result, err := generate.GenerateProjectFiles(root, selection)
 	if err != nil {

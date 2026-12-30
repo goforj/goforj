@@ -45,6 +45,14 @@ func TestAuthorizationProject(t *testing.T) {
 			t.Fatalf("unexpected policy maker output: %s", out)
 		}
 	}
+	policy, err := os.ReadFile(filepath.Join("testdata", "authorization", "policy_test.go.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "internal", "articles", "publish_policy_test.go"), policy, 0644); err != nil {
+		t.Fatal(err)
+	}
+	run("go", "test", "-count=1", "-run", "^TestUnimplementedPolicyDenies$", "./internal/articles")
 	path := filepath.Join(dir, "app", "authorization_http.go")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -231,5 +239,99 @@ func assertPublishedModules(t *testing.T, run func(string, ...string) string) {
 	t.Helper()
 	if out := run("go", "list", "-m", "-f", "{{if .Replace}}{{.Path}}{{end}}", "all"); strings.TrimSpace(out) != "" {
 		t.Fatalf("unexpected replacements: %s", out)
+	}
+}
+
+// TestAuthorizationCustomIdentity proves a generated HTTP App can use its own identity and audit rules.
+func TestAuthorizationCustomIdentity(t *testing.T) {
+	dir := t.TempDir()
+	testkit.RenderProjectWithForj(t, dir, testkit.RenderProjectRequest{
+		Published: true,
+		Config: project.Config{ProjectName: "Desk", GoModuleName: "example.com/desk", Render: project.RenderConfig{
+			Components: project.Components{CLI: true, WebAPI: true, DatabaseSQLite: true, Authorization: true, RBAC: true},
+		}},
+	})
+	files := map[string]string{
+		"app/authorization_http.go":         "custom_routes.go.txt",
+		"internal/notes/notes.go":           "custom_notes.go.txt",
+		"internal/notes/collection.go":      "custom_collection.go.txt",
+		"internal/testing/app/desk_test.go": "custom_test.go.txt",
+	}
+	for target, source := range files {
+		data, err := os.ReadFile(filepath.Join("testdata", "authorization", source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, target)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const mounts = "app/routes.go"
+	const injector = "app/wire/inject_http_controllers_app.go"
+	editGenerated(t, filepath.Join(dir, mounts), [][2]string{
+		{`"example.com/desk/internal/hello"`, `"example.com/desk/internal/hello"
+			"example.com/desk/internal/notes"`},
+		{"helloController *hello.Controller,", "helloController *hello.Controller,\n notesController *notes.Controller,"},
+		{"declared.Mount(helloController.Routes())", "declared.Mount(helloController.Routes())\n declared.Mount(notesController.Routes())"},
+	})
+	editGenerated(t, filepath.Join(dir, injector), [][2]string{
+		{`"example.com/desk/internal/hello"`, `"example.com/desk/internal/hello"
+			"example.com/desk/internal/notes"`},
+		{"hello.NewController,", "hello.NewController,\n notes.NewController,"},
+	})
+	run := authorizationRunner(t, dir)
+	run("gofmt", "-w", "app/authorization_http.go", mounts, injector, "internal/notes/notes.go", "internal/notes/collection.go", "internal/testing/app/desk_test.go")
+	files[mounts], files[injector] = "", ""
+	saved := make(map[string]string, len(files))
+	for name := range files {
+		source, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved[name] = string(source)
+	}
+	forj := testkit.EnsureIntegrationForjBinary(t)
+	for range 2 {
+		run(forj, "render")
+		for name, want := range saved {
+			source, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil || string(source) != want {
+				t.Fatalf("render changed %s: %v", name, err)
+			}
+		}
+	}
+	out := run(forj, "route:list", "--json")
+	for _, permission := range []string{"note:rename", "note:read", "note:export", "note:audit"} {
+		if !strings.Contains(out, "permission:"+permission) {
+			t.Fatalf("route list is missing %s: %s", permission, out)
+		}
+	}
+	assertPublishedModules(t, run)
+	if modules := run("go", "list", "-m", "all"); strings.Contains(modules, "github.com/goforj/auth/authapp ") {
+		t.Fatal("custom identity unexpectedly requires the Auth component")
+	}
+	t.Log(run("go", "test", "-mod=readonly", "-race", "-v", "-count=1", "./internal/testing/app"))
+}
+
+// editGenerated applies each change exactly once so fixture drift fails at the customization step.
+func editGenerated(t *testing.T, path string, edits [][2]string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(data)
+	for _, edit := range edits {
+		if strings.Count(source, edit[0]) != 1 {
+			t.Fatalf("could not locate %q once in %s", edit[0], path)
+		}
+		source = strings.Replace(source, edit[0], edit[1], 1)
+	}
+	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+		t.Fatal(err)
 	}
 }
