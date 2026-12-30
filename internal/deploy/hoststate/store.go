@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -313,53 +312,6 @@ chmod 600 "$tmp"
 sync "$tmp"
 mv -f "$tmp" /state/blobs/$1
 sync /state/blobs`, digest, strconv.FormatInt(info.Size(), 10))
-}
-
-// Get verifies a streamed blob before atomically replacing the local destination.
-func (s Store) Get(ctx context.Context, digest, path string) error {
-	if !blobDigest.MatchString(digest) {
-		return errors.New("invalid deployment blob digest")
-	}
-	exists, err := s.volume(ctx, false)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return errors.New("deployment blob is absent")
-	}
-	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("deployment blob destination is a symlink")
-	} else if err != nil && !os.IsNotExist(err) {
-		return errors.New("inspect deployment blob destination failed")
-	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".forj-blob-*")
-	if err != nil {
-		return errors.New("create deployment blob destination failed")
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	hash := sha256.New()
-	writer := &boundedWriter{writer: io.MultiWriter(file, hash), remaining: maxBlob}
-	err = s.readHelper(ctx, nil, writer, `test ! -L /state/blobs
-test -d /state/blobs
-p=/state/blobs/$1
-test ! -L "$p"
-test -f "$p"
-test "$(stat -c %s "$p")" -le 8589934592
-dd iflag=fullblock if="$p" bs=65536 count=131073 2>/dev/null`, digest)
-	if err != nil {
-		return err
-	}
-	if hex.EncodeToString(hash.Sum(nil)) != digest {
-		return errors.New("deployment blob checksum mismatch")
-	}
-	if file.Sync() != nil || file.Close() != nil {
-		return errors.New("flush deployment blob destination failed")
-	}
-	if err := os.Rename(file.Name(), path); err != nil {
-		return errors.New("replace deployment blob destination failed")
-	}
-	return nil
 }
 
 // boundedWriter limits host output before it can fill the local filesystem.

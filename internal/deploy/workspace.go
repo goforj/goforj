@@ -39,12 +39,17 @@ func (w *releaseWork) directory() string {
 	return w.dir
 }
 
-// command keeps recovery on the source deployment's target. Portable bundles have no selection.
-func (w *releaseWork) command(name string) string {
+// targetName distinguishes a source deployment from an unbound portable bundle.
+func (w *releaseWork) targetName() string {
 	if w == nil {
-		return deploymentCommand("", name)
+		return ""
 	}
-	return deploymentCommand(w.target, name)
+	return w.target
+}
+
+// command keeps recovery on the source deployment's target.
+func (w *releaseWork) command(name string) string {
+	return deploymentCommand(w.targetName(), name)
 }
 
 // newReleaseWork isolates host credentials from the Git checkout, including
@@ -168,6 +173,8 @@ func (r deploymentRelease) fetchBuilds(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	destinations := make(map[string][]string)
+	var restoring []string
 	for _, name := range names {
 		dir := filepath.Join(r.work.dir, name)
 		if _, err := os.Lstat(dir); os.IsNotExist(err) {
@@ -181,12 +188,17 @@ func (r deploymentRelease) fetchBuilds(ctx context.Context) error {
 			if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(a.Dockerfile), 0600); err != nil {
 				return err
 			}
-			if err := r.work.store.Get(ctx, a.Binary, filepath.Join(dir, "app")); err != nil {
-				return fmt.Errorf("restore %s from deployment host: %w", name, err)
-			}
+			destinations[a.Binary] = append(destinations[a.Binary], filepath.Join(dir, "app"))
+			restoring = append(restoring, name)
 		} else if err != nil {
 			return err
 		}
+	}
+	if err := r.work.store.GetAll(ctx, destinations); err != nil {
+		return fmt.Errorf("restore %s from deployment host: %w", strings.Join(restoring, ", "), err)
+	}
+	for _, name := range names {
+		dir := filepath.Join(r.work.dir, name)
 		got, _, err := deploymentImageName(dir, "")
 		if err != nil {
 			return err

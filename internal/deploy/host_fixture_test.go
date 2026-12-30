@@ -44,7 +44,7 @@ case "$1 $2" in
 "volume create") test ! -e owner; echo "${4#*=}" >owner;exit 0;;
 "volume inspect") /bin/cat owner;exit 0;;
 "volume rm") /bin/rm owner;exit 0;;
-"run --rm") case "$*" in *state.json*) printf 'present\n';/bin/cat host.state;; *'dd iflag=fullblock'*) printf app;; esac;exit 0;;
+"run --rm") case "$*" in *state.json*) printf 'present\n';/bin/cat host.state;; *'dd iflag=fullblock'*) while IFS= read -r digest; do printf '%s 3\napp' "$digest"; done;; esac;exit 0;;
 "create --pull=missing") echo 'BBBB';exit 0;;
 "start --attach") test -f owner;test "$FORJ_FAKE_SAVE_FAIL" != 1;/bin/cat >host.state;exit 0;;
 "rm --force") exit 0;;
