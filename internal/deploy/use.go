@@ -125,6 +125,19 @@ func listTargets(w io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if len(names) == 0 {
+		bundle, err := portableBinding(nil)
+		if err != nil {
+			return err
+		}
+		if bundle != nil {
+			fmt.Fprintf(w, "Deployment bundle · %s · %s\nRun forj ps to inspect services or forj --help for available commands.\n", bundle.Project, targetLabel(bundle.Host))
+			return nil
+		}
+		if err := requireDeploymentProject(); err != nil {
+			return err
+		}
+	}
 	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(table, "  TARGET\tDESTINATION\tCONFIGURED DOMAIN")
 	ci := os.Getenv("CI") != ""
@@ -249,6 +262,9 @@ func missingTarget(name string) error {
 	}
 	if len(names) > 0 {
 		return fmt.Errorf("no target %q in this checkout. Available targets: %s", name, strings.Join(names, ", "))
+	}
+	if err := requireDeploymentProject(); err != nil {
+		return err
 	}
 	return firstDeploymentHint(name)
 }

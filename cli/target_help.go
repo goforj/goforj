@@ -21,13 +21,14 @@ func scopedComposeCommand(args []string) bool {
 	}
 }
 
-// printTargetHelp exposes the checkout selection without consulting Docker or displaying transport details.
-func printTargetHelp(out io.Writer) bool {
+// printTargetHelp takes one offline snapshot for the banner and every App hint.
+// An empty result allows local help to run the checkout's own binaries.
+func printTargetHelp(out io.Writer) string {
 	if os.Getenv("CI") != "" {
 		fmt.Fprintln(out, "\nCI ignores personal target selections.")
 		fmt.Fprintln(out, "  Inspect services with forj use NAME ps.")
 		fmt.Fprintln(out, "  Preview a deployment with forj deploy --target NAME --dry-run.")
-		return true
+		return "NAME"
 	}
 	selection, err := targets.Active()
 	name := selection.Name
@@ -43,18 +44,21 @@ func printTargetHelp(out io.Writer) bool {
 	if selection.Name == "" && err == nil {
 		fmt.Fprintln(out, "  List targets with forj use. Select one with forj use NAME.")
 		fmt.Fprintln(out, "  Deploy to a shared target with forj deploy --target NAME.")
-		return false
+		return ""
 	}
 	fmt.Fprintln(out, "  Run forj use NAME COMMAND once or switch back with forj use local.")
 	if selection.Binding == "" && err == nil {
 		fmt.Fprintln(out, "  deploy, deploy:status and deploy:rollback use the selected target.")
 		fmt.Fprintln(out, "  Pass --target NAME to choose another.")
 	}
-	return true
+	if err != nil {
+		return "NAME"
+	}
+	return selection.Name
 }
 
 // printSourceAppCatalogs keeps selected-target root help free of App execution and builds.
-func printSourceAppCatalogs(apps []string) {
+func printSourceAppCatalogs(apps []string, target string) {
 	for _, app := range apps {
 		if !isConventionalSourceApp(app) {
 			continue
@@ -62,7 +66,7 @@ func printSourceAppCatalogs(apps []string) {
 		catalog := discoverCommands(app)
 		fmt.Print(catalog.sourceHelp(app, len(apps) > 1))
 		if catalog.partial {
-			reportPartial(app)
+			fmt.Fprintf(os.Stderr, "Some commands could not be read from source. For deployed help, run forj use %s -- %s --help\n", target, app)
 		}
 	}
 }

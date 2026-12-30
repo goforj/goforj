@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -105,6 +106,109 @@ func TestUseListsTargetsOffline(t *testing.T) {
 	}
 	if _, err := os.Stat("docker.log"); !os.IsNotExist(err) {
 		t.Fatalf("listing contacted Docker: %v", err)
+	}
+}
+
+// TestUseSubdirectoryGuidance prevents an empty subdirectory from looking like a fresh Project.
+func TestUseSubdirectoryGuidance(t *testing.T) {
+	fakeHost(t, "")
+	choice := targets.Selection{Name: "production", Project: "shop-production", Context: "fixture", Daemon: "prod"}
+	if err := targets.Select(choice); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir("internal", 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir("internal")
+	subdir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	stdout, _, err := captureUseOutput(t, func() error { return (&UseCmd{}).Run(t.Context()) })
+	if err == nil || !strings.Contains(err.Error(), "Project root containing .goforj.yml") || stdout != "" {
+		t.Fatalf("subdirectory listing: %q, %v", stdout, err)
+	}
+	cmd, handled, err := Dispatch([]string{"use", "production", "ps"}, io.Discard)
+	if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "Project root containing .goforj.yml") || strings.Contains(err.Error(), "first deployment") {
+		t.Fatalf("subdirectory inspection: %v, %v, %v", cmd, handled, err)
+	}
+	cwd, err := os.Getwd()
+	if err != nil || cwd != subdir {
+		t.Fatalf("guidance changed execution directory: %q, %v", cwd, err)
+	}
+	t.Chdir(root)
+	requireUseSelection(t, choice)
+	if _, err := os.Stat("docker.log"); !os.IsNotExist(err) {
+		t.Fatalf("subdirectory guidance contacted Docker: %v", err)
+	}
+}
+
+// TestUseFirstDeploymentGuidance keeps the bootstrap hint available from a fresh Project root.
+func TestUseFirstDeploymentGuidance(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("CI", "")
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	if err := os.WriteFile(".goforj.yml", []byte("project_name: shop\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := listTargets(&out); err != nil || !strings.Contains(out.String(), "first deployment") || !strings.Contains(out.String(), "* local") {
+		t.Fatalf("fresh Project listing: %q, %v", out.String(), err)
+	}
+}
+
+// TestUseStandaloneGuidance preserves independent Compose bindings and portable bundles without source.
+func TestUseStandaloneGuidance(t *testing.T) {
+	for _, bundle := range []bool{false, true} {
+		t.Run(fmt.Sprint("bundle=", bundle), func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			t.Setenv("CI", "")
+			t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+			t.Setenv("PATH", t.TempDir())
+			path := "forj.deploy.yml"
+			if !bundle {
+				if err := os.Mkdir("deploy", 0700); err != nil {
+					t.Fatal(err)
+				}
+				path = "deploy/custom.yml"
+			}
+			if err := os.WriteFile(path, []byte(deploymentFixture), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			if err := listTargets(&out); err != nil {
+				t.Fatalf("standalone listing: %v", err)
+			}
+			err := missingTarget("missing")
+			want := "Available targets: custom"
+			if bundle {
+				if !strings.Contains(out.String(), "Deployment bundle · shop-prod") || strings.Contains(out.String(), "* local") || !strings.Contains(out.String(), "forj ps") {
+					t.Fatalf("misleading bundle destination: %s", out.String())
+				}
+				want = "in this bundle. Run forj --help here"
+			}
+			if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "Project root") {
+				t.Fatalf("standalone missing target: %v", err)
+			}
+		})
+	}
+}
+
+// TestUseBrokenBundle avoids suggesting a fresh deployment when the existing binding cannot be read.
+func TestUseBrokenBundle(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+	if err := os.WriteFile("forj.deploy.yml", []byte("project: ["), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := listTargets(io.Discard); err == nil || !strings.Contains(err.Error(), "forj.deploy.yml") {
+		t.Fatalf("invalid bundle was treated as a fresh Project: %v", err)
 	}
 }
 
@@ -450,6 +554,7 @@ func TestSelectedCommandScope(t *testing.T) {
 		want string
 	}{
 		{[]string{"help", "about"}, " /app help about"},
+		{[]string{"use", "production", "--", "app", "--help"}, " /app --help"},
 		{[]string{"about", "--help"}, " /app about --help"},
 		{[]string{"-x", "ps"}, " --file - ps"},
 		{[]string{"--x=true", "ps"}, " --file - ps"},

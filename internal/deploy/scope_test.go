@@ -109,7 +109,7 @@ func setupEscapedAppTarget(t *testing.T, mode string) []string {
 `)
 	binding := "project: shop-production\nfiles: [compose.yml]\napps:\n"
 	config := "project_name: shop\nmodule_name: example.com/shop\nrender:\n  components: [cli, web_api]\napps:\n"
-	for _, name := range []string{"app", "build", "logs", "run", "new", "render", "help", "completion", "use"} {
+	for _, name := range []string{"app", "build", "logs", "run", "new", "render", "help", "completion", "use", "admin"} {
 		binding += "  " + name + ": {service: app, binary: /" + name + "}\n"
 		if name != "app" {
 			config += "  " + name + ":\n    components: [cli, web_api]\n"
@@ -193,6 +193,43 @@ func TestEscapedAppHelpScope(t *testing.T) {
 			}
 			if err := targets.Select(targets.Selection{}); err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// TestDeploymentOnlySelector protects framework commands after a branch
+// switch removes an App that still exists on the selected deployment.
+func TestDeploymentOnlySelector(t *testing.T) {
+	for _, mode := range []string{"persisted-managed", "persisted-custom"} {
+		t.Run(mode, func(t *testing.T) {
+			setupEscapedAppTarget(t, mode)
+			if err := os.Remove("cmd/admin/main.go"); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{
+				{"admin", "backup:restore", "--help"}, {"help", "admin", "backup:plan"},
+				{"admin", "help", "build"}, {"admin", "--dev", "make:controller"}, {"admin", "deploy"},
+			} {
+				cmd, handled, err := Dispatch(args, io.Discard)
+				if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "runs locally") || !strings.Contains(err.Error(), "forj use production -- admin --help") {
+					t.Errorf("ambiguous command %q reached runtime consent: %v", args, err)
+				}
+			}
+			for _, args := range [][]string{
+				{"use", "production", "--no-interaction", "--", "admin", "backup:plan"},
+				{"use", "production", "--no-interaction", "admin", "build"},
+				{"admin", "--help"},
+			} {
+				var out bytes.Buffer
+				cmd, handled, err := Dispatch(args, &out)
+				if cmd != nil {
+					cmd.Stdout = &out
+					err = cmd.Run()
+				}
+				if !handled || err != nil || !strings.Contains(out.String(), "/admin "+args[len(args)-1]) {
+					t.Errorf("deployed App lost %q: %s, %v", args, out.String(), err)
+				}
 			}
 		})
 	}

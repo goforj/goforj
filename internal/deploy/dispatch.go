@@ -169,6 +169,7 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 	if err != nil {
 		return nil, true, err
 	}
+	d.explicit = explicit
 	var pinned *deploymentRelease
 	if choice.Daemon != "" {
 		ctx, err = d.selectionContext(ctx, choice)
@@ -373,6 +374,11 @@ func (d selectedDeployment) invocation() (string, []string, error) {
 	name := project.DefaultAppName
 	if _, ok := d.Apps[args[0]]; ok {
 		name, args = args[0], args[1:]
+		// The live release can have an App missing from this branch. Its
+		// selector was invisible to the checkout's source-command check.
+		if cmd := runtimeArgs(args); d.target != "" && !d.explicit && len(cmd) > 0 && cmd[0] != "help" && sourceCommand(cmd[0]) {
+			return "", nil, fmt.Errorf("framework command %q runs locally. Check out App %q to use it, or see deployed commands with forj use %s -- %s --help", cmd[0], name, d.target, name)
+		}
 	}
 	_, ok := d.Apps[name]
 	if !ok {

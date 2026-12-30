@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -18,14 +19,14 @@ func TestTargetHelp(t *testing.T) {
 	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 	var out bytes.Buffer
-	if printTargetHelp(&out) || !strings.Contains(out.String(), "Current target: local") || strings.Contains(out.String(), "use the selected target") {
+	if printTargetHelp(&out) != "" || !strings.Contains(out.String(), "Current target: local") || strings.Contains(out.String(), "use the selected target") {
 		t.Fatalf("unexpected local help: %s", out.String())
 	}
 	if err := targets.Select(targets.Selection{Name: "production", Project: "shop-production", Host: "private-user@private-host", Daemon: "private-daemon"}); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if !printTargetHelp(&out) {
+	if printTargetHelp(&out) != "production" {
 		t.Fatal("active target was not reported")
 	}
 	for _, want := range []string{"Current target: production", "Always local:", "make:*", "backup:*", "route:list", "forj use local", "deploy:rollback use the selected target", "--target NAME"} {
@@ -40,12 +41,12 @@ func TestTargetHelp(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if !printTargetHelp(&out) || !strings.Contains(out.String(), "Current target: custom") || strings.Contains(out.String(), "deploy:rollback") {
+	if printTargetHelp(&out) != "custom" || !strings.Contains(out.String(), "Current target: custom") || strings.Contains(out.String(), "deploy:rollback") {
 		t.Fatalf("custom target advertised managed recovery: %s", out.String())
 	}
 	t.Setenv("CI", "true")
 	out.Reset()
-	if !printTargetHelp(&out) || strings.Contains(out.String(), "custom") || !strings.Contains(out.String(), "forj use NAME ps") {
+	if printTargetHelp(&out) != "NAME" || strings.Contains(out.String(), "custom") || !strings.Contains(out.String(), "forj use NAME ps") {
 		t.Fatalf("CI help inherited a personal target: %s", out.String())
 	}
 }
@@ -56,8 +57,38 @@ func TestTargetHelpInvalidSelection(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("FORJ_CONFIG_DIR", "relative")
 	var out bytes.Buffer
-	if !printTargetHelp(&out) || !strings.Contains(out.String(), "Current target: unavailable") {
+	if printTargetHelp(&out) != "NAME" || !strings.Contains(out.String(), "Current target: unavailable") {
 		t.Fatalf("unexpected help: %s", out.String())
+	}
+}
+
+// TestSelectedPartialHelp keeps partial catalogs useful even for Apps named like lifecycle commands.
+func TestSelectedPartialHelp(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	writeDiscoveryFile(t, "go.mod", "module example.com/shop\n")
+	apps := []string{"app", "admin", "stop"}
+	for _, app := range apps {
+		writeSourceApp(t, app)
+		root := "app/" + app + "/root.go"
+		if app == "app" {
+			root = "app/root.go"
+		}
+		writeDiscoveryFile(t, root, "package app\ntype RootCmd struct{ Missing missing.Cmd `cmd:\"\"` }")
+	}
+	out := captureStdout(t, func() {
+		previous := os.Stderr
+		os.Stderr = os.Stdout
+		defer func() { os.Stderr = previous }()
+		printSourceAppCatalogs(apps, "qa")
+	})
+	for _, app := range apps {
+		if !strings.Contains(out, "For deployed help, run forj use qa -- "+app+" --help") {
+			t.Errorf("missing deployed hint for %s: %s", app, out)
+		}
+	}
+	if strings.Contains(out, "go run") {
+		t.Fatal("selected help suggested running a local binary")
 	}
 }
 

@@ -158,8 +158,8 @@ func Run() {
 			selectedTarget := printTargetHelp(os.Stdout)
 			if inGeneratedApp {
 				printAppUsageHelp(apps)
-				if selectedTarget {
-					printSourceAppCatalogs(apps)
+				if selectedTarget != "" {
+					printSourceAppCatalogs(apps, selectedTarget)
 				} else if len(args) == 0 {
 					printCurrentAppHelp(apps, app.RootCmd().RootCmd.RunCmd)
 				} else if err := printGeneratedAppHelp(apps, appHelpTimeout); err != nil {
