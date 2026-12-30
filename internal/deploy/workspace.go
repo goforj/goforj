@@ -18,6 +18,7 @@ import (
 // renders use the operator's directory and never read or write the host store.
 type releaseWork struct {
 	dir       string
+	target    string
 	store     hoststate.Store
 	artifacts map[string]artifact
 	files     overrideFiles
@@ -36,6 +37,14 @@ func (w *releaseWork) directory() string {
 		return deploymentDir
 	}
 	return w.dir
+}
+
+// command keeps recovery on the source deployment's target. Portable bundles have no selection.
+func (w *releaseWork) command(name string) string {
+	if w == nil {
+		return deploymentCommand("", name)
+	}
+	return deploymentCommand(w.target, name)
 }
 
 // newReleaseWork isolates host credentials from the Git checkout, including

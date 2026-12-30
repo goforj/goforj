@@ -16,6 +16,22 @@ type ingressRoute struct {
 // ingressEndpoints maps container IDs to names on one Project's private network.
 type ingressEndpoints map[string]struct{ Name string }
 
+// restoreRoute repairs a port change after a non-overlapping rollback or interrupted switch.
+// A completed handoff already updated the route. Leave any other intervening change alone.
+func (s deploymentStack) restoreRoute(ctx context.Context, args []string, observed string) error {
+	upstream, err := s.activeUpstream(ctx, args)
+	if err != nil {
+		return err
+	}
+	if upstream == s.Name+"-web:"+s.httpPort() {
+		return nil
+	}
+	if upstream != observed {
+		return fmt.Errorf("HTTPS for %s changed during rollback", s.Domain)
+	}
+	return s.proxyRoute(ctx, args, "publish")
+}
+
 // pendingWithdrawal protects the last record of a draining domain until the proxy disconnects.
 func (r deploymentRelease) pendingWithdrawal(ctx context.Context, args []string, domain string) (bool, error) {
 	if r.Domain == "" || domain != "" {

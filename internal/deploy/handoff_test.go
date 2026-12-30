@@ -394,3 +394,28 @@ echo "$REPORT"
 		}
 	}
 }
+
+// TestHandoffRecoveryTarget keeps one-off retries from falling back to a different personal selection.
+func TestHandoffRecoveryTarget(t *testing.T) {
+	h := fakeHost(t, "")
+	h.name = "stage-east"
+	if err := h.workingFiles(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := h.work.close(); err != nil {
+			t.Error(err)
+		}
+	})
+	stack := deploymentStack{work: h.work}
+	if got := stack.handoffRetryCommand(); got != "forj deploy --target stage-east" {
+		t.Fatal(got)
+	}
+	stack.rollbackState = &rollbackSwitch{}
+	if got := stack.handoffRetryCommand(); got != "forj deploy:rollback --target stage-east" {
+		t.Fatal(got)
+	}
+	if err := (&Cmd{Target: h.name, Ingress: "external"}).resolveTarget(deploymentTarget{Domain: "stage.test"}); err == nil || !strings.Contains(err.Error(), "forj deploy:unroute --target stage-east") {
+		t.Fatalf("missing target for HTTPS withdrawal: %v", err)
+	}
+}

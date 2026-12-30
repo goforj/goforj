@@ -46,9 +46,9 @@ func (s deploymentStack) httpPort() string {
 // handoffRetryCommand preserves the operator's release choice when a handoff needs recovery.
 func (s deploymentStack) handoffRetryCommand() string {
 	if s.rollbackState != nil {
-		return "forj deploy:rollback"
+		return s.work.command("deploy:rollback")
 	}
-	return "forj deploy"
+	return s.work.command("deploy")
 }
 
 // activateRouted keeps the public route independent of Compose's stop-before-start replacement.

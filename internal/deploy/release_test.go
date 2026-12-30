@@ -297,6 +297,10 @@ func TestDeploymentRollbackStack(t *testing.T) {
 	if err := os.WriteFile(deploymentDir+"/compose.override.yaml", nil, 0600); err != nil {
 		t.Fatal(err)
 	}
+	if release.rollbackStack() == nil {
+		t.Fatal("the operator's checkout changed host-only inspection")
+	}
+	release.work = &releaseWork{dir: deploymentDir}
 	if release.rollbackStack() != nil {
 		t.Fatal("custom Compose file allowed duplicate processes")
 	}
@@ -353,7 +357,7 @@ func TestDeploymentRollbackRoute(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 	t.Setenv("PATH", root)
-	target := deploymentRelease{Project: "shop"}
+	target := deploymentRelease{Project: "shop", Manifest: "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}
 	if _, err := target.verifyRollbackRoute(t.Context(), nil, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -363,6 +367,7 @@ case "$*" in
 "exec forj-ingress ingress list")
   if [ "$ROUTE" = error ]; then exit 1; fi
   echo "$ROUTE";;
+"ps -q --no-trunc --filter name=^/shop-handoff$ "*) ;;
 "inspect "*forj-proxy) echo "$OWNER";;
 *) exit 2;;
 esac`
@@ -382,6 +387,11 @@ esac`
 		if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("route %s, owner %q: %v", tc.route, tc.owner, err)
 		}
+	}
+	target.Manifest = "services: {}"
+	t.Setenv("ROUTE", `[{"project":"shop","domain":"shop.example.com","upstream":"shop-web:3000"}]`)
+	if _, err := target.verifyRollbackRoute(t.Context(), nil, ""); err == nil || !strings.Contains(err.Error(), "valid App port") {
+		t.Fatalf("accepted missing rollback listener: %v", err)
 	}
 }
 

@@ -37,7 +37,7 @@ func (c *Cmd) resolveTarget(target deploymentTarget) error {
 	}
 	if c.Ingress == "external" && c.Domain != "" {
 		if target.Domain != "" {
-			return errors.New("--ingress external cannot be combined with a managed domain. Run forj deploy:unroute to withdraw the saved domain first")
+			return fmt.Errorf("--ingress external cannot be combined with a managed domain. Run %s to withdraw the saved domain first", deploymentCommand(c.Target, "deploy:unroute"))
 		}
 		return errors.New("--ingress external cannot be combined with a managed domain. Use --ingress loopback with --domain")
 	}

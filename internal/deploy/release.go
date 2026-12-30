@@ -297,6 +297,7 @@ type rollbackSwitch struct {
 	image     string
 	candidate string
 	promoted  bool
+	repair    func(context.Context) error
 }
 
 // pendingRollbackRelease recognizes durable recovery authority only for the
@@ -315,6 +316,9 @@ func (s hostRecord) pendingRollbackRelease(services []serviceStatus) bool {
 
 // pendingRollback accepts stopped proof only after the saved release is live on its original port.
 func (r deploymentRelease) pendingRollback(ctx context.Context, args []string, upstream, liveID string) (rollbackSwitch, error) {
+	if (liveID == "" || liveID != r.ID) && strings.HasPrefix(upstream, r.Project+"-web:") {
+		return rollbackSwitch{}, nil
+	}
 	stack := r.rollbackStack()
 	if stack == nil {
 		return rollbackSwitch{}, nil
@@ -359,10 +363,22 @@ func (r deploymentRelease) verifyRollbackRoute(ctx context.Context, args []strin
 		return rollbackSwitch{}, fmt.Errorf("cannot verify the HTTPS route before rollback: %w", err)
 	}
 	pending, err := r.pendingRollback(ctx, args, upstream, liveID)
-	if err != nil || pending.candidate != "" || strings.HasPrefix(upstream, r.Project+"-web:") {
+	if err != nil || pending.candidate != "" {
 		return pending, err
 	}
-	return rollbackSwitch{}, fmt.Errorf("HTTPS for %s is not routed to the main service, run forj deploy to reconcile the route before rollback", r.Domain)
+	if !strings.HasPrefix(upstream, r.Project+"-web:") {
+		return rollbackSwitch{}, fmt.Errorf("HTTPS for %s is not routed to the main service, run %s to reconcile the route before rollback", r.Domain, r.work.command("deploy"))
+	}
+	restored, err := r.ingressStack()
+	if err != nil {
+		return rollbackSwitch{}, err
+	}
+	if upstream != r.Project+"-web:"+restored.httpPort() {
+		pending.repair = func(ctx context.Context) error {
+			return restored.restoreRoute(ctx, args, upstream)
+		}
+	}
+	return pending, nil
 }
 
 // rollbackEligibility checks metadata common to inspection and activation.
@@ -371,7 +387,7 @@ func (h deploymentHistory) rollbackEligibility(target deploymentTarget) error {
 		return errors.New("no completed deployment on the host. Run forj deploy first")
 	}
 	if h.Previous.Project == "" {
-		return errors.New("this deployment has only one release. Run forj deploy:status to inspect it")
+		return fmt.Errorf("this deployment has only one release. Run %s to inspect it", h.Active.work.command("deploy:status"))
 	}
 	if h.Previous.Migrates || h.Active.Migrates {
 		return errors.New("automatic rollback is disabled for releases with migrations")
@@ -434,21 +450,30 @@ func (r deploymentRelease) runtimeServices() []string {
 	return append(slices.Clone(r.Apps), portProxyService)
 }
 
-// rollbackStack recovers the original port and service count from a managed HTTP release.
+// rollbackStack excludes custom Compose services from automatic process overlap.
 func (r deploymentRelease) rollbackStack() *deploymentStack {
 	if r.Domain == "" || r.Migrates || len(r.Project+"-handoff") > 128 {
 		return nil
 	}
-	if _, err := os.Stat(filepath.Join(r.work.directory(), "compose.override.yaml")); !os.IsNotExist(err) {
-		return nil
+	// Status has no materialized workspace and checks the override in the host record.
+	if r.work != nil {
+		if _, err := os.Stat(filepath.Join(r.work.directory(), "compose.override.yaml")); !os.IsNotExist(err) {
+			return nil
+		}
 	}
+	stack, _ := r.ingressStack()
+	return stack
+}
+
+// ingressStack recovers the listener from the saved manifest, independent of the current checkout.
+func (r deploymentRelease) ingressStack() (*deploymentStack, error) {
 	var manifest releaseManifest
-	if yaml.Unmarshal([]byte(r.Manifest), &manifest) != nil {
-		return nil
+	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+		return nil, fmt.Errorf("read release listener: %w", err)
 	}
 	port := manifest.Services[project.DefaultAppName].Environment["API_HTTP_PORT"]
 	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
-		return nil
+		return nil, errors.New("HTTPS release lacks a valid App port")
 	}
 	stack := newDeploymentStack(r.Project)
 	stack.work = r.work
@@ -456,7 +481,7 @@ func (r deploymentRelease) rollbackStack() *deploymentStack {
 	for name, service := range manifest.Services {
 		stack.Services[name] = map[string]any{"environment": service.Environment}
 	}
-	return &stack
+	return &stack, nil
 }
 
 // rollback resumes a verified switch before changing descriptors or building another temporary App.
@@ -475,7 +500,7 @@ func (h deploymentHistory) rollback(ctx context.Context, host string, args []str
 	}
 	if pending.candidate != "" {
 		if stack == nil {
-			return errors.New("cannot verify managed ingress to resume rollback. Leave both containers running and retry forj deploy:rollback")
+			return fmt.Errorf("cannot verify managed ingress to resume rollback. Leave both containers running and retry %s", h.Previous.work.command("deploy:rollback"))
 		}
 		stack.rollbackState = &pending
 		if err := h.resumeRollback(ctx, host, args, stack); err != nil {
@@ -519,7 +544,7 @@ func (h deploymentHistory) resumeRollback(ctx context.Context, host string, args
 		if !h.Previous.servicesReady(services) {
 			cmd := stack.handoffCommand(ctx, args, nil, "up", "--detach", "--wait", "--no-build", "--no-recreate", "--pull", "never")
 			if err := activateDeployment(cmd, false); err != nil {
-				return fmt.Errorf("restored services are not ready. Kept the temporary App. Check forj deploy:status --logs and retry forj deploy:rollback: %w", err)
+				return fmt.Errorf("restored services are not ready. Kept the temporary App. Check %s --logs and retry %s: %w", stack.work.command("deploy:status"), stack.handoffRetryCommand(), err)
 			}
 		}
 		return stopHandoff(ctx, args, stack.rollbackState.candidate)
@@ -600,6 +625,14 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 	if err != nil {
 		return err
 	}
+	finish := func(ctx context.Context) error {
+		if pending.repair != nil {
+			if err := pending.repair(ctx); err != nil {
+				return fmt.Errorf("restored services but could not verify HTTPS. Check %s and retry %s: %w", deploymentCommand(h.name, "deploy:status"), deploymentCommand(h.name, "deploy:rollback"), err)
+			}
+		}
+		return h.finish(ctx)
+	}
 	if target.Domain == "" {
 		if err := checkPrivateRoute(ctx, dockerArgs, target.Project); err != nil {
 			return err
@@ -607,7 +640,7 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 	}
 	durableRollback := h.record.pendingRollbackRelease(services)
 	if durableRollback && pending.candidate == "" && id == history.Previous.ID && id != history.Active.ID && history.Previous.servicesReady(services) {
-		if err := h.finish(ctx); err != nil {
+		if err := finish(ctx); err != nil {
 			return err
 		}
 		if c.JSON {
@@ -627,7 +660,7 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 		return err
 	}
 	deploymentProgress.Actionf("Restoring %s", target.Project)
-	if err := history.rollback(ctx, target.Host, dockerArgs, pending, h.finish); err != nil {
+	if err := history.rollback(ctx, target.Host, dockerArgs, pending, finish); err != nil {
 		return err
 	}
 	if c.JSON {

@@ -19,6 +19,7 @@ func TestRollbackCommandDurableRecovery(t *testing.T) {
 				h := fakeHost(t, `"ps -a")
  case "$4" in name=*) exit 0;; esac
  printf '%s' "$SNAPSHOT";;
+"ps -q") ;;
 "exec forj-ingress")
  case "$4" in
  list) printf '[{"project":"shop-production","domain":"shop.test","upstream":"%s"}]' "$UPSTREAM";;
@@ -38,6 +39,7 @@ func TestRollbackCommandDurableRecovery(t *testing.T) {
 				active.ID = buildSetID(map[string]string{"app": a, "worker": b})
 				if route != "private" {
 					active.Domain, active.Ingress = "shop.test", "managed"
+					active.Manifest = strings.Replace(active.Manifest, "  app:\n", "  app:\n    environment: {API_HTTP_PORT: '3000'}\n", 1)
 				}
 				previous := active
 				previous.Manifest = strings.ReplaceAll(strings.ReplaceAll(active.Manifest, a, c), b, d)
@@ -134,5 +136,60 @@ func TestRollbackCommandDurableRecovery(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestRollbackRepairsRestoredPort covers a healthy restored App left behind its successor's route.
+func TestRollbackRepairsRestoredPort(t *testing.T) {
+	for _, mode := range []string{"stale", "already fixed", "handoff", "moved domain", "changed port", "lost registry", "publish failed"} {
+		t.Run(mode, func(t *testing.T) {
+			h := fakeHost(t, `"exec forj-ingress")
+ case "$4" in
+ list)
+  domain=shop.test
+  upstream=shop-production-web:3000
+  if [ -f verified ]; then
+   case "$MODE" in
+    "already fixed") upstream=shop-production-web:4000;;
+    handoff) upstream=shop-production-handoff:4000;;
+    "moved domain") domain=other.test;;
+    "changed port") upstream=shop-production-web:5000;;
+    "lost registry") exit 1;;
+   esac
+  fi
+  : >verified
+  printf '[{"project":"shop-production","domain":"%s","upstream":"%s"}]' "$domain" "$upstream";;
+ register)
+  test "$*" = "exec forj-ingress ingress register --project shop-production --domain shop.test --upstream shop-production-web:4000"
+  test "$MODE" != "publish failed";;
+ *) exit 2;;
+ esac;;
+`)
+			t.Setenv("MODE", mode)
+			previous := h.record.History.Active
+			previous.Domain, previous.Ingress = "shop.test", "managed"
+			previous.Manifest += "    environment: {API_HTTP_PORT: '4000'}\n"
+			active := previous
+			build := strings.Repeat("b", 64)
+			active.Manifest = strings.ReplaceAll(strings.ReplaceAll(previous.Manifest, strings.Repeat("a", 64), build), "4000", "3000")
+			active.ID = buildSetID(map[string]string{"app": build})
+			h.record.History = deploymentHistory{Active: active, Previous: previous}
+			h.record.Pending = &pendingRelease{Release: previous, Environment: h.record.Environment, Rollback: true}
+			writeFakeHost(t, h)
+			err := (&RollbackCmd{Target: h.name, NoInteraction: true}).Run(t.Context())
+			success := mode == "stale" || mode == "already fixed"
+			if (err == nil) != success || err != nil && !strings.Contains(err.Error(), "retry forj deploy:rollback --target production") {
+				t.Fatalf("unexpected rollback result: %v", err)
+			}
+			_, saved, err := openDeployment(t.Context(), h.name)
+			if err != nil || (saved.record.Pending == nil) != success || (saved.record.History.Active.ID == previous.ID) != success {
+				t.Fatalf("incorrect release after route repair: %v", err)
+			}
+			log, err := os.ReadFile("docker.log")
+			publish := mode == "stale" || mode == "publish failed"
+			if err != nil || strings.Contains(string(log), "ingress register") != publish || strings.Contains(string(log), "compose ") {
+				t.Fatalf("unexpected mutation: %s, %v", log, err)
+			}
+		})
 	}
 }

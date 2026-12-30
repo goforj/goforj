@@ -145,9 +145,13 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 			return err
 		}
 	}
-	status.resolveAccess(target.Host, h.Active)
+	live := h.Active
+	if status.liveID != "" && status.liveID == h.Previous.ID && status.liveID != h.Active.ID {
+		live = h.Previous
+	}
+	status.resolveAccess(target.Host, live)
 	if status.Previous != nil {
-		if status.needsRouteRepair() || status.liveID != "" && status.liveID == h.Previous.ID {
+		if remote.record.Override == nil && (status.needsRouteRepair() || status.liveID != "" && status.liveID == h.Previous.ID) {
 			pending, err := h.Previous.pendingRollback(ctx, args, status.Upstream, status.liveID)
 			status.rollbackCheckErr = err
 			status.rollingBack = pending.candidate != ""
@@ -473,7 +477,7 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 		fmt.Fprintf(out, "HTTPS    https://%s/-/ready  %s\n", s.Domain, strings.TrimSpace(s.Ingress+"  "+s.Upstream+"  "+s.RouteState))
 		if s.Certificate != nil {
 			fmt.Fprintf(out, "TLS      %s · expires %s\n", s.Certificate.Issuer, s.Certificate.Expires.UTC().Format(time.RFC3339))
-		} else if s.Ingress == "managed" && !s.needsRouteRepair() {
+		} else if s.Ingress == "managed" && !s.needsRouteRepair() && s.routeHint == "" {
 			fmt.Fprintf(out, "TLS      certificate unavailable. Run docker logs --tail 50 forj-ingress on the Docker host, then retry %s\n", deploymentCommand(s.Target, "deploy:status"))
 		}
 	} else if !s.noHTTP && s.Ingress != "loopback" {
@@ -572,6 +576,14 @@ func (s *deploymentStatus) resolveAccess(host string, release deploymentRelease)
 	var manifest releaseManifest
 	if yaml.Unmarshal([]byte(release.Manifest), &manifest) != nil {
 		return
+	}
+	// Network membership alone cannot prove that the route reaches the saved listener.
+	if s.RouteState == "connected" && s.liveID != "" && s.liveID == release.ID {
+		port := manifest.Services[project.DefaultAppName].Environment["API_HTTP_PORT"]
+		if port != "" && s.Upstream != s.Project+"-web:"+port {
+			s.RouteState = "wrong-port"
+			s.routeHint = fmt.Sprintf("The App listens on port %s. Run %s to restore the route.", port, deploymentCommand(s.Target, "deploy"))
+		}
 	}
 	for _, name := range release.Apps {
 		port := manifest.Services[name].Environment["API_HTTP_PORT"]

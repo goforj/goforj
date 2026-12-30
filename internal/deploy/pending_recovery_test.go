@@ -16,7 +16,7 @@ func TestRecoverPendingRoute(t *testing.T) {
 		{"matching listener", "4000", "shop-production-web:4000", "recovered"},
 		{"zero listener", "0", "shop-production-web:0", "valid App port"},
 		{"bad listener", "65536", "shop-production-web:65536", "valid App port"},
-		{"bad manifest", "malformed", "shop-production-web:3000", "read interrupted release listener"},
+		{"bad manifest", "malformed", "shop-production-web:3000", "read release listener"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := fakeHost(t, `"exec forj-ingress") echo '[{"project":"shop-production","domain":"shop.test","upstream":"`+tc.upstream+`"}]';;`)

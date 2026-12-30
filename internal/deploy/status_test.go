@@ -476,6 +476,13 @@ func TestDeployStatusCommand(t *testing.T) {
 		t.Fatalf("expected the failed check in JSON, got %s, %v", rawFailure, err)
 	}
 	t.Setenv("MODE", "rollback")
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	override := deploymentDir + "/compose.override.yaml"
+	if err := os.WriteFile(override, []byte("services: {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, id := range []string{"", strings.Repeat("a", 64)} {
 		t.Setenv("ROLLBACK_ID", id)
 		output := testkit.CaptureStdout(t, func() { check(StatusCmd{}, "") })
@@ -484,6 +491,20 @@ func TestDeployStatusCommand(t *testing.T) {
 			t.Fatalf("unexpected recovery advice: %s", output)
 		}
 	}
+	for _, path := range []string{override, deploymentDir, "deploy"} {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("MODE", "lookup-failed")
+	host.record.Override = []byte("services: {}\n")
+	writeFakeHost(t, host)
+	output := testkit.CaptureStdout(t, func() { check(StatusCmd{}, "") })
+	if strings.Contains(output, "finish the interrupted rollback") {
+		t.Fatalf("claimed an HTTP handoff for an overridden host release: %s", output)
+	}
+	host.record.Override = nil
+	writeFakeHost(t, host)
 	t.Setenv("MODE", "ready")
 	t.Setenv("DOCKER_CONTEXT", "unrelated-development")
 	stateBefore, err := os.ReadFile("host.state")
@@ -688,5 +709,25 @@ func TestDeploymentRollbackHint(t *testing.T) {
 	check("no compatible")
 	if _, err := os.Stat(deploymentDir); !os.IsNotExist(err) {
 		t.Fatalf("rollback eligibility required a checkout bundle: %v", err)
+	}
+}
+
+// TestDeploymentStatusListener checks the live listener without treating an in-flight handoff as a stale route.
+func TestDeploymentStatusListener(t *testing.T) {
+	release := deploymentRelease{ID: "restored", Apps: []string{"app"}, Manifest: "services: {app: {environment: {API_HTTP_PORT: '4000'}}}"}
+	for _, tc := range []struct{ upstream, route, live, want string }{
+		{"shop-web:3000", "connected", release.ID, "wrong-port"},
+		{"shop-web:4000", "connected", release.ID, "connected"},
+		{"shop-web:3000", "connected", "other", "connected"},
+		{"shop-web:3000", "disconnected", release.ID, "disconnected"},
+		{"shop-handoff:3000", "handoff", release.ID, "handoff"},
+	} {
+		s := deploymentStatus{Target: "staging", Project: "shop", Domain: "shop.test", Ingress: "managed", RouteState: tc.route, Upstream: tc.upstream, liveID: tc.live}
+		s.resolveAccess("host", release)
+		var out strings.Builder
+		s.print(&out, release.Apps)
+		if s.RouteState != tc.want || strings.Contains(out.String(), "port 4000. Run forj deploy --target staging") != (tc.want == "wrong-port") {
+			t.Fatalf("%+v: %s", tc, out.String())
+		}
 	}
 }

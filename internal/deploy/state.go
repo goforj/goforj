@@ -9,14 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"goforj.dev/internal/compose"
 	"goforj.dev/internal/deploy/hoststate"
-	"goforj.dev/project"
-	"gopkg.in/yaml.v3"
 )
 
 // hostRecord is the single commit point for a Project on one Docker daemon.
@@ -191,6 +188,7 @@ func (h *hostDeployment) prepareWork(env, override []byte, files overrideFiles) 
 		return err
 	}
 	h.work = w
+	w.target = h.name
 	w.artifacts = h.record.Artifacts
 	h.record.History.Active.work = w
 	h.record.History.Previous.work = w
@@ -345,15 +343,11 @@ func (h *hostDeployment) recoverPending(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		var manifest releaseManifest
-		if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
-			return fmt.Errorf("read interrupted release listener: %w", err)
+		stack, err := r.ingressStack()
+		if err != nil {
+			return err
 		}
-		port := manifest.Services[project.DefaultAppName].Environment["API_HTTP_PORT"]
-		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
-			return errors.New("interrupted HTTPS release lacks a valid App port")
-		}
-		if route.Domain != r.Domain || route.Upstream != h.project+"-web:"+port {
+		if route.Domain != r.Domain || route.Upstream != h.project+"-web:"+stack.httpPort() {
 			// Activation may have changed the listener before publishing the new route.
 			return nil
 		}
