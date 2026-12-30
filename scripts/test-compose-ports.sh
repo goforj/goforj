@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 usage() {
-  echo "Usage: $0 [--soak-minutes N] [USER@HOST]" >&2
+  echo "Usage: [FORJ_PORTS_CONTEXT=CONTEXT] $0 [--soak-minutes N] [USER@HOST]" >&2
   exit 2
 }
 soak_minutes=0
@@ -16,16 +16,30 @@ if [[ $# -gt 1 || ${1:-} == -* ]]; then
   usage
 fi
 cd "$(dirname "$0")/.."
-host=${1:-}
-if [[ -n "$host" ]]; then
+host=${1:-${FORJ_PORTS_HOST:-}}
+context=${FORJ_PORTS_CONTEXT:-${DOCKER_CONTEXT:-}}
+if [[ -n $host && -n ${FORJ_PORTS_CONTEXT:-} ]]; then usage; fi
+export GOCACHE=/tmp/gocache GOWORK=off
+unset CI FORJ_HOST FORJ_DOMAIN FORJ_INGRESS FORJ_PUBLISH FORJ_PRODUCTION_ENV_FILE FORJ_INGRESS_IMAGE
+if [[ -n $host ]]; then
   unset DOCKER_CONTEXT
   export DOCKER_HOST="ssh://$host"
+  destination_key=host
+  destination=$host
+else
+  context=${context:-$(docker context show)}
+  unset DOCKER_HOST
+  export DOCKER_CONTEXT=$context
+  destination_key=context
+  destination=$context
 fi
+[[ $destination =~ ^[a-zA-Z0-9_.@:/-]+$ ]] || usage
+probe_host=${FORJ_PORTS_PROBE_HOST:-$host}
 
-# The client runs on the Docker host, even when the CLI runs on another architecture.
+# host_python runs probes on the Docker host. Remote contexts can set FORJ_PORTS_PROBE_HOST.
 host_python() {
-  if [[ -n "$host" ]]; then
-    ssh -o BatchMode=yes "$host" python3 - "$@"
+  if [[ -n "$probe_host" ]]; then
+    ssh -o BatchMode=yes "$probe_host" python3 - "$@"
   else
     python3 - "$@"
   fi
@@ -42,29 +56,52 @@ PY
 work=$(mktemp -d /tmp/forj-ports.XXXXXXXX)
 name=ports$(echo "${work##*.}" | tr '[:upper:]' '[:lower:]')
 project=$name-production
-bundle=$work/source/deploy/production
+projects=("$project" "other$name-production" "portable$name-production")
+bundle=$work/portable/deploy/production
 select_project="label=com.docker.compose.project=$project"
+# cleanup_ports removes only exact fixture project resources, including host recovery volumes.
 cleanup_ports() {
-  local result=$?
+  local result=$? fixture id
+  trap - EXIT
   set +e
-  if [[ -f "$bundle/compose.yaml" ]]; then
-    docker compose -p "$project" -f "$bundle/compose.yaml" down --volumes --remove-orphans || result=1
-    for network in $(docker network ls --filter "$select_project" -q); do
-      docker network rm "$network" >/dev/null || result=1
-    done
-    for tag in "$project-app" "$project-forj-ports"; do
-      if docker image inspect "$tag" >/dev/null 2>&1; then
-        docker image rm "$tag" >/dev/null || result=1
-      fi
-    done
+  for fixture in "${projects[@]}"; do
+    while read -r id; do
+      [[ -z $id ]] || docker rm -fv "$id" >/dev/null || result=1
+    done < <(docker ps -aq --filter "label=com.docker.compose.project=$fixture")
+    while read -r id; do
+      [[ -z $id ]] || docker network rm "$id" >/dev/null || result=1
+    done < <(docker network ls -q --filter "label=com.docker.compose.project=$fixture")
+    while read -r id; do
+      [[ -z $id ]] || docker volume rm "$id" >/dev/null || result=1
+    done < <(docker volume ls -q --filter "label=com.docker.compose.project=$fixture")
+    if docker volume inspect "forj-deploy-state-$fixture" >/dev/null 2>&1; then
+      docker volume rm "forj-deploy-state-$fixture" >/dev/null || result=1
+    fi
+    while read -r id; do
+      [[ -z $id ]] || docker image rm --no-prune "$id" >/dev/null || result=1
+    done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' --filter "label=com.docker.compose.project=$fixture" | sort -u)
+    while read -r id; do
+      [[ -z $id ]] || docker image rm --no-prune "$id" >/dev/null || result=1
+    done < <(docker image ls -aq --filter "label=com.docker.compose.project=$fixture" --filter dangling=true | sort -u)
+  done
+  if [[ $result != 0 ]]; then
+    echo "Port acceptance failed. Private transcripts retained at $work" >&2
+  else
+    rm -rf -- "$work"
   fi
-  rm -rf -- "$work"
   exit "$result"
 }
+for fixture in "${projects[@]}"; do
+  test -z "$(docker ps -aq --filter "label=com.docker.compose.project=$fixture")"
+  test -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$fixture")"
+  test -z "$(docker network ls -q --filter "label=com.docker.compose.project=$fixture")"
+  if docker volume inspect "forj-deploy-state-$fixture" >/dev/null 2>&1; then
+    echo "Refusing existing state for $fixture" >&2
+    exit 1
+  fi
+done
 trap cleanup_ports EXIT
-test -z "$(docker ps -aq --filter "$select_project")"
-test -z "$(docker volume ls -q --filter "$select_project")"
-test -z "$(docker network ls -q --filter "$select_project")"
+export FORJ_CONFIG_DIR=$work/settings
 go build -o "$work/forj" ./cmd/forj
 export PATH="$work:$PATH"
 cd "$work"
@@ -164,12 +201,24 @@ check_withdrawal() {
   networks=$(docker network ls -q --filter "$select_project" --filter label=com.docker.compose.network=ports)
   [[ -z $proxies && -z $networks ]]
 }
+# first_deploy keeps each source mutation explicit and repeatable across checkouts.
 first_deploy() {
-  if [[ -n "$host" ]]; then
-    forj deploy --host "$host" "$@"
-  else
-    forj deploy "$@"
-  fi
+  forj deploy --target production --no-interaction "$@"
+}
+# configure_target shares only transport and requested exposure, never release state.
+configure_target() {
+  cat >deploy.yaml <<YAML
+targets:
+  production:
+    $destination_key: $destination
+YAML
+}
+# app_key compares production settings without depending on checkout-local secrets.
+app_key() {
+  local id
+  id=$(docker ps -q --filter "$select_project" --filter label=com.docker.compose.service=app)
+  test -n "$id"
+  docker exec "$id" printenv APP_KEY
 }
 expect_refusal() {
   local message=$1
@@ -185,14 +234,15 @@ expect_refusal() {
   fi
 }
 
+configure_target
 first_deploy --publish "$port:3000/tcp" --publish "$port:7000/udp" --dry-run --json >"$work/preview"
 check_listeners "$work/preview"
-test ! -d "$bundle"
-first_deploy --no-interaction --json >"$work/initial"
-cp deploy/production.yml "$work/private-binding"
-cp _data/forj/production-releases.json "$work/private-history"
-cp -R "$bundle" "$work/private-bundle"
-cat >"$bundle/compose.override.yaml" <<YAML
+test ! -d deploy
+first_deploy --json >"$work/initial"
+test ! -e deploy/production/compose.yaml
+app_key >"$work/first.key"
+mkdir -p deploy/production
+cat >deploy/production/compose.override.yaml <<YAML
 services:
   forj-ports:
     ports: !override
@@ -202,36 +252,32 @@ YAML
 first_deploy --publish "$port:3000/tcp" --publish "$port:7000/udp" --json >"$work/deployed"
 check_listeners "$work/deployed"
 probe_ports 20
-cp "$bundle/.env" "$work/first.env"
 docker ps --filter "$select_project" -q | sort >"$work/before"
 test "$(wc -l <"$work/before")" -eq 2
 
-# A second Project must leave both listeners alone, even when its App cannot build.
+# Conflicts precede compilation, even for a second Project with invalid App source.
 (
   cd "$work"
   forj new --name "other$name" --module example.com/other --path other --components cli,web_api,docker --no-global --atlas skip --no-interaction
   cd other
+  configure_target
   printf 'package main\n\nvar _ = missingSymbol\n' >cmd/app/broken.go
   for protocol in tcp udp; do
-    if first_deploy --publish "$port:7000/$protocol" --json >"$work/result" 2>"$work/conflict"; then
-      echo "Second Project unexpectedly published $port/$protocol" >&2
-      exit 1
-    fi
-    grep -Fiq "$protocol port $port is already published by Docker container" "$work/conflict"
-    test ! -s "$work/result"
-    test ! -e deploy/production
+    expect_refusal "$(printf %s "$protocol" | tr '[:lower:]' '[:upper:]') port $port is already published by Docker container" first_deploy --publish "$port:7000/$protocol" --json
+    test ! -e deploy/production/compose.yaml
     test ! -e deploy/production.yml
   done
 )
-time forj deploy --json >"$work/repeat"
+time first_deploy --json >"$work/repeat"
 check_listeners "$work/repeat"
 docker ps --filter "$select_project" -q | sort >"$work/after"
 cmp "$work/before" "$work/after"
-cmp "$work/first.env" "$bundle/.env"
-forj deploy:status --json >"$work/status"
+app_key >"$work/repeat.key"
+cmp "$work/first.key" "$work/repeat.key"
+forj deploy:status --target production --json >"$work/status"
 check_listeners "$work/status"
-forj use production restart forj-ports
-forj use production up
+forj use production --no-interaction restart forj-ports
+forj use production --no-interaction up
 probe_ports 20
 if [[ $soak_minutes != 0 ]]; then
   service_instances >"$work/started"
@@ -241,30 +287,64 @@ if [[ $soak_minutes != 0 ]]; then
   cmp "$work/started" "$work/finished"
 fi
 
-# A clean CI checkout needs to carry the publication decision across deployments.
-mv deploy/production.yml "$work/binding"
-mv _data/forj/production-releases.json "$work/releases"
-expect_refusal "FORJ_PUBLISH" first_deploy --no-interaction
-# A previous private checkout has valid history for the same daemon but no knowledge of these ports.
-cp "$work/private-binding" deploy/production.yml
-cp "$work/private-history" _data/forj/production-releases.json
-expect_refusal "FORJ_PUBLISH" first_deploy --no-interaction
-# A second checkout also has an older Compose file, so only the host can reveal the proxy.
-mv "$bundle/compose.yaml" "$work/live-compose"
-mv "$bundle/compose.override.yaml" "$work/live-override"
-cp "$work/private-bundle/compose.yaml" "$bundle/compose.yaml"
-expect_refusal "already publishes ports" forj use production up
-# The console rejects source deployment before it contacts Docker.
-expect_refusal "Run forj deploy from the Project root" forj use production deploy
-rm _data/forj/production-releases.json
-expect_refusal "already publishes ports" forj use production up
-mv "$work/live-compose" "$bundle/compose.yaml"
-mv "$work/live-override" "$bundle/compose.override.yaml"
-mv "$work/binding" deploy/production.yml
-mv "$work/releases" _data/forj/production-releases.json
+# A fresh identity receives source, shared transport and loopback intent, never local release files.
+git init -q
+git add -- .gitignore .goforj.yml .env.example app cmd go.mod go.sum internal containers docker-compose.yml deploy.yaml
+git add -f -- deploy/production/compose.override.yaml
+git -c core.hooksPath=/dev/null -c user.name=Fixture -c user.email=fixture@example.com commit --no-gpg-sign -qm 'test: prepare ports team checkout'
+git clone -q --no-local . "$work/fresh"
+(
+  cd "$work/fresh"
+  export CI=true FORJ_CONFIG_DIR=$work/fresh-settings
+  test ! -e deploy/production/.env
+  test ! -e deploy/production/compose.yaml
+  test ! -e _data/forj/production-releases.json
+  forj deploy:status --target production --json >"$work/fresh-status"
+  check_listeners "$work/fresh-status"
+  forj use production --no-interaction up
+  first_deploy --json >"$work/fresh-deployed"
+  check_listeners "$work/fresh-deployed"
+  test ! -e deploy/production/compose.yaml
+)
 probe_ports 10
+app_key >"$work/fresh.key"
+cmp "$work/first.key" "$work/fresh.key"
 
-# Switching standalone bundles must not leave Compose orphans bound to the host.
+rm deploy/production/compose.override.yaml
+first_deploy --publish none --json >"$work/private"
+forj deploy:status --target production --json >"$work/status"
+if grep -q '"listeners"' "$work/status" "$work/private"; then
+  echo "Port publication was not withdrawn" >&2
+  exit 1
+fi
+check_withdrawal
+app_key >"$work/private.key"
+cmp "$work/first.key" "$work/private.key"
+forj use production app about --json >"$work/about"
+grep -Eq '"environment":[[:space:]]*"production"' "$work/about"
+
+# Portable deployment has its own Project and needs no source host record.
+# Both private and public bundles use the same App build and production settings.
+cp cmd/app/echo.go "$work/echo.go"
+cd "$work"
+forj new --name "portable$name" --module example.com/portable --path portable --components cli,web_api,docker --no-global --atlas skip --no-interaction
+cd portable
+cp "$work/echo.go" cmd/app/echo.go
+arch=$(docker version --format '{{.Server.Arch}}')
+forj deploy:render --arch "$arch"
+cp -R "$bundle" "$work/private-bundle"
+cat >"$bundle/compose.override.yaml" <<YAML
+services:
+  forj-ports:
+    ports: !override
+      - "127.0.0.1:$port:$port/tcp"
+      - "127.0.0.1:$port:$port/udp"
+YAML
+forj deploy:render --arch "$arch" --publish "$port:3000/tcp" --publish "$port:7000/udp"
+project=portable$name-production
+select_project="label=com.docker.compose.project=$project"
+(cd "$bundle" && forj deploy)
+probe_ports 10
 (
   cd "$work/private-bundle"
   for operation in up deploy; do
@@ -272,23 +352,11 @@ probe_ports 10
   done
   forj deploy --publish none
   check_withdrawal
-  cmp "$work/first.env" .env
   forj about --json >"$work/bundle-about"
   grep -Eq '"environment":[[:space:]]*"production"' "$work/bundle-about"
 )
-grep -Eq '^[[:space:]]+- compose\.override\.yaml$' "$bundle/forj.deploy.yml"
 (cd "$bundle" && forj deploy)
 probe_ports 10
-
-rm "$bundle/compose.override.yaml"
-forj deploy --publish none --json >"$work/private"
-forj deploy:status --json >"$work/status"
-if grep -q '"listeners"' "$work/status" "$work/private"; then
-  echo "Port publication was not withdrawn" >&2
-  exit 1
-fi
+(cd "$work/private-bundle" && forj deploy --publish none)
 check_withdrawal
-cmp "$work/first.env" "$bundle/.env"
-forj use production app about --json >"$work/about"
-grep -Eq '"environment":[[:space:]]*"production"' "$work/about"
-echo "Verified private deployment, publication, port conflicts, restart, missing or stale settings, bundle and source port removal, and private App access."
+echo "Verified host-backed publication, conflicts, restart, fresh-checkout recovery, settings preservation, source withdrawal, and portable publication and withdrawal."

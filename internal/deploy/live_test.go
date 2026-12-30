@@ -749,7 +749,7 @@ func TestHostRuntimeInspectionKeepsSecretsOnHost(t *testing.T) {
 				t.Fatalf("inspect host release: %v", err)
 			}
 			input, err := io.ReadAll(cmd.Stdin)
-			if err != nil || string(input) != "services: {}\n" || h.work != nil {
+			if err != nil || string(input) != "services:\n    app:\n        image: scratch\n" || h.work != nil {
 				t.Fatalf("inspection restored production inputs: %s, %v", input, err)
 			}
 			args := strings.Join(cmd.Args, " ")
