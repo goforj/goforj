@@ -10,7 +10,7 @@
 4. Select production, inspect the running App, verify the updated response and roll back. Check the original release ID, API response, private setting and Ledger container ID.
 5. Start the signed receiver from a separate checkout. Reject an unsigned event, ignore the wrong branch, accept a signed update, and ignore a replay. Delete those checkouts and restore the first release from one more independent CI clone.
 
-The [team acceptance script](../../scripts/test-deployment-team.sh) ran this sequence on an isolated Debian 13 amd64 guest on the SSH lab node. On December 30, 2026 UTC, Shop moved from `932459c89d67` to `f66473295b0b` and back to `932459c89d67`. The API returned the expected body after each operation. The App kept its host-only setting, and Ledger kept its original container ID. The fixture uses separate configuration directories and one authorized SSH account. It exercises independent workspaces. It does not test separate operating-system accounts or Docker access policies.
+The [team acceptance script](../../scripts/test-deployment-team.sh) ran on an isolated Debian 13 amd64 guest on the SSH lab node on December 30, 2026 UTC. The developer, CI and the recovering operator used three Linux accounts with separate SSH keys. Each account could reach the same Docker daemon. Shop moved from `02c9dcf1fc66` to `764ee2c1d2b5` and back to `02c9dcf1fc66`. The API returned the expected body after each operation, the App kept its private setting and Ledger kept its original container ID. The same sequence also passed with one SSH login and separate user settings.
 
 ## Implementation and evidence
 
@@ -19,18 +19,18 @@ The [team acceptance script](../../scripts/test-deployment-team.sh) ran this seq
 | Host-owned settings, releases and build artifacts | `47a6cd00`, `df59e1cc`, `c6341563` | [Store tests](../../internal/deploy/hoststate/store_test.go) cover concurrent writes, integrity checks, interrupted transfers and cleanup. |
 | Shared `deploy.yaml` and private checkout selections | `47a6cd00`, `d74adaae`, `c6341563` | [Target tests](../../internal/deploy/targets/targets_test.go) cover separate checkouts and configuration errors. [Selection tests](../../internal/deploy/use_test.go) cover switching, clearing and one-off commands. |
 | Command scopes and removal of the custom console | `c6341563` | [Scope tests](../../internal/deploy/scope_test.go) separate source operations from runtime commands. [Runtime tests](../../internal/deploy/live_test.go) verify the release on the host. |
-| Destination checks and consent | `c6341563`, `b0be5ae3` | Reject an unexpected daemon, changed project, missing target, redirected confirmation, or implicit unattended bootstrap before mutation. |
+| Destination checks and consent | `c6341563`, `b0be5ae3`, `4bde1c4c` | Reject an unexpected daemon, changed project, missing target, redirected confirmation, or implicit unattended bootstrap before mutation. Check that [follow-up commands](../../internal/deploy/addresses_test.go) use the deployed target. |
 | Onboarding and independent CI | `f2b4930e`, `dde06a3f`, `6b691df5`, `056d9630` | The [public PR workflow](../../.github/workflows/test.yml) runs the team script against a disposable Docker daemon. [Workflow tests](../../internal/deploy/ci_test.go) exercise the generated job. |
 | Signed deployments | `f2b4930e`, `8c6a324b` | [Receiver tests](../../internal/deploy/hook_test.go) check the pinned target after source changes. The [live test](../../internal/deploy/team_acceptance_test.go) sends HTTP requests to a real loopback listener. |
-| Rollback and interrupted activation | `5e596560` | [Rollback scenarios](../../internal/deploy/rollback_recovery_test.go) cover private, main-route and handoff recovery. [Pending release tests](../../internal/deploy/pending_recovery_test.go) cover route identity and port withdrawal. |
+| Rollback and interrupted activation | `5e596560`, `e1f2a74c`, `6203f7fa` | [Rollback scenarios](../../internal/deploy/rollback_recovery_test.go) cover private, main-route and handoff recovery. [Pending release tests](../../internal/deploy/pending_recovery_test.go) cover route identity and port withdrawal. |
 | Multiple Projects, shared ingress, migrations and raw ports | `6a9e9ca9`, `cf2c2199`, `f32a47eb` | [HTTPS acceptance](../../scripts/test-compose-deployment.sh) and [TCP and UDP acceptance](../../scripts/test-compose-ports.sh) check live traffic and recovery. |
 | Guides, examples and review | `d74adaae`, `af64b98d`, [docs PR #209](https://github.com/goforj/docs/pull/209) | Compare [CLI usage](../context/compose-deployment.md), [upgrade notes](../../UPGRADING.md#deployments-with-docker-compose), generated Project guidance and the PR walkthrough. |
 
 ## Lab observations
 
 - **First deployment.** A fresh Debian guest started without Docker. Explicit provisioning installed Docker Engine, Buildx and Compose, then started the App. A separate terminal test on the prepared host used one `forj deploy` command and two answers, an SSH host and an empty domain. It saved `deploy.yaml` and printed the private SSH tunnel. A wrong project name at the `down` prompt canceled the operation and the App stayed healthy.
-- **Shared ingress.** GoForj Ingress v0.3.0 served two Projects during replacement, failure and recovery. The multi-App run verified 2,035 HTTPS responses per Project. Withdrawing one route left the other Project running in its original container. The fixture uses an isolated ACME issuer and validates TLS with its root certificate.
-- **SQLite.** An unchanged release reran its migration using the App image and kept the healthy App container. A failing migration left the original release serving. Rollback of a release with migrations was refused. The operator deployed a compatible revision instead.
+- **Shared ingress.** GoForj Ingress v0.3.0 served two Projects during replacement, failure and recovery. The multi-App run verified 1,896 HTTPS responses per Project. After the traffic check, the fixture routed Shop to a temporary listener on port 3100. Status reported `wrong-port`. Rolling back with a private Compose override restored service on port 3000 and the expected HTTPS response. Withdrawing one route left the other Project running in its original container. The fixture uses an isolated ACME issuer and validates TLS with its root certificate.
+- **SQLite.** The run verified 1,346 HTTPS responses per Project. An unchanged release reran its migration using the App image and kept the healthy App container. A failing migration left the original release serving. Rollback of a release with migrations was refused. The operator deployed a compatible revision instead.
 - **Data and ports.** PostgreSQL and MariaDB volume recovery passed. The ports test exercised TCP and UDP on the same port, conflicts, restarts, an independent CI checkout, explicit withdrawal and a portable bundle. Removing the local override alone kept the host copy. The CLI refused withdrawal while that copy still mentioned the proxy, and both protocols continued to respond.
 - **Scope.** The lab ran the generated deployment step with a clean CI environment and sent signed events directly to the receiver. It did not require a live GitHub webhook subscription. The public workflow tests the team handoff on a separate runner. These checks do not measure every workload or promise continuous service for workers, schedulers, raw ports or arbitrary Compose overrides.
 
@@ -56,12 +56,57 @@ bash scripts/test-compose-deployment.sh --sqlite ghcr.io/goforj/ingress:v0.3.0 "
 
 For a local team test, run `FORJ_TEAM_CONTEXT=default bash scripts/test-deployment-team.sh` instead of setting `FORJ_TEAM_HOST`. Failed acceptance runs retain private transcripts in the reported temporary directory. Keep them private and delete them after diagnosis.
 
+<details>
+<summary>Repeat with three SSH accounts</summary>
+
+Use the same hostname in `LAB_HOST` for all three accounts. Omit the username. Set `LAB_PROFILES` to an absolute directory with three SSH configuration files named `developer`, `ci` and `operator`. Give each file its own `User` and `IdentityFile` for this host. Check that each account can run `docker info` against the same disposable daemon.
+
+This test adapter gives each checkout its own SSH client settings. It leaves the user's SSH configuration and the Project's `deploy.yaml` alone. Run it from the framework root with Bash and OpenSSH at `/usr/bin/ssh`.
+
+```bash
+(
+set -eu
+LAB_BIN=$(mktemp -d)
+export LAB_BIN
+printf 'Test adapter directory %s\n' "$LAB_BIN"
+go build -o "$LAB_BIN/forj" ./cmd/forj
+for role in developer ci operator; do
+  mkdir "$LAB_BIN/$role"
+  ln -s "$LAB_PROFILES/$role" "$LAB_BIN/$role/config"
+  cat >"$LAB_BIN/$role/ssh" <<'SH'
+#!/bin/sh
+exec /usr/bin/ssh -F "${0%/*}/config" "$@"
+SH
+  chmod +x "$LAB_BIN/$role/ssh"
+done
+cat >"$LAB_BIN/as-user" <<'SH'
+#!/bin/sh
+set -eu
+case "${FORJ_CONFIG_DIR##*/}" in
+  settings-a) role=developer ;;
+  settings-b) role=operator ;;
+  settings-ci|settings-hook|settings-ci-rollback) role=ci ;;
+  *) exit 2 ;;
+esac
+export PATH="$LAB_BIN/$role:$PATH"
+exec "$LAB_BIN/forj" "$@"
+SH
+chmod +x "$LAB_BIN/as-user"
+PATH="$LAB_BIN/developer:$PATH" FORJ_TEAM_CLI="$LAB_BIN/as-user" \
+  FORJ_TEAM_HOST="$LAB_HOST" bash scripts/test-deployment-team.sh
+)
+```
+
+The temporary directory holds the CLI, wrappers and symlinks to the SSH profiles. Remove that directory after the run.
+
+</details>
+
 ## Review findings resolved
 
-- **Correctness.** An interrupted private rollback could leave a mixed release that neither command would accept. Recovery now requires the matching staged rollback and checks each surviving service. A stale HTTPS port also blocks premature promotion.
+- **Correctness.** An interrupted private rollback could leave a mixed release that neither command would accept. Recovery now requires the matching staged rollback and checks each surviving service. A stale HTTPS port also blocks premature promotion. Recovery checks that the route still belongs to the same Project and domain before it updates the port.
 - **Safety.** An unconfigured noninteractive checkout could deploy through the current Docker context. Unattended first deployments now require a destination. A running signed listener checks its target, Project, Go module and daemon after checkout updates.
 - **Performance.** Artifact verification checks the batch in one host operation. `TestPutAllCalls` measures two Docker calls for four existing artifacts and fourteen for four missing artifacts, down from eight and twenty. A migration and its App share one build and one image.
-- **Developer experience.** A fresh clone keeps the host override and its dependencies. A complete local override replaces them. Deploying a zero-byte override clears them. The deployment guide explains how to withdraw ports and how to recover after an interrupted change.
+- **Developer experience.** A fresh clone keeps the host override and its dependencies. A local override cannot hide an interrupted handoff on the host. Follow-up commands keep the target of a one-off deployment, even with a different personal selection. A complete local override replaces them. Deploying a zero-byte override clears them. The deployment guide explains how to withdraw ports and how to recover after an interrupted change.
 
 ## Earlier pilot
 

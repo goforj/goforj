@@ -22,11 +22,12 @@ Provisioning supports Debian 13 and Ubuntu 24.04 and requires root or passwordle
 
 GoForj builds for the host architecture, runs configured migrations, starts the runtime services, and checks readiness. A public HTTP App uses managed HTTPS when you provide a domain. Without a domain, GoForj binds HTTP to loopback and prints a tunnel command. Start the tunnel in another terminal before opening its URL. For workers and schedulers, check service state and logs.
 
-Use `--dry-run` to review the checkout and `deploy.yaml` without builds, file changes, or host access. An offline preview cannot see private settings, overrides or route changes held only by the daemon. `--json` writes one report to standard output and progress to standard error. Check service health in the report even when the command succeeds.
+Use `--dry-run` to review the checkout and `deploy.yaml` without builds, file changes, or host access. An offline preview cannot see private settings, overrides or route changes held only by the daemon. `--json` writes one report to standard output and progress to standard error. To preview and redeploy the saved production target, run these commands from a terminal. Check the services after the update.
 
 ```sh
-forj deploy --dry-run --host deploy@shop.example.com --domain shop.example.com
-forj deploy --json
+forj deploy --target production --dry-run
+forj deploy --target production --json
+forj deploy:status --target production --json
 ```
 
 On high-latency SSH connections, you can reuse one authenticated connection for multiple Docker commands. To enable this for one server, add a host entry to your private SSH config. GoForj leaves that file alone.
@@ -62,7 +63,7 @@ forj use staging about
 forj use local
 ```
 
-Use `forj use staging about` to inspect staging once while production stays selected. CI ignores personal selections. For unattended changes to a configured deployment, name the target and pass `--no-interaction`. To bootstrap an unconfigured destination in automation, supply `--host` or commit a named Docker context first.
+Use `forj use staging about` to inspect staging once while production stays selected. One-off commands and `--target` use the destination in `deploy.yaml` directly. Review that file before running a deployment from another branch. CI ignores personal selections. For unattended changes to a configured deployment, name the target and pass `--no-interaction`. To bootstrap an unconfigured destination in automation, supply `--host` or commit a named Docker context first.
 
 ```sh
 forj use production --no-interaction restart
@@ -72,7 +73,7 @@ forj deploy:rollback --target production --no-interaction
 
 Generated deployments run with `APP_ENV=production`, including targets named `staging` or `qa`. Each target gets a separate Compose project, settings and release history. Run `forj use production --help` for supported service controls and App commands.
 
-The CLI records the selected target together with its transport, Compose project, and Docker daemon identity. On each runtime command, GoForj prints the destination to standard error and verifies the saved identity. It asks for the full Compose project name before a change, including an App command it cannot classify as read-only. If you intentionally change the destination, review `deploy.yaml` and select the target again. Do not point a saved production target at another daemon to recover a release.
+The CLI records the selected target together with its transport, Compose project, and Docker daemon identity. When a command uses your selection, GoForj verifies the saved identity. Runtime commands print the destination to standard error. It asks for the full Compose project name before a change, including an App command it cannot classify as read-only. If you intentionally change the destination, review `deploy.yaml` and select the target again. Do not point a saved production target at another daemon to recover a release.
 
 ### Stop and restart services
 
@@ -95,6 +96,8 @@ forj deploy:status --logs
 ```
 
 Check service state and health, live release identity, route status, and rollback availability. `--logs` includes the last 20 lines per container. Logs can contain private data. JSON output cannot be combined with `--logs`.
+
+In the JSON report, `"route_state": "connected"` means the proxy and the running App share a Docker network. It does not verify public DNS or the response from your App. If you see `wrong-port`, the proxy points to a different port than the live release declares. Run `forj deploy:status` without `--json` and follow the recovery command for that target.
 
 The host stores deployment settings, saved Compose inputs, release metadata, and recovery artifacts in a Docker volume named `forj-deploy-state-<compose-project>`. Keep this volume when you remove containers or replace a runner. App data volumes and the Ingress data volume remain separate and need their own backups. Release recovery requires the same Project and daemon, compatible production settings, and available release artifacts. The CLI checks the daemon identity before it uses saved history.
 
