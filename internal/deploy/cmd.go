@@ -248,6 +248,13 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 		confirmed = true
 	}
 	if c.Provision {
+		// A selected target already has a daemon. Verify it before allowing
+		// package changes, then recheck the connection after provisioning.
+		if d.selected.Daemon != "" {
+			if _, err := d.inspect(ctx); err != nil {
+				return err
+			}
+		}
 		if err := provision.Deploy(ctx, c.Host, provision.Options{Grant: c.GrantDockerAccess, Verbose: c.Verbose}, os.Stderr); err != nil {
 			return err
 		}

@@ -209,6 +209,9 @@ func (p deploymentPlan) checkExistingVolumes(ctx context.Context, args []string)
 // file can still gain a password for a new database alongside previously deployed Apps.
 func (p deploymentPlan) checkVolumeCredentials(volume, owner string) error {
 	if p.createEnv || p.volumeID(volume) != "" && p.volumeID(volume) != owner {
+		if target := p.work.targetName(); target != "" {
+			return fmt.Errorf("the host already has data volumes for %s. Supply the original settings for %s with --env-file or choose a different Project name for a new stack", p.Name, target)
+		}
 		return fmt.Errorf("the host already has data volumes for %s. Restore %s/.env from the original deployment or choose a different Project name for a new stack", p.Name, deploymentDir)
 	}
 	if key := p.newPasswordKeys[volume]; key != "" {

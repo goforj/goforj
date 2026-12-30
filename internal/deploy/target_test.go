@@ -176,6 +176,51 @@ func TestDeploymentConfiguredProvisionRequiresExplicitHost(t *testing.T) {
 	}
 }
 
+// TestProvisionSelectedDaemon ensures that a moved SSH alias cannot authorize
+// package installation on a different host before the deployment checks its pin.
+func TestProvisionSelectedDaemon(t *testing.T) {
+	for _, tc := range []struct {
+		name, daemon, want string
+		install            bool
+	}{
+		{"changed", "previous", "Docker daemon changed", false},
+		{"verified", "prod", "Docker setup changed since inspection", true},
+		{"unselected", "", "Docker setup changed since inspection", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := fakeHost(t, `"compose version") echo 2.26.0 ;;`)
+			const host = "ops@fixture"
+			if err := os.WriteFile("deploy.yaml", []byte("targets:\n  production:\n    host: "+host+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.daemon != "" {
+				if err := targets.Select(targets.Selection{Name: h.name, Project: h.project, Host: host, Daemon: tc.daemon}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Record a real installation request but stop before executing its script.
+			const ssh = `#!/bin/sh
+/bin/cat >/dev/null
+case "$*" in
+  *"sudo -n sh -s -- keep docker-compose-plugin") echo install >installed; exit 75 ;;
+  *) echo 'docker-compose-plugin debian 13 x86_64 1000' ;;
+esac
+`
+			if err := os.WriteFile("ssh", []byte(ssh), 0700); err != nil {
+				t.Fatal(err)
+			}
+			cmd := Cmd{Target: h.name, Host: host, Provision: true, NoInteraction: true}
+			err := cmd.Run(t.Context())
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("want %q, got %v", tc.want, err)
+			}
+			if _, err := os.Stat("installed"); (err == nil) != tc.install || err != nil && !os.IsNotExist(err) {
+				t.Fatalf("expected installation request %t, got %v", tc.install, err)
+			}
+		})
+	}
+}
+
 // TestDeploymentResolveTarget shows the recovery action for incompatible saved routing modes.
 func TestDeploymentResolveTarget(t *testing.T) {
 	for _, tc := range []struct {
@@ -311,6 +356,18 @@ func TestDeploymentRejectsCopiedHostState(t *testing.T) {
 	}
 	if _, err := os.Stat("deploy"); !os.IsNotExist(err) {
 		t.Fatalf("copied host state created checkout artifacts: %v", err)
+	}
+}
+
+// TestVolumeRecoveryTarget keeps a stale staging volume from directing an
+// operator to the production bundle or another checkout's private settings.
+func TestVolumeRecoveryTarget(t *testing.T) {
+	stack := newDeploymentStack("shop-stage-east")
+	stack.work = &releaseWork{target: "stage-east"}
+	plan := deploymentPlan{deploymentStack: &stack, createEnv: true}
+	err := plan.checkVolumeCredentials("app-data", "")
+	if err == nil || !strings.Contains(err.Error(), "stage-east") || !strings.Contains(err.Error(), "--env-file") || strings.Contains(err.Error(), "production") {
+		t.Fatalf("expected recovery with the original staging credentials, got %v", err)
 	}
 }
 
