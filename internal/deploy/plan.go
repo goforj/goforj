@@ -416,6 +416,9 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 		fmt.Fprintln(&b, "\n  Secrets    Generated offline. Deployment checks existing volumes before starting services.")
 	}
 	fmt.Fprintln(&b, "\nOffline preview. No files changed or hosts contacted.")
+	if p.savedHost && (p.Domain != "" || len(p.Listeners) != 0) {
+		fmt.Fprintf(&b, "Check live routes with %s. Withdrawn routes stay closed until explicitly restored.\n", deploymentCommand(p.targetName, "deploy:status"))
+	}
 	if chooseHost {
 		fmt.Fprintln(&b, "In a terminal, choose an SSH host or press Enter for the defaults above.")
 	}

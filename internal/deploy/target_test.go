@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,59 @@ import (
 	"goforj.dev/internal/compose"
 	"goforj.dev/internal/deploy/targets"
 )
+
+// TestRoutingWithdrawal keeps stale checkout defaults from reopening a route
+// across private releases, while allowing an explicit restore of either protocol.
+func TestRoutingWithdrawal(t *testing.T) {
+	const domain = "shop.example.com"
+	ports := []string{"9000:3000/tcp", "9000:3000/udp"}
+	d := destination{name: "production", configured: true, shared: targets.Target{Context: "fixture", Domain: domain, Publish: ports}}
+	var record hostRecord
+	deploy := func(c Cmd, wantDomain string, wantPorts []string) {
+		t.Helper()
+		if err := d.configure(&c); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.resolveRouting(&c, record); err != nil {
+			t.Fatal(err)
+		}
+		if c.Domain != wantDomain || !slices.Equal(c.Publish, wantPorts) {
+			t.Fatalf("resolved domain %q, ports %v, want %q and %v", c.Domain, c.Publish, wantDomain, wantPorts)
+		}
+		listeners, err := parseDeploymentListeners(c.Publish, []string{"app"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		record.Pending = &pendingRelease{
+			Release:       deploymentRelease{Domain: c.Domain, Publish: listeners.spec(), Ingress: c.Ingress},
+			WithdrawPorts: slices.Equal(c.Publish, []string{"none"}),
+		}
+		record.promote()
+	}
+	deploy(Cmd{}, domain, ports)
+	record.Withdrawn = true
+	deploy(Cmd{}, "", ports)
+	deploy(Cmd{Publish: []string{"none"}}, "", []string{"none"})
+	for range 2 {
+		deploy(Cmd{}, "", nil)
+	}
+	deploy(Cmd{Domain: domain}, domain, nil)
+	deploy(Cmd{}, domain, nil)
+	record.Withdrawn = true
+	deploy(Cmd{Publish: ports}, "", ports)
+	deploy(Cmd{Ingress: "external"}, "", ports)
+	deploy(Cmd{}, "", ports)
+}
+
+// TestPendingPortDefaults resumes an interrupted withdrawal before using shared mappings.
+func TestPendingPortDefaults(t *testing.T) {
+	d := destination{shared: targets.Target{Publish: []string{"9000:3000/tcp"}}}
+	record := hostRecord{Pending: &pendingRelease{WithdrawPorts: true}}
+	var c Cmd
+	if err := d.resolveRouting(&c, record); err != nil || !slices.Equal(c.Publish, []string{"none"}) {
+		t.Fatalf("pending removal: %v, %v", c.Publish, err)
+	}
+}
 
 // TestDeploymentDestinationProgress covers the local, explicit and SSH setup paths.
 func TestDeploymentDestinationProgress(t *testing.T) {

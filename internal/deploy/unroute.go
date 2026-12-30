@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-
 	"slices"
 	"strings"
 
@@ -23,9 +22,12 @@ func (c *UnrouteCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy:unroute").Summary("Remove this Project's managed HTTPS route and keep its services running")
 	operationFlagsForTarget(cmd, &c.Target, &c.NoInteraction)
 	cmd.Description(`Run this from any checkout with access to the deployment.
-Repeat deployments leave HTTPS off unless you supply a domain. Remove
-FORJ_DOMAIN and FORJ_INGRESS from CI. Published TCP and UDP ports, including
-any that forward plain HTTP, stay open until you run forj deploy --publish none.
+Clear FORJ_DOMAIN in CI first. FORJ_INGRESS only selects the proxy mode.
+HTTPS stays off even if deploy.yaml still lists the domain.
+Restore it with forj deploy --domain NAME.
+
+TCP and UDP ports stay open, including any serving plain HTTP.
+Close them with forj deploy --publish none.
 If requests are still draining, retry forj deploy:unroute.`)
 }
 

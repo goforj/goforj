@@ -63,10 +63,10 @@ func TestRecoverPendingWithdrawal(t *testing.T) {
 				t.Fatalf("missing proxy cleanup: %s, %v", calls, readErr)
 			}
 			if fail {
-				if err == nil || !strings.Contains(err.Error(), "--publish none") || h.record.Pending == nil || strings.Contains(string(calls), "start --attach") {
+				if err == nil || !strings.Contains(err.Error(), "--publish none") || h.record.Pending == nil || h.record.PortsWithdrawn || strings.Contains(string(calls), "start --attach") {
 					t.Fatalf("advanced release after failed withdrawal: %v", err)
 				}
-			} else if err == nil || !strings.Contains(err.Error(), "recovered") || h.record.Pending != nil || !strings.Contains(string(calls), "rm owned") {
+			} else if err == nil || !strings.Contains(err.Error(), "recovered") || h.record.Pending != nil || !h.record.PortsWithdrawn || !strings.Contains(string(calls), "rm owned") {
 				t.Fatalf("did not complete withdrawal: %v", err)
 			}
 		})

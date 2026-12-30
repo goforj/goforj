@@ -321,6 +321,19 @@ if grep -q '"listeners"' "$work/status" "$work/private"; then
   exit 1
 fi
 check_withdrawal
+# The CI checkout can still declare the original public mappings. Only an
+# explicit publish action should reopen either protocol on this host.
+printf '    publish: ["%s:3000/tcp", "%s:7000/udp"]\n' "$port" "$port" >>deploy.yaml
+CI=true FORJ_CONFIG_DIR="$work/withdrawn-settings" first_deploy --json >"$work/still-private"
+check_withdrawal
+cp "$work/fresh/deploy/production/compose.override.yaml" deploy/production/compose.override.yaml
+first_deploy --publish "$port:3000/tcp" --publish "$port:7000/udp" --json >"$work/reopened"
+check_listeners "$work/reopened"
+probe_ports 2
+: >deploy/production/compose.override.yaml
+first_deploy --publish none --json >"$work/closed-again"
+check_withdrawal
+echo "Verified CI kept TCP and UDP closed until explicitly republished."
 app_key >"$work/private.key"
 cmp "$work/first.key" "$work/private.key"
 forj use production app about --json >"$work/about"

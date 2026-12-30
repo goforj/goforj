@@ -19,7 +19,7 @@ func TestWorkflowSettings(t *testing.T) {
 	var out strings.Builder
 	target := targets.Target{Host: "ops@host:2222", Domain: "shop.example.com", Ingress: "external", Publish: []string{"9000:app:3000/tcp"}}
 	printWorkflowSettings(&out, "production", target)
-	for _, want := range []string{"targets.production.host", "Optional variable", "FORJ_HOST", target.Host, "FORJ_DOMAIN", target.Domain, "FORJ_INGRESS", "FORJ_PUBLISH"} {
+	for _, want := range []string{"targets.production.host", "Optional variable", "FORJ_HOST", target.Host, "FORJ_INGRESS", "Leave FORJ_DOMAIN and FORJ_PUBLISH unset"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in %s", want, out.String())
 		}
@@ -27,9 +27,12 @@ func TestWorkflowSettings(t *testing.T) {
 	if strings.Contains(out.String(), "FORJ_PRODUCTION_ENV") {
 		t.Fatal("workflow requires production secrets on runner")
 	}
+	if strings.Contains(out.String(), target.Domain) || strings.Contains(out.String(), target.Publish[0]) {
+		t.Fatal("workflow recommended copying shared routes into permanent overrides")
+	}
 	out.Reset()
 	printWorkflowSettings(&out, "production", targets.Target{Host: "invalid host"})
-	if strings.Contains(out.String(), "invalid host") {
+	if strings.Contains(out.String(), "invalid host") || strings.Contains(out.String(), "FORJ_PUBLISH") {
 		t.Fatal(out.String())
 	}
 }

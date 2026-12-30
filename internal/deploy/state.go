@@ -19,18 +19,19 @@ import (
 // hostRecord is the single commit point for a Project on one Docker daemon.
 // Pending keeps a verified build and its settings recoverable across disconnects.
 type hostRecord struct {
-	Version     int
-	Target      string
-	Module      string
-	Project     string
-	Daemon      string
-	History     deploymentHistory
-	Environment []byte
-	Override    []byte
-	Files       overrideFiles `json:",omitempty"`
-	Artifacts   map[string]artifact
-	Withdrawn   bool
-	Pending     *pendingRelease
+	Version        int
+	Target         string
+	Module         string
+	Project        string
+	Daemon         string
+	History        deploymentHistory
+	Environment    []byte
+	Override       []byte
+	Files          overrideFiles `json:",omitempty"`
+	Artifacts      map[string]artifact
+	Withdrawn      bool
+	PortsWithdrawn bool `json:",omitempty"`
+	Pending        *pendingRelease
 }
 
 // pendingRelease distinguishes a new deployment from a retry of a rollback.
@@ -117,6 +118,9 @@ func (s hostRecord) validate(d destination, daemon string) error {
 	}
 	if s.History.Active.Project == "" && s.Pending == nil {
 		return errors.New("deployment state has no active or pending release")
+	}
+	if s.PortsWithdrawn && s.History.Active.Publish != "" {
+		return errors.New("the active release still publishes withdrawn ports")
 	}
 	if err := s.Files.references(nil, s.Override, false); err != nil {
 		return fmt.Errorf("invalid saved Compose override: %w", err)
@@ -275,7 +279,9 @@ func (s *hostRecord) promote() {
 	}
 	history.Active = p.Release
 	s.Environment, s.Override, s.Files = p.Environment, p.Override, p.Files
-	s.Withdrawn = false
+	// A private release must not let a later checkout republish stale routing defaults.
+	s.Withdrawn = s.Withdrawn && p.Release.Domain == ""
+	s.PortsWithdrawn = p.WithdrawPorts || s.PortsWithdrawn && p.Release.Publish == ""
 	s.Pending = nil
 }
 

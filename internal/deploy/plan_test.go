@@ -197,7 +197,7 @@ func TestDeploymentManagedPreview(t *testing.T) {
 	if err != nil || string(before) != string(after) {
 		t.Fatalf("preview changed shared destinations: %v", err)
 	}
-	if output := deploymentPreviewOutput(t); !strings.Contains(output, "Saved in   deploy.yaml") {
+	if output := deploymentPreviewOutput(t); !strings.Contains(output, "Saved in   deploy.yaml") || !strings.Contains(output, "forj deploy:status --target production") {
 		t.Fatal(output)
 	}
 	for _, mode := range []string{"native", "pooled"} {

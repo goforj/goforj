@@ -137,8 +137,9 @@ Examples
   forj use production logs -f
 
 New HTTPS hosts use GoForj Ingress. Existing hosts keep their managed proxy.
-Use forj deploy:unroute to withdraw HTTPS. Switching to --ingress loopback
-keeps a saved domain public.`)
+Use forj deploy:unroute to withdraw HTTPS or --publish none to close raw ports.
+The host keeps each closed until you pass --domain or --publish again.
+Switching to --ingress loopback keeps a saved domain public.`)
 	cmd.Flag(&c.Target).Help("Target in deploy.yaml, defaulting to the active selection")
 	cmd.Flag(&c.EnvFile).Help("Supply production settings for this deployment, replacing the host copy")
 	cmd.Flag(&c.DryRun).Help("Preview without builds, file changes or host access")
@@ -179,6 +180,9 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	c.dockerContext = d.shared.Context
 	guided := !d.configured && c.firstRun(deploymentTarget{}) && deploymentTerminal()
 	if c.DryRun || guided || !d.configured {
+		if err := d.resolveRouting(c, hostRecord{}); err != nil {
+			return err
+		}
 		preview, err := previewTarget(d.name, c.EnvFile)
 		if err != nil {
 			return err
@@ -256,10 +260,7 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, h.work.close()) }()
-	if h.record.Withdrawn && requested.Domain == "" {
-		c.Domain = ""
-	}
-	if err := c.resolveTarget(h.pinnedTarget()); err != nil {
+	if err := d.resolveRouting(c, h.record); err != nil {
 		return err
 	}
 	plan, err := planTarget(d.name, h.work)

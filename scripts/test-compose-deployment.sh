@@ -796,6 +796,11 @@ if [[ "$owner" == go-v1 ]]; then
   test "$(docker exec "$issuer" curl --max-time 5 -fsS http://forj-ports:9000/api/v1/hello)" = 'Hello, World!'
   docker network disconnect "${project}_ports" "$issuer"
   : >"$bundle/compose.override.yaml"
+  # A clone can still declare both routes after another operator withdraws them.
+  printf '    domain: shop.lab.test\n    publish: ["9000:3000/tcp"]\n' >>deploy.yaml
+  cp deploy.yaml "$work/source/deploy.yaml"
+  git -C "$work/source" -c core.hooksPath=/dev/null -c user.name=Fixture -c user.email=fixture@example.com \
+    commit --no-gpg-sign -qm 'test: retain original public routing defaults' -- deploy.yaml
   source_deploy --publish none --json >"$work/private.json"
   test "$(docker exec "$edge" ingress list)" = '[]'
   echo "Verified independent HTTPS and TCP withdrawal."
@@ -830,6 +835,15 @@ host_snapshot "$work/after-recovery"
 cmp "$work/before-recovery.env" "$work/after-recovery.env"
 cmp "$work/before-recovery.yaml" "$work/after-recovery.yaml"
 source_deploy --json >"$work/fresh-deploy.json"
+if [[ "$owner" == go-v1 ]]; then
+  test "$(docker exec "$edge" ingress list)" = '[]'
+  test -z "$(docker ps -aq --filter "label=dev.goforj.ports=$project")"
+  if grep -Eq '"domain":|"tcp:9000"' "$work/fresh-deploy.json"; then
+    echo "A fresh checkout restored withdrawn HTTPS or TCP defaults" >&2
+    exit 1
+  fi
+  echo "Verified that withdrawn routes stayed closed after two deployments from separate checkouts."
+fi
 test ! -e deploy
 test ! -e .env
 host_snapshot "$work/fresh-state"

@@ -162,8 +162,8 @@ func (d destination) target(active deploymentRelease, withdrawn bool) deployment
 	return t
 }
 
-// configure makes the shared file the default for a declared target. An
-// explicit host may supply an SSH username, never redirect a configured name.
+// configure validates explicit options before any host access. A login override
+// may change the SSH username without redirecting a configured destination.
 func (d *destination) configure(c *Cmd) error {
 	if c.Provision && c.Host == "" {
 		return errors.New("specify --host USER@HOST explicitly when using --provision")
@@ -175,20 +175,31 @@ func (d *destination) configure(c *Cmd) error {
 			}
 			d.shared.Host = c.Host
 		}
-		if c.Domain == "" {
-			c.Domain = d.shared.Domain
-		}
-		if c.Ingress == "" {
-			c.Ingress = d.shared.Ingress
-		}
-		if len(c.Publish) == 0 {
-			c.Publish = slices.Clone(d.shared.Publish)
-		}
 		c.Host = d.shared.Host
 	} else {
 		d.shared.Host = c.Host
 	}
 	return c.resolveTarget(deploymentTarget{})
+}
+
+// resolveRouting applies the shared defaults only after checking the host's
+// withdrawal decisions. Explicit flags can restore each route independently.
+func (d destination) resolveRouting(c *Cmd, record hostRecord) error {
+	if c.Domain == "" && !record.Withdrawn && c.Ingress != "external" {
+		c.Domain = d.shared.Domain
+	}
+	if c.Ingress == "" {
+		c.Ingress = d.shared.Ingress
+	}
+	if len(c.Publish) == 0 {
+		switch {
+		case record.Pending != nil && record.Pending.WithdrawPorts:
+			c.Publish = []string{"none"}
+		case !record.PortsWithdrawn:
+			c.Publish = slices.Clone(d.shared.Publish)
+		}
+	}
+	return c.resolveTarget(d.target(record.History.Active, record.Withdrawn))
 }
 
 // sshAddress excludes the personal login from a stable SSH destination.

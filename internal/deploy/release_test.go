@@ -202,11 +202,11 @@ func TestHostRecordPromotion(t *testing.T) {
 	}
 	second := first
 	second.Manifest = deploymentHeader + "second"
-	record := hostRecord{Withdrawn: true}
+	record := hostRecord{}
 	for _, next := range []deploymentRelease{first, second, second} {
 		record.Pending = &pendingRelease{Release: next, Environment: []byte("KEY=value"), Override: []byte("services: {}")}
 		record.promote()
-		if record.Pending != nil || record.Withdrawn || string(record.Environment) != "KEY=value" || string(record.Override) != "services: {}" {
+		if record.Pending != nil || string(record.Environment) != "KEY=value" || string(record.Override) != "services: {}" {
 			t.Fatalf("pending state not consumed: %+v", record)
 		}
 	}

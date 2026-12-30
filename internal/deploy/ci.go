@@ -40,9 +40,10 @@ Review and commit ` + deploymentWorkflowPath + `.
 Use a trusted self-hosted runner labeled forj-deploy and commit deploy.yaml with
 the selected destination. The target defaults to the active selection, the only
 shared target, or production for a new Project. Pass --target to choose explicitly.
-Set optional GitHub environment variables for that target. FORJ_HOST can
-change the SSH login at the same address. FORJ_DOMAIN, FORJ_INGRESS and
-FORJ_PUBLISH control HTTPS, proxy mode and TCP or UDP mappings.
+The workflow reads deploy.yaml. FORJ_HOST can change the SSH login at the same
+address. FORJ_INGRESS overrides the proxy mode. FORJ_DOMAIN and FORJ_PUBLISH
+explicitly publish routes on every run. Clear the corresponding GitHub
+environment variable before withdrawing a domain or port.
 
 Production secrets and release history stay on the Docker host. A fresh runner
 does not need a copy of deploy/<target>/.env.`)
@@ -128,14 +129,11 @@ func printWorkflowSettings(out io.Writer, name string, target targets.Target) {
 		fmt.Fprintln(out, "  Create targets."+name+" with "+command)
 		fmt.Fprintln(out, "  Commit deploy.yaml and give the runner access to that destination")
 	}
-	if target.Domain != "" {
-		fmt.Fprintln(out, "  Optional variable  FORJ_DOMAIN          "+target.Domain)
-	}
 	if target.Ingress == "external" {
 		fmt.Fprintln(out, "  Optional variable  FORJ_INGRESS         "+target.Ingress)
 	}
-	if len(target.Publish) != 0 {
-		fmt.Fprintln(out, "  Optional variable  FORJ_PUBLISH         "+strings.Join(target.Publish, ","))
+	if target.Domain != "" || len(target.Publish) != 0 {
+		fmt.Fprintln(out, "  Leave FORJ_DOMAIN and FORJ_PUBLISH unset to respect routes withdrawn on the host")
 	}
 	fmt.Fprintln(out)
 }

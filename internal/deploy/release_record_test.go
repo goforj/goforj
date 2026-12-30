@@ -36,6 +36,10 @@ func TestHostRecordValidation(t *testing.T) {
 		{"missing daemon", func(s *hostRecord) { s.Daemon = "" }, "does not match"},
 		{"missing artifacts", func(s *hostRecord) { s.Artifacts = nil }, "does not match"},
 		{"empty history", func(s *hostRecord) { s.History = deploymentHistory{} }, "no active or pending"},
+		{"withdrawn ports", func(s *hostRecord) {
+			s.PortsWithdrawn = true
+			s.History.Active.Publish = "9000:app:3000/tcp"
+		}, "still publishes withdrawn ports"},
 		{"missing settings", func(s *hostRecord) { s.Environment = nil }, "missing production settings"},
 		{"release project", func(s *hostRecord) { s.History.Active.Project = "other" }, "invalid saved release"},
 		{"release daemon", func(s *hostRecord) { s.History.Active.Daemon = "other" }, "invalid saved release"},
