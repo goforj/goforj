@@ -55,7 +55,7 @@ func Completions(args []string) ([]string, bool) {
 	}
 	var names []string
 	if _, managed := cfg.Targets[name]; managed {
-		if !explicit && (len(args) == 0 || !isDeploymentOperation(args[0])) {
+		if !explicit && (len(args) == 0 || !isDeploymentOperation(args[0]) && args[0] != "--") {
 			return nil, false
 		}
 		d := destination{name: name}.managedCommand(args, explicit, unattended)
@@ -111,7 +111,7 @@ func (d selectedDeployment) completions() []string {
 		return nil
 	}
 	if len(args) > 0 && (args[0] != "help" || len(args) > 1) {
-		if len(args) == 1 && slices.Contains(d.completionApps(), args[0]) {
+		if len(args) == 1 && !reservedAppName(d.prefix, args[0]) && slices.Contains(d.completionApps(), args[0]) {
 			return []string{"--help", "about"}
 		}
 		return nil

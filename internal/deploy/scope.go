@@ -41,6 +41,9 @@ func runtimeCommand(args []string) bool {
 		if len(args) < 3 {
 			return true
 		}
+		if len(args) == 3 && (args[2] == "--help" || args[2] == "-h" || args[2] == "help") {
+			return true
+		}
 		return runtimeCommand(args[2:])
 	}
 	if sourceCommand(args[0]) {
@@ -85,11 +88,17 @@ func explicitSourceCommand(args []string) bool {
 	if args[0] == "help" {
 		return !slices.Contains(args, "--") && explicitSourceCommand(args[1:])
 	}
-	switch args[0] {
+	return explicitSourceName(args[0])
+}
+
+// explicitSourceName also tells help which App names need the explicit selector
+// after the CLI has already consumed "use TARGET".
+func explicitSourceName(name string) bool {
+	switch name {
 	case "deploy", "use", "completion", "__complete":
 		return false
 	}
-	return sourceCommand(args[0])
+	return sourceCommand(name)
 }
 
 // scopeApp recognizes checkout App selectors without loading environment files or executing binaries.

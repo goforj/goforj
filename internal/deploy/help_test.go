@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,82 @@ import (
 	"goforj.dev/internal/compose"
 	"goforj.dev/internal/deploy/targets"
 )
+
+// TestEscapedAppExamples verifies that advertised selectors, recovery tips and App examples execute.
+func TestEscapedAppExamples(t *testing.T) {
+	for _, mode := range []string{"portable", "custom", "persisted-custom", "managed", "persisted-managed"} {
+		t.Run(mode, func(t *testing.T) {
+			selection := setupEscapedAppTarget(t, mode)
+			prefix := "forj"
+			if len(selection) > 0 {
+				prefix += " " + strings.Join(selection, " ")
+			}
+			for _, name := range []string{"build", "logs", "run", "new", "render"} {
+				wantPrefix := prefix + " -- " + name
+				if mode == "portable" || mode == "custom" {
+					var out bytes.Buffer
+					if cmd, handled, err := Dispatch(append(slices.Clone(selection), "--help"), &out); cmd != nil || !handled || err != nil || !strings.Contains(out.String(), wantPrefix+" --help") {
+						t.Fatalf("root help omits executable App selector %s: %q, %v", name, out.String(), err)
+					}
+				}
+				args := append(slices.Clone(selection), "--", name)
+				if cmd, handled, err := Dispatch(args, io.Discard); cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "Try "+wantPrefix+" --help") {
+					t.Fatalf("%q recovery: cmd=%v, handled=%v, error=%v", args, cmd, handled, err)
+				}
+				var out bytes.Buffer
+				cmd, handled, err := Dispatch(append(args, "about", "--help"), &out)
+				if !handled || err != nil {
+					t.Fatalf("App command help: handled=%v, error=%v", handled, err)
+				}
+				if cmd != nil {
+					cmd.Stdout = &out
+					if err := cmd.Run(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if !strings.Contains(out.String(), "FORJ_COMMAND_PREFIX="+wantPrefix+" ") || !strings.Contains(out.String(), "/"+name+" about --help") {
+					t.Fatalf("App examples lost executable selector: %q", out.String())
+				}
+			}
+		})
+	}
+}
+
+// TestEscapedAppCompletions keeps source collisions behind an executable selector in every binding.
+func TestEscapedAppCompletions(t *testing.T) {
+	for _, mode := range []string{"portable", "custom", "persisted-custom", "managed", "persisted-managed"} {
+		t.Run(mode, func(t *testing.T) {
+			selection := setupEscapedAppTarget(t, mode)
+			if !strings.HasPrefix(mode, "persisted") {
+				names, handled := Completions(selection)
+				if !handled || !slices.Contains(names, "--") {
+					t.Fatalf("missing App escape: %v, %v", names, handled)
+				}
+				for _, name := range []string{"build", "new", "run", "render"} {
+					if slices.Contains(names, name) {
+						t.Errorf("unescaped source collision %s: %v", name, names)
+					}
+				}
+			}
+			names, handled := Completions(append(slices.Clone(selection), "--"))
+			if !handled || !slices.Contains(names, "build") || !slices.Contains(names, "logs") {
+				t.Fatalf("escaped App names: %v, %v", names, handled)
+			}
+			for _, name := range []string{"build", "logs", "run", "new", "render"} {
+				names, handled := Completions(append(slices.Clone(selection), "--", name))
+				if !handled || !slices.Equal(names, []string{"--help", "about"}) {
+					t.Errorf("escaped %s help: %v, %v", name, names, handled)
+				}
+				if name != "logs" {
+					names, _ := Completions(append(slices.Clone(selection), name))
+					if slices.Contains(names, "--help") || slices.Contains(names, "about") {
+						t.Errorf("unescaped %s suggests unreachable App commands: %v", name, names)
+					}
+				}
+			}
+		})
+	}
+}
 
 // setupManagedHelp isolates shared target metadata from Docker and user selections.
 func setupManagedHelp(t *testing.T) {

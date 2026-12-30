@@ -5,8 +5,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"goforj.dev/internal/deploy/targets"
 )
 
 // TestRuntimeCommand distinguishes source commands from runtime commands before any target lookup.
@@ -86,10 +89,112 @@ func TestRuntimeCommand(t *testing.T) {
 		{[]string{"--", "app", "make:controller", "Reports"}, false},
 		{[]string{"--", "app", "about"}, true},
 		{[]string{"--", "app"}, true},
+		{[]string{"--", "logs", "--help"}, true},
+		{[]string{"--", "logs", "-h"}, true},
+		{[]string{"--", "logs", "help"}, true},
+		{[]string{"--", "build", "--help"}, true},
+		{[]string{"--", "build", "help", "backup:plan"}, false},
 	} {
 		if got := runtimeCommand(test.args); got != test.want {
 			t.Errorf("runtimeCommand(%q) = %v, want %v", test.args, got, test.want)
 		}
+	}
+}
+
+// setupEscapedAppTarget provides executable Docker responses for every deployment selection mode.
+func setupEscapedAppTarget(t *testing.T, mode string) []string {
+	t.Helper()
+	host := fakeHost(t, `
+"exec -i") printf '%s\n' "$*";;
+`)
+	binding := "project: shop-production\nfiles: [compose.yml]\napps:\n"
+	config := "project_name: shop\nmodule_name: example.com/shop\nrender:\n  components: [cli, web_api]\napps:\n"
+	for _, name := range []string{"app", "build", "logs", "run", "new", "render", "help", "completion", "use"} {
+		binding += "  " + name + ": {service: app, binary: /" + name + "}\n"
+		if name != "app" {
+			config += "  " + name + ":\n    components: [cli, web_api]\n"
+		}
+		if err := os.MkdirAll(filepath.Join("cmd", name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join("cmd", name, "main.go"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(".goforj.yml", []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(mode, "managed") {
+		host.record.History.Active.Binding = deploymentHeader + strings.Replace(binding, "files: [compose.yml]", "files: [compose.yaml]\nenv_file: .env", 1)
+		writeFakeHost(t, host)
+	} else {
+		if err := os.Remove("deploy.yaml"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir("deploy", 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile("deploy/production.yml", []byte(binding), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if mode == "portable" {
+			if err := os.WriteFile("forj.deploy.yml", []byte(binding), 0600); err != nil {
+				t.Fatal(err)
+			}
+			return nil
+		}
+	}
+	if strings.HasPrefix(mode, "persisted") {
+		if _, _, err := captureUseOutput(t, func() error { return (&UseCmd{Target: "production"}).Run(t.Context()) }); err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	}
+	return []string{"use", "production"}
+}
+
+// TestEscapedAppHelpScope executes App help on its deployment and preserves local source ownership.
+func TestEscapedAppHelpScope(t *testing.T) {
+	for _, mode := range []string{"portable", "custom", "persisted-custom", "managed", "persisted-managed"} {
+		t.Run(mode, func(t *testing.T) {
+			selection := setupEscapedAppTarget(t, mode)
+			for _, name := range []string{"build", "logs", "run", "new", "render", "help", "completion", "use"} {
+				for _, help := range []string{"--help", "-h", "help"} {
+					args := append(slices.Clone(selection), "--", name, help)
+					var out bytes.Buffer
+					cmd, handled, err := Dispatch(args, &out)
+					if !handled || err != nil {
+						t.Fatalf("%q: handled=%v, error=%v", args, handled, err)
+					}
+					if cmd != nil {
+						cmd.Stdout = &out
+						if err := cmd.Run(); err != nil {
+							t.Fatalf("%q: %v", args, err)
+						}
+					}
+					if !strings.Contains(out.String(), "/"+name+" "+help+"\n") {
+						t.Fatalf("%q did not execute deployed App: %q", args, out.String())
+					}
+				}
+			}
+			if !strings.HasPrefix(mode, "persisted") {
+				return
+			}
+			for _, args := range [][]string{{"build", "--help"}, {"help", "build"}, {"--", "app", "build"}, {"--", "logs", "backup:plan"}} {
+				if cmd, handled, err := Dispatch(args, io.Discard); cmd != nil || handled || err != nil {
+					t.Errorf("local source %q: cmd=%v, handled=%v, error=%v", args, cmd, handled, err)
+				}
+			}
+			t.Setenv("FORJ_FAKE_DAEMON", "changed")
+			for _, help := range []string{"--help", "-h", "help"} {
+				if cmd, handled, err := Dispatch([]string{"--", "logs", help}, io.Discard); cmd != nil || !handled || err == nil {
+					t.Errorf("failed target help fell back locally: cmd=%v, handled=%v, error=%v", cmd, handled, err)
+				}
+			}
+			if err := targets.Select(targets.Selection{}); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

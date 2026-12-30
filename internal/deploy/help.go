@@ -59,8 +59,10 @@ func isDeploymentOperation(name string) bool {
 
 // reservedAppName keeps help and completion consistent when the CLI owns the same name.
 func reservedAppName(prefix, name string) bool {
-	return isDeploymentOperation(name) || name == "help" ||
-		prefix == "forj" && (name == "completion" || name == "use")
+	if prefix == "forj" {
+		return isDeploymentOperation(name) || sourceCommand(name)
+	}
+	return isDeploymentOperation(name) || explicitSourceName(name)
 }
 
 // deploymentAppPrefix adds the App selector only when the command would otherwise be ambiguous.
