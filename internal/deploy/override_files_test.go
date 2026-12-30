@@ -21,6 +21,59 @@ func writeOverrideInput(t *testing.T, dir, name, body string) {
 	}
 }
 
+// TestSourceOverrideRecovery exercises CI checkouts without private configuration,
+// including the first retry before a host has an active release.
+func TestSourceOverrideRecovery(t *testing.T) {
+	for _, action := range []string{"reuse", "pending first deploy", "replace", "withdraw", "incomplete replacement"} {
+		t.Run(action, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			const override = "services:\n  app:\n    env_file: operator.env\n"
+			dir := filepath.Join("deploy", "production")
+			env := []byte("KEY=original\n")
+			files := overrideFiles{"operator.env": {Data: []byte("MARKER=host")}}
+			h := hostDeployment{destination: destination{name: "production"}}
+			h.record.Environment = env
+			h.record.Override, h.record.Files = []byte(override), files
+			h.record.History.Active.Project = "shop-production"
+			h.record.Pending = &pendingRelease{Environment: []byte("KEY=unconfirmed\n")}
+			expected := settingsDigest(env, []byte(override), files)
+			switch action {
+			case "pending first deploy":
+				h.record = hostRecord{Pending: &pendingRelease{Environment: env, Override: []byte(override), Files: files}}
+			case "replace":
+				writeOverrideInput(t, dir, "compose.override.yaml", override)
+				writeOverrideInput(t, dir, "operator.env", "MARKER=new")
+				expected = settingsDigest(env, []byte(override), overrideFiles{"operator.env": {Data: []byte("MARKER=new")}})
+			case "withdraw":
+				writeOverrideInput(t, dir, "compose.override.yaml", "")
+				expected = settingsDigest(env, nil, nil)
+			case "incomplete replacement":
+				writeOverrideInput(t, dir, "compose.override.yaml", override)
+				if err := h.sourceInputs(""); err == nil || !strings.Contains(err.Error(), "operator.env") {
+					t.Fatalf("accepted a replacement missing a required file: %v", err)
+				}
+				return
+			}
+			if err := h.sourceInputs(""); err != nil {
+				t.Fatal(err)
+			}
+			defer h.work.close()
+			actual, err := h.work.inputs()
+			if err != nil || actual != expected {
+				t.Fatalf("unexpected release settings %s, want %s: %v", actual, expected, err)
+			}
+			restored, err := os.ReadFile(filepath.Join(h.work.dir, "operator.env"))
+			if action == "withdraw" {
+				if !os.IsNotExist(err) {
+					t.Fatalf("withdrawn dependency survived: %v", err)
+				}
+			} else if err != nil || string(restored) != string(h.work.files["operator.env"].Data) {
+				t.Fatalf("incomplete private workspace: %v", err)
+			}
+		})
+	}
+}
+
 // TestOverrideFilesRoundTrip covers Compose forms and a fresh operator workspace.
 func TestOverrideFilesRoundTrip(t *testing.T) {
 	dir := t.TempDir()

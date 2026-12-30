@@ -382,13 +382,13 @@ func (h *hostDeployment) checkArtifacts(ctx context.Context, r deploymentRelease
 	return h.store.Check(ctx, digests)
 }
 
-// sourceInputs uses the host credentials unless the operator supplies a
-// first-deploy file or explicitly requests a settings update.
+// sourceInputs lets an independent checkout reuse the host's settings and
+// complete override snapshot. An explicit empty override withdraws that snapshot.
 func (h *hostDeployment) sourceInputs(envFile string) error {
 	dir := filepath.Join("deploy", h.name)
-	env := h.record.Environment
-	if len(env) == 0 && h.record.Pending != nil {
-		env = h.record.Pending.Environment
+	env, saved, files := h.record.Environment, h.record.Override, h.record.Files
+	if p := h.record.Pending; h.record.History.Active.Project == "" && p != nil {
+		env, saved, files = p.Environment, p.Override, p.Files
 	}
 	if envFile != "" || len(env) == 0 {
 		path := envFile
@@ -408,7 +408,13 @@ func (h *hostDeployment) sourceInputs(envFile string) error {
 	if err != nil {
 		return err
 	}
-	files, err := collectOverrideFiles(dir, override)
+	if override == nil {
+		return h.prepareWork(env, saved, files)
+	}
+	if len(override) == 0 {
+		return h.prepareWork(env, nil, nil)
+	}
+	files, err = collectOverrideFiles(dir, override)
 	if err != nil {
 		return err
 	}
