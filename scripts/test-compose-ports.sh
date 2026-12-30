@@ -142,9 +142,9 @@ func init() {
 GO
 
 probe_ports() {
-  host_python "$port" "$1" "${2:-0}" <<'PY'
+  host_python "$port" "$1" "${2:-0}" "${3:-both}" <<'PY'
 import http.client, socket, sys, time
-port, rounds, minutes = map(int, sys.argv[1:])
+port, rounds, minutes = map(int, sys.argv[1:4])
 
 def check_tcp():
     client = http.client.HTTPConnection("127.0.0.1", port, timeout=4)
@@ -165,6 +165,16 @@ def check_udp(udp, sequence):
     udp.send(b"ping" + tag)
     if udp.recv(16) != b"pong" + tag:
         raise RuntimeError(f"Unexpected UDP reply for sequence {sequence}")
+
+if sys.argv[4] == "tcp-only":
+    check_tcp()
+    with open_udp() as udp:
+        udp.settimeout(1)
+        try:
+            check_udp(udp, 0)
+        except (ConnectionRefusedError, socket.timeout):
+            sys.exit(0)
+        raise RuntimeError(f"UDP port {port} still serves traffic")
 
 for i in range(rounds):
     check_tcp()
@@ -330,6 +340,24 @@ cp "$work/fresh/deploy/production/compose.override.yaml" deploy/production/compo
 first_deploy --publish "$port:3000/tcp" --publish "$port:7000/udp" --json >"$work/reopened"
 check_listeners "$work/reopened"
 probe_ports 2
+# Replace the pair with TCP alone, leaving both defaults in the CI checkout.
+cat >deploy/production/compose.override.yaml <<YAML
+services:
+  forj-ports:
+    ports: !override
+      - "127.0.0.1:$port:$port/tcp"
+YAML
+first_deploy --publish "$port:3000/tcp" --json >"$work/tcp-only"
+CI=true FORJ_CONFIG_DIR="$work/tcp-settings" first_deploy --json >"$work/tcp-repeat"
+forj deploy:status --target production --json >"$work/tcp-status"
+for report in "$work/tcp-only" "$work/tcp-repeat" "$work/tcp-status"; do
+  grep -Fq "\"tcp:$port\":\"app:3000\"" "$report"
+  if grep -q '"udp:' "$report"; then
+    echo "A closed UDP listener returned after a TCP-only deploy" >&2
+    exit 1
+  fi
+done
+probe_ports 1 0 tcp-only
 : >deploy/production/compose.override.yaml
 first_deploy --publish none --json >"$work/closed-again"
 check_withdrawal

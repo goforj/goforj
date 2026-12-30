@@ -17,7 +17,7 @@ import (
 // across private releases, while allowing an explicit restore of either protocol.
 func TestRoutingWithdrawal(t *testing.T) {
 	const domain = "shop.example.com"
-	ports := []string{"9000:3000/tcp", "9000:3000/udp"}
+	ports := []string{"9000:app:3000/tcp", "9000:app:3000/udp"}
 	d := destination{name: "production", configured: true, shared: targets.Target{Context: "fixture", Domain: domain, Publish: ports}}
 	var record hostRecord
 	deploy := func(c Cmd, wantDomain string, wantPorts []string) {
@@ -44,6 +44,8 @@ func TestRoutingWithdrawal(t *testing.T) {
 	deploy(Cmd{}, domain, ports)
 	record.Withdrawn = true
 	deploy(Cmd{}, "", ports)
+	deploy(Cmd{Publish: ports[:1]}, "", ports[:1])
+	deploy(Cmd{}, "", ports[:1])
 	deploy(Cmd{Publish: []string{"none"}}, "", []string{"none"})
 	for range 2 {
 		deploy(Cmd{}, "", nil)
@@ -51,6 +53,8 @@ func TestRoutingWithdrawal(t *testing.T) {
 	deploy(Cmd{Domain: domain}, domain, nil)
 	deploy(Cmd{}, domain, nil)
 	record.Withdrawn = true
+	deploy(Cmd{Publish: []string{"8100:3100/udp"}}, "", []string{"8100:3100/udp"})
+	deploy(Cmd{}, "", []string{"8100:app:3100/udp"})
 	deploy(Cmd{Publish: ports}, "", ports)
 	deploy(Cmd{Ingress: "external"}, "", ports)
 	deploy(Cmd{}, "", ports)

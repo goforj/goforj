@@ -243,7 +243,9 @@ func (d destination) resolveRouting(c *Cmd, record hostRecord) error {
 		switch {
 		case record.Pending != nil && record.Pending.WithdrawPorts:
 			c.Publish = []string{"none"}
-		case !record.PortsWithdrawn:
+		// The host saves the entire port list. Reapplying checkout defaults
+		// here could reopen just one protocol after a partial withdrawal.
+		case !record.PortsWithdrawn && record.History.Active.Publish == "":
 			c.Publish = slices.Clone(d.shared.Publish)
 		}
 	}
