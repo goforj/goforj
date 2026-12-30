@@ -2706,7 +2706,18 @@ func ensureGitignoreEnvironmentRules(path string) error {
 		seen[strings.TrimSpace(line)] = true
 	}
 	changed := false
-	for _, rule := range []string{".env", ".env.host", ".env.local", ".env.staging", ".env.production", "!.env.example", "!.env.testing"} {
+	for _, rule := range []string{
+		".env",
+		".env.host",
+		".env.local",
+		".env.staging",
+		".env.production",
+		"!.env.example",
+		"!.env.testing",
+		"/deploy/*/.env",
+		"/deploy/*/.env.*",
+		"!/deploy/*/.env.example",
+	} {
 		if seen[rule] {
 			continue
 		}

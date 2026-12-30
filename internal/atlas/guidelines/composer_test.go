@@ -27,6 +27,16 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 		"/etc/forj/ingress.yml",
 		"forj use production --help",
 		"forj use production ps",
+		"forj use local",
+		"for this user and checkout across terminals",
+		"Source commands such as `forj build`",
+		"Runtime commands such as `forj ps`",
+		"Production credentials, active and previous releases",
+		"deploy.yaml",
+		"deploy/<target>/compose.override.yaml",
+		"CI ignores personal target selections",
+		"--target production --no-interaction",
+		"reuses host secrets and release history",
 		"forj host:provision USER@HOST --dry-run",
 		"Installing just the Compose plugin leaves Docker access unchanged",
 		"Inspect `.goforj.yml`",
@@ -80,6 +90,24 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 	} {
 		if !strings.Contains(content, expected) {
 			t.Fatalf("Compose() missing %q:\n%s", expected, content)
+		}
+	}
+}
+
+// TestComposeAvoidsCheckoutOwnedDeploymentState prevents obsolete recovery and console instructions.
+func TestComposeAvoidsCheckoutOwnedDeploymentState(t *testing.T) {
+	content := Compose(project.Project{Name: "invoices"})
+	for _, obsolete := range []string{
+		"interactive console",
+		"deployment console",
+		"deploy/production.yml",
+		"FORJ_PRODUCTION_ENV",
+		"same source checkout",
+		"fresh CI checkout has no previous build",
+		"Restore the original file before deploying",
+	} {
+		if strings.Contains(content, obsolete) {
+			t.Errorf("Compose() includes obsolete deployment guidance %q", obsolete)
 		}
 	}
 }

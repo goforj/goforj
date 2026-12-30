@@ -98,9 +98,21 @@ forj deploy
 forj deploy:status
 ```
 
-Run `forj deploy` again to ship edits. Open the deployment console with `forj use production`. Run `ps`, `about` or `logs -f` there. Type `exit` to return to your shell. For a single command, run `forj use production about`.
+Run `forj deploy` again to ship edits. Review and commit `deploy.yaml` to share the destination with your team. Production secrets and release history stay on the Docker host, so another checkout can operate the same deployment.
 
-Back up `deploy/production/.env` privately. Restore it before deploying the same stack from another checkout.
+Select production for this user and checkout across terminals, then inspect its services.
+
+```sh
+forj use production
+forj ps
+forj logs -f
+```
+
+Run `forj use local` to return to local development. Runtime commands use the selected target. Source commands such as `forj build`, `forj dev` and `forj make:controller` stay local. For one command without changing the selection, run `forj use production about`.
+
+Keep `deploy/<target>/.env` private. Track `deploy/<target>/compose.override.yaml` when the team needs a Compose override. Back up host deployment state, App data and databases privately.
+
+Run `forj deploy:ci` to prepare a workflow for a trusted self-hosted runner. It uses `--target production --no-interaction` and reuses host secrets and release history.
 
 {{ end -}}
 ## Upgrading GoForj
