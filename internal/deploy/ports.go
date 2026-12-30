@@ -143,6 +143,12 @@ func (s *deploymentStack) publishPorts(specs []string) error {
 	if len(s.Name) > 128 {
 		return fmt.Errorf("deployment name %q exceeds the 128-character limit for GoForj Ingress", s.Name)
 	}
+	// Check routability on publication so status can still show older mappings.
+	for _, address := range listeners {
+		if app, _, _ := strings.Cut(address, ":"); len(app) > 63 {
+			return fmt.Errorf("--publish App %q exceeds the 63-character DNS label limit. Choose a Project App with a shorter name", app)
+		}
+	}
 	s.Listeners = listeners
 	if s.Networks == nil {
 		s.Networks = map[string]any{"default": map[string]any{}}

@@ -45,13 +45,16 @@ func TestMigratedHandoffEligibility(t *testing.T) {
 	if !s.canOverlap() {
 		t.Fatal("expected the API preset to support an HTTP handoff")
 	}
+	s.Name = strings.Repeat("x", 128)
+	if !s.canOverlap() {
+		t.Fatal("the shortened handoff alias must also work with migrations")
+	}
 	for _, change := range []func(*deploymentStack){
 		func(s *deploymentStack) { s.addApp(descriptor.App{Name: "other"}, project.Components{}) },
 		func(s *deploymentStack) { s.Migrations = []string{"migrate_other"} },
 		func(s *deploymentStack) { s.Migrations = append(s.Migrations, "migrate_other") },
 		func(s *deploymentStack) { delete(s.Services, "migrate_app") },
 		func(s *deploymentStack) { s.Roles["app"] = deploymentAppReport{Roles: []string{"http", "scheduler"}} },
-		func(s *deploymentStack) { s.Name = strings.Repeat("x", 125) },
 	} {
 		copy := migratedHTTPStack()
 		change(&copy)

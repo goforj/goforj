@@ -307,7 +307,7 @@ func (s hostRecord) pendingRollbackRelease(services []serviceStatus) bool {
 
 // pendingRollback accepts stopped proof only after the saved release is live on its original port.
 func (r deploymentRelease) pendingRollback(ctx context.Context, args []string, upstream, liveID string) (rollbackSwitch, error) {
-	if (liveID == "" || liveID != r.ID) && strings.HasPrefix(upstream, r.Project+"-web:") {
+	if (liveID == "" || liveID != r.ID) && strings.HasPrefix(upstream, webAlias(r.Project)+":") {
 		return rollbackSwitch{}, nil
 	}
 	stack := r.rollbackStack()
@@ -317,7 +317,7 @@ func (r deploymentRelease) pendingRollback(ctx context.Context, args []string, u
 	name, label := stack.handoffIdentity()
 	// After the second switch the main service already runs the previous release.
 	// Both that build and the labeled temporary App must match before resuming cleanup.
-	promoted := liveID != "" && liveID == r.ID && upstream == r.Project+"-web:"+stack.httpPort()
+	promoted := liveID != "" && liveID == r.ID && upstream == webAlias(r.Project)+":"+stack.httpPort()
 	if !promoted && upstream != name+":"+stack.httpPort() {
 		return rollbackSwitch{}, nil
 	}
@@ -357,14 +357,14 @@ func (r deploymentRelease) verifyRollbackRoute(ctx context.Context, args []strin
 	if err != nil || pending.candidate != "" {
 		return pending, err
 	}
-	if !strings.HasPrefix(upstream, r.Project+"-web:") {
+	if !strings.HasPrefix(upstream, webAlias(r.Project)+":") {
 		return rollbackSwitch{}, fmt.Errorf("HTTPS for %s is not routed to the main service, run %s to reconcile the route before rollback", r.Domain, r.work.command("deploy"))
 	}
 	restored, err := r.ingressStack()
 	if err != nil {
 		return rollbackSwitch{}, err
 	}
-	if upstream != r.Project+"-web:"+restored.httpPort() {
+	if upstream != webAlias(r.Project)+":"+restored.httpPort() {
 		pending.repair = func(ctx context.Context) error {
 			return restored.restoreRoute(ctx, args, upstream)
 		}
@@ -443,7 +443,7 @@ func (r deploymentRelease) runtimeServices() []string {
 
 // rollbackStack excludes custom Compose services from automatic process overlap.
 func (r deploymentRelease) rollbackStack() *deploymentStack {
-	if r.Domain == "" || r.Migrates || len(r.Project+"-handoff") > 128 {
+	if r.Domain == "" || r.Migrates {
 		return nil
 	}
 	// Status has no materialized workspace and checks the override in the host record.
@@ -518,7 +518,7 @@ func (h deploymentHistory) rollback(ctx context.Context, host string, args []str
 // resumeRollback uses the already verified candidate without rebuilding the restored release.
 func (h deploymentHistory) resumeRollback(ctx context.Context, host string, args []string, stack *deploymentStack) error {
 	if stack.rollbackState.promoted {
-		if err := stack.drainHandoff(ctx, args, stack.Name+"-web"); err != nil {
+		if err := stack.drainHandoff(ctx, args, webAlias(stack.Name)); err != nil {
 			return err
 		}
 		// An interrupted client can return long after the replacement stopped serving.

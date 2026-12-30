@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net"
@@ -41,6 +42,22 @@ func deploymentDomain(value string) (string, error) {
 	return name, nil
 }
 
+// ingressAlias keeps Docker DNS labels within 63 bytes without changing the
+// Compose project, volume names or route owner. Source project names start
+// with a letter, so the numeric prefix cannot collide with a normal alias.
+func ingressAlias(name, suffix string) string {
+	if len(name)+len(suffix) <= 63 {
+		return name + suffix
+	}
+	digest := sha256.Sum256([]byte(name))
+	return fmt.Sprintf("0-forj-%x%s", digest[:16], suffix)
+}
+
+// webAlias is shared by route publication, inspection and recovery.
+func webAlias(name string) string {
+	return ingressAlias(name, "-web")
+}
+
 // route isolates the default App from other Projects and keeps databases off the proxy network.
 func (s *deploymentStack) route(domain string) error {
 	if domain == "" {
@@ -53,7 +70,7 @@ func (s *deploymentStack) route(domain string) error {
 	s.Networks = map[string]any{"default": map[string]any{}, "ingress": map[string]any{"external": true, "name": s.Name + "-ingress"}}
 	s.Services[project.DefaultAppName]["networks"] = map[string]any{
 		"default": map[string]any{},
-		"ingress": map[string]any{"aliases": []string{s.Name + "-web"}},
+		"ingress": map[string]any{"aliases": []string{webAlias(s.Name)}},
 	}
 	return nil
 }
@@ -301,15 +318,15 @@ func (s deploymentStack) proxyRoute(ctx context.Context, dockerArgs []string, ac
 	if s.Domain == "" {
 		return nil
 	}
-	port := s.httpPort()
+	upstream := webAlias(s.Name) + ":" + s.httpPort()
 	if !s.legacyProxy {
 		if action == "publish" {
 			action = "register"
 		}
-		_, err := proxyDocker(ctx, dockerArgs, "exec", proxyContainer, "ingress", action, "--project", s.Name, "--domain", s.Domain, "--upstream", s.Name+"-web:"+port)
+		_, err := proxyDocker(ctx, dockerArgs, "exec", proxyContainer, "ingress", action, "--project", s.Name, "--domain", s.Domain, "--upstream", upstream)
 		return err
 	}
-	_, err := proxyDocker(ctx, dockerArgs, "exec", legacyProxyContainer, "sh", "-ec", proxyUpdate, "route", s.Name, s.Domain, port, action)
+	_, err := proxyDocker(ctx, dockerArgs, "exec", legacyProxyContainer, "sh", "-ec", proxyUpdate, "route", s.Name, s.Domain, upstream, action)
 	return err
 }
 
@@ -330,7 +347,7 @@ done
 [ "$4" = publish ] || exit 0
 cat > "$file.new" <<EOF
 $2 {
-	reverse_proxy $1-web:$3 {
+	reverse_proxy $3 {
 		transport http {
 			keepalive_idle_conns_per_host 128
 		}

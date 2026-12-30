@@ -52,6 +52,76 @@ func TestDeploymentListeners(t *testing.T) {
 	}
 }
 
+// TestDeploymentListenerDNSBoundary catches unresolvable App names for both transports before building.
+func TestDeploymentListenerDNSBoundary(t *testing.T) {
+	for _, size := range []int{63, 64} {
+		app := strings.Repeat("x", size)
+		for _, protocol := range []string{"tcp", "udp"} {
+			stack := newDeploymentStack("shop")
+			stack.Apps[app] = map[string]string{"service": app}
+			stack.Services[app] = map[string]any{}
+			err := stack.publishPorts([]string{"9000:" + app + ":7000/" + protocol})
+			if size == 63 {
+				if err != nil || stack.Listeners[protocol+":9000"] != app+":7000" {
+					t.Fatalf("valid %s App rejected: %v, %v", protocol, stack.Listeners, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "--publish App") || !strings.Contains(err.Error(), "63-character DNS label") {
+				t.Fatalf("missing %s DNS validation: %v", protocol, err)
+			}
+		}
+	}
+}
+
+// TestDeploymentLongSavedListenerStatus keeps a previously accepted route visible until the operator withdraws it.
+func TestDeploymentLongSavedListenerStatus(t *testing.T) {
+	h := liveHostFixture(t)
+	app := strings.Repeat("x", 64)
+	r := &h.record.History.Active
+	r.Apps = append(r.Apps, app)
+	r.Publish = "9000:" + app + ":7000/udp"
+	for image := range h.record.Artifacts {
+		r.Manifest += "  " + app + ":\n    build: ./" + image + "\n  forj-ports:\n    build: ./" + image + "\n"
+	}
+	writeFakeHost(t, h)
+	out, _, err := captureUseOutput(t, func() error { return (&StatusCmd{JSON: true}).Run(t.Context()) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report deploymentStatus
+	if err := json.Unmarshal([]byte(out), &report); err != nil || report.Listeners["udp:9000"] != app+":7000" {
+		t.Fatalf("missing saved listener in status: %s, %v", out, err)
+	}
+}
+
+// TestDeploymentLongSavedListenerWithdrawal lets operators clear an old unresolvable mapping without editing shared configuration.
+func TestDeploymentLongSavedListenerWithdrawal(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api")
+	app := strings.Repeat("x", 64)
+	config, err := os.ReadFile(".goforj.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(".goforj.yml", []byte(strings.Replace(string(config), "invoices", app, 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	shared := "targets:\n  production:\n    context: fixture\n    publish: ['9000:" + app + ":7000/udp']\n"
+	if err := os.WriteFile("deploy.yaml", []byte(shared), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := targets.Load(); err != nil {
+		t.Fatalf("old mapping prevented inspection: %v", err)
+	}
+	err = commandtest.Execute(t.Context(), []string{"deploy", "--dry-run", "--target", "production"}, &Cmd{})
+	if err == nil || !strings.Contains(err.Error(), "63-character DNS label") {
+		t.Fatalf("old mapping could be deployed: %v", err)
+	}
+	for _, publish := range []string{"none", "9000:7000/udp"} {
+		if err := commandtest.Execute(t.Context(), []string{"deploy", "--dry-run", "--target", "production", "--publish", publish}, &Cmd{}); err != nil {
+			t.Fatalf("old mapping prevented replacement with %q: %v", publish, err)
+		}
+	}
+}
+
 // TestDeploymentPublishPreview exercises the public CLI without a Docker client, resolver or build tool.
 func TestDeploymentPublishPreview(t *testing.T) {
 	writePreviewFixture(t, "cli, web_api")

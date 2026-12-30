@@ -69,7 +69,7 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 	if err != nil {
 		return err
 	}
-	if route.Domain != "" && (route.Domain != target.Domain || !strings.HasPrefix(route.Upstream, target.Project+"-web:")) {
+	if route.Domain != "" && (route.Domain != target.Domain || !strings.HasPrefix(route.Upstream, webAlias(target.Project)+":")) {
 		return fmt.Errorf("the live route for %s differs from the saved main service. Check %s and finish any interrupted deployment before removing HTTPS", target.Project, deploymentCommand(h.name, "deploy:status"))
 	}
 	retry := deploymentCommand(h.name, "deploy:unroute")

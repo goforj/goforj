@@ -156,7 +156,7 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 			status.rollbackCheckErr = err
 			status.rollingBack = pending.candidate != ""
 		}
-		mainRoute := status.Domain == "" || status.Ingress == "legacy Caddy" || strings.HasPrefix(status.Upstream, status.Project+"-web:")
+		mainRoute := status.Domain == "" || status.Ingress == "legacy Caddy" || strings.HasPrefix(status.Upstream, webAlias(status.Project)+":")
 		status.rollingBack = status.rollingBack || mainRoute && remote.record.pendingRollbackRelease(status.Services)
 		status.RollbackReason = status.rollbackReason(h, target)
 		if status.RollbackReason == "" && h.Active.Inputs != settingsDigest(remote.record.Environment, remote.record.Override, remote.record.Files) {
@@ -243,7 +243,7 @@ func (s *deploymentStatus) resolveRoute(endpoints ingressEndpoints) {
 			}
 		}
 		s.RouteState = endpoints.routeState(web)
-		if !strings.HasPrefix(s.Upstream, s.Project+"-web:") {
+		if !strings.HasPrefix(s.Upstream, webAlias(s.Project)+":") {
 			s.RouteState = "handoff"
 		}
 	} else if s.Ingress == "unavailable" {
@@ -414,7 +414,7 @@ func deploymentServices(raw string, apps []string) ([]serviceStatus, error) {
 
 // needsRouteRepair identifies routes that starting the Compose services alone cannot restore.
 func (s deploymentStatus) needsRouteRepair() bool {
-	return s.Domain != "" && s.Ingress != "legacy Caddy" && (s.RouteState == "disconnected" || !strings.HasPrefix(s.Upstream, s.Project+"-web:"))
+	return s.Domain != "" && s.Ingress != "legacy Caddy" && (s.RouteState == "disconnected" || !strings.HasPrefix(s.Upstream, webAlias(s.Project)+":"))
 }
 
 // rollbackReason avoids reading saved binaries when the live release already rules out rollback.
@@ -580,7 +580,7 @@ func (s *deploymentStatus) resolveAccess(host string, release deploymentRelease)
 	// Network membership alone cannot prove that the route reaches the saved listener.
 	if s.RouteState == "connected" && s.liveID != "" && s.liveID == release.ID {
 		port := manifest.Services[project.DefaultAppName].Environment["API_HTTP_PORT"]
-		if port != "" && s.Upstream != s.Project+"-web:"+port {
+		if port != "" && s.Upstream != webAlias(s.Project)+":"+port {
 			s.RouteState = "wrong-port"
 			s.routeHint = fmt.Sprintf("The App listens on port %s. Run %s to restore the route.", port, deploymentCommand(s.Target, "deploy"))
 		}

@@ -50,6 +50,35 @@ func TestHandoffEligibility(t *testing.T) {
 	}
 }
 
+// TestHandoffDNSBoundaries preserves overlap without giving distinct Projects the same temporary DNS label.
+func TestHandoffDNSBoundaries(t *testing.T) {
+	seen := make(map[string]bool)
+	for _, size := range []int{55, 56, 59, 60, 63, 64, 128} {
+		stack := handoffStack()
+		stack.Name = strings.Repeat("x", size)
+		name, label := stack.handoffIdentity()
+		if len(name) > 63 || !dnsLabel.MatchString(name) || label != "dev.goforj.handoff="+stack.Name || seen[name] {
+			t.Fatalf("invalid or shared handoff identity for %d characters: %q, %q", size, name, label)
+		}
+		seen[name] = true
+		again, _ := stack.handoffIdentity()
+		if name != again || (name == stack.Name+"-handoff") != (size <= 55) || !stack.canOverlap() {
+			t.Fatalf("unstable identity or incorrect overlap for %d characters: %q", size, name)
+		}
+		stack.Name = stack.Name[:size-1] + "y"
+		other, _ := stack.handoffIdentity()
+		if other == name {
+			t.Fatalf("Projects with a shared prefix reused %q", name)
+		}
+	}
+	stack := handoffStack()
+	stack.Name = strings.Repeat("x", 29) + "-" + strings.Repeat("y", 29)
+	name, _ := stack.handoffIdentity()
+	if !dnsLabel.MatchString(name) {
+		t.Fatalf("truncated prefix produced an invalid DNS label: %q", name)
+	}
+}
+
 // TestHandoffImages ensures independent services cannot overwrite one another's build or rollback tags.
 func TestHandoffImages(t *testing.T) {
 	stack := handoffStack()
@@ -141,6 +170,8 @@ esac`
 		wantErr           bool
 	}{
 		{"replace", "", normal, false},
+		{"long", "", normal, false},
+		{"rollback-long", "", strings.TrimSuffix(strings.Replace(normal, " start ", " reuse ", 1), " remove"), false},
 		{"replace", "edit-ready", "list find start find ready stop remove", true},
 		{"replace", "edit-drain", "list find start find ready switch drain recover", true},
 		{"multiple", "edit-siblings", "list find siblings untag", true},
@@ -209,12 +240,20 @@ esac`
 					t.Fatal(err)
 				}
 			}
-			write("docker", docker)
+			projectName := "shop"
+			if strings.Contains(tc.mode, "long") {
+				projectName = strings.Repeat("x", 128)
+			}
+			identity := deploymentStack{Name: projectName}
+			handoff, _ := identity.handoffIdentity()
+			fixture := strings.NewReplacer("shop.example.com", "shop.example.com", "shop-web", webAlias(projectName), "shop-handoff", handoff, "shop", projectName)
+			write("docker", fixture.Replace(docker))
 			if tc.mode == "override" {
 				write(deploymentDir+"/compose.override.yaml", "")
 			}
 			routes := `[{"project":"shop","domain":"shop.example.com","upstream":"shop-web:3000"}]`
-			previous := deploymentRelease{Daemon: "daemon", Project: "shop", Manifest: deploymentHeader + "services: {}", Binding: deploymentHeader, Inputs: fixtureReleaseInputs(t)}
+			previous := deploymentRelease{Daemon: "daemon", Project: projectName, Manifest: deploymentHeader + "services: {}", Binding: deploymentHeader, Inputs: fixtureReleaseInputs(t)}
+			routes = fixture.Replace(routes)
 			// Spare capacity exposes accidental in-place filtering of the historical App list.
 			apps := []string{"app", "worker", "scheduler", "untouched"}
 			if strings.Contains(tc.mode, "multiple") {
@@ -229,6 +268,7 @@ esac`
 			next.Manifest = deploymentHeader + "new"
 			t.Setenv("ROLLBACK_LABEL", next.rollbackLabel())
 			stack := handoffStack()
+			stack.Name = projectName
 			if strings.Contains(tc.mode, "multiple") {
 				stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true})
 				stack.addApp(descriptor.App{Name: "scheduler"}, project.Components{Scheduler: true})
@@ -253,7 +293,7 @@ esac`
 			switch tc.mode {
 			case "logfailure":
 				t.Setenv("LOGFAIL", "yes")
-			case "rollback", "rollback-multiple", "rollback-multiple-ports":
+			case "rollback", "rollback-long", "rollback-multiple", "rollback-multiple-ports":
 				stack.rollbackState = &rollbackSwitch{image: "forj.local/handoff:prepared"}
 			case "native":
 				stack.nativeProxy = true
@@ -296,6 +336,9 @@ esac`
 				return nil
 			})
 			log, _ := os.ReadFile("steps")
+			if err != nil && !tc.wantErr {
+				t.Fatalf("handoff failed after %s: %v", log, err)
+			}
 			if !slices.Equal(apps, []string{"app", "worker", "scheduler", "untouched"}) || !maps.Equal(previous.descriptors(), previousDescriptors) || !maps.Equal(next.descriptors(), nextDescriptors) {
 				t.Fatal("handoff mutated a release descriptor")
 			}

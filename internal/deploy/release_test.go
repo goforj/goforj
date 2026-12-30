@@ -218,7 +218,6 @@ func TestDeploymentRollbackStack(t *testing.T) {
 		t.Fatalf("rollback must still verify the compiled roles: %+v", s)
 	}
 	for _, edit := range []func(*deploymentRelease){
-		func(r *deploymentRelease) { r.Project = strings.Repeat("x", 128) },
 		func(r *deploymentRelease) { r.Domain = "" },
 		func(r *deploymentRelease) { r.Migrates = true },
 		func(r *deploymentRelease) { r.Manifest = "broken" },
@@ -383,6 +382,51 @@ esac`
 	r.Migrates = true
 	if got, err := r.pendingRollback(t.Context(), nil, "shop-handoff:3000", ""); got.candidate != "" || err != nil {
 		t.Fatalf("migration release accepted: %+v, %v", got, err)
+	}
+}
+
+// TestPendingRollbackDNSIdentity keeps interrupted switches discoverable after shortening the temporary DNS label.
+func TestPendingRollbackDNSIdentity(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	const docker = `#!/bin/sh
+case "$*" in
+"exec forj-ingress ingress list")
+ printf '[{"project":"%s","domain":"shop.test","upstream":"%s"}]' "$PROJECT" "$UPSTREAM";;
+"ps -q --no-trunc --filter name=^/$HANDOFF$ --filter label=dev.goforj.handoff=$PROJECT --filter label=$LABEL"|\
+"ps -aq --no-trunc --filter name=^/$HANDOFF$ --filter label=dev.goforj.handoff=$PROJECT --filter label=$LABEL") echo "$ID";;
+*) exit 2;;
+esac`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	id := strings.Repeat("a", 64)
+	t.Setenv("ID", id)
+	for _, size := range []int{55, 56, 59, 60, 128} {
+		release := deploymentRelease{Project: strings.Repeat("x", size), Domain: "shop.test", ID: id, Manifest: deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}
+		stack := release.rollbackStack()
+		if stack == nil {
+			t.Fatalf("lost rollback for %d characters", size)
+		}
+		name, _ := stack.handoffIdentity()
+		t.Setenv("PROJECT", release.Project)
+		t.Setenv("HANDOFF", name)
+		t.Setenv("LABEL", release.rollbackLabel())
+		for _, promoted := range []bool{false, true} {
+			upstream, liveID := name+":3000", ""
+			if promoted {
+				upstream, liveID = webAlias(release.Project)+":3000", id
+			}
+			t.Setenv("UPSTREAM", upstream)
+			pending, err := release.verifyRollbackRoute(t.Context(), nil, liveID)
+			if err != nil || pending.candidate != id || pending.promoted != promoted {
+				t.Fatalf("lost rollback identity for %d characters (promoted %t): %+v, %v", size, promoted, pending, err)
+			}
+		}
 	}
 }
 

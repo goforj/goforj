@@ -21,7 +21,7 @@ import (
 
 // canOverlap limits duplicate processes to a generated HTTP service with no background roles.
 func (s deploymentStack) canOverlap() bool {
-	if s.Domain == "" || s.legacyProxy || len(s.Name+"-handoff") > 128 || !slices.Equal(s.Roles[project.DefaultAppName].Roles, []string{"http"}) {
+	if s.Domain == "" || s.legacyProxy || !slices.Equal(s.Roles[project.DefaultAppName].Roles, []string{"http"}) {
 		return false
 	}
 	if len(s.Migrations) == 0 {
@@ -35,7 +35,7 @@ func (s deploymentStack) canOverlap() bool {
 
 // handoffIdentity keeps container creation and recovery scoped to the same Project.
 func (s deploymentStack) handoffIdentity() (string, string) {
-	return s.Name + "-handoff", "dev.goforj.handoff=" + s.Name
+	return ingressAlias(s.Name, "-handoff"), "dev.goforj.handoff=" + s.Name
 }
 
 // httpPort returns the default App's internal listener, independent of host port mappings.
@@ -346,7 +346,7 @@ func (s deploymentStack) replaceBehindHandoff(ctx context.Context, args []string
 	if err := s.proxyRoute(ctx, args, "publish"); err != nil {
 		return errors.Join(activationErr, fmt.Errorf("kept %s for HTTPS, retry %s: %w", name, s.handoffRetryCommand(), err))
 	}
-	if err := s.drainHandoff(ctx, args, s.Name+"-web"); err != nil {
+	if err := s.drainHandoff(ctx, args, webAlias(s.Name)); err != nil {
 		return errors.Join(activationErr, err)
 	}
 	if s.rollbackState != nil {

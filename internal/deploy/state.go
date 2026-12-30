@@ -383,7 +383,7 @@ func (h *hostDeployment) recoverPending(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if route.Domain != r.Domain || route.Upstream != h.project+"-web:"+stack.httpPort() {
+		if route.Domain != r.Domain || route.Upstream != webAlias(h.project)+":"+stack.httpPort() {
 			// Activation may have changed the listener before publishing the new route.
 			return nil
 		}

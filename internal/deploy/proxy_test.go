@@ -61,6 +61,24 @@ func TestDeploymentRoute(t *testing.T) {
 	}
 }
 
+// TestDeploymentRouteDNSBoundary keeps even the longest Compose project routable.
+func TestDeploymentRouteDNSBoundary(t *testing.T) {
+	for _, size := range []int{59, 60, 128} {
+		stack := handoffStack()
+		stack.Name = strings.Repeat("x", size)
+		if err := stack.route("shop.example.com"); err != nil {
+			t.Fatal(err)
+		}
+		aliases := stack.Services["app"]["networks"].(map[string]any)["ingress"].(map[string]any)["aliases"].([]string)
+		if len(aliases) != 1 || aliases[0] != webAlias(stack.Name) || !dnsLabel.MatchString(aliases[0]) || (aliases[0] == stack.Name+"-web") != (size <= 59) {
+			t.Fatalf("invalid web alias for %d characters: %q", size, aliases)
+		}
+		if aliases[0] == webAlias(stack.Name[:size-1]+"y") {
+			t.Fatalf("Projects with a shared prefix reused %q", aliases[0])
+		}
+	}
+}
+
 // TestDeploymentExternalIngress checks that changing ingress never changes credentials or worker visibility.
 func TestDeploymentExternalIngress(t *testing.T) {
 	stack := newDeploymentStack("shop-production")
@@ -96,7 +114,7 @@ func TestProxyRoutePublication(t *testing.T) {
 caddy() { test "$REJECT" != "true"; }
 ` + strings.ReplaceAll(proxyUpdate, "/data/", "./")
 	publish := func(project, domain string) error {
-		cmd := exec.Command("sh", "-ec", script, "route", project, domain, "3000", "publish")
+		cmd := exec.Command("sh", "-ec", script, "route", project, domain, webAlias(project)+":3000", "publish")
 		return cmd.Run()
 	}
 	t.Setenv("REJECT", "")

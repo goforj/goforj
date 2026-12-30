@@ -23,7 +23,7 @@ func (s deploymentStack) restoreRoute(ctx context.Context, args []string, observ
 	if err != nil {
 		return err
 	}
-	if upstream == s.Name+"-web:"+s.httpPort() {
+	if upstream == webAlias(s.Name)+":"+s.httpPort() {
 		return nil
 	}
 	if upstream != observed {
