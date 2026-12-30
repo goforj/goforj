@@ -120,6 +120,8 @@ Run `forj deploy:rollback` to restore the previous compatible release without re
 forj deploy:rollback
 ```
 
+If you press Ctrl+C or CI sends SIGTERM during activation, let the CLI finish cleanup. It can take up to three minutes to fetch and restart the last compatible release. The interrupted command still exits with an error. Check the live release with `forj deploy:status`. Force-killing the process can leave a lock behind.
+
 If deployment or rollback stops during HTTPS handoff, do not remove either App container. Run status and follow its retry command against the same target. GoForj keeps a temporary App available until it can verify readiness and route state. If rollback has completed and status reports only a stopped temporary container for removal, remove only that named container as directed.
 
 If the host is replaced, restore production settings, override inputs, App data volumes, and required Ingress state from private backups before deploying. Keep the original Compose project name. The host deployment volume contains release metadata but does not back up App data or restore a Docker daemon. A replacement daemon starts new history and cannot use the old host's rollback record.
