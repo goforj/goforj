@@ -21,6 +21,8 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 		"forj deploy --dry-run",
 		"forj deploy --dry-run --publish 9000:game:7000/udp",
 		"forj deploy --publish none",
+		"Withdrawn routes stay closed",
+		"forj backup:plan",
 		"Forwarding TCP to an HTTP port bypasses managed HTTPS",
 		"starts GoForj Ingress on ports 80 and 443",
 		"forj-ingress-data",

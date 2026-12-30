@@ -53,7 +53,7 @@ targets:
     ingress: external
 ```
 
-GoForj stores your selection in the user configuration directory, keyed by the resolved checkout path. It persists across terminals. Other clones and worktrees start in local development. `forj use production` selects the target for runtime commands such as `ps`, `logs`, `about`, and `down`. Commands that build or edit source, such as `build`, `dev`, and `make:controller`, stay local.
+GoForj stores your selection in the user configuration directory, keyed by the resolved checkout path. It persists across terminals. Other clones and worktrees start in local development. `forj use production` selects the target for runtime commands such as `ps`, `logs`, `about`, and `down`. Commands that build or edit source, such as `build`, `dev`, and `make:controller`, stay local. Framework `backup:*` commands use the checkout's database and storage configuration. Check it with `forj backup:plan` before making changes.
 
 ```sh
 forj use
@@ -63,7 +63,9 @@ forj use staging about
 forj use local
 ```
 
-Use `forj use staging about` to inspect staging once while production stays selected. One-off commands and `--target` use the destination in `deploy.yaml` directly. Review that file before running a deployment from another branch. CI ignores personal selections. For unattended changes to a configured deployment, name the target and pass `--no-interaction`. To bootstrap an unconfigured destination in automation, supply `--host` or commit a named Docker context first.
+Use `forj use staging about` to inspect staging once while production stays selected. Naming the selected target again, including with `--target production`, keeps the same Docker daemon check. Review `deploy.yaml` before running a deployment from another branch.
+
+CI ignores personal selections. For unattended changes to a configured deployment, name the target and pass `--no-interaction`. To bootstrap an unconfigured destination in automation, supply `--host` or commit a named Docker context first.
 
 ```sh
 forj use production --no-interaction restart
@@ -130,7 +132,7 @@ For an eligible HTTP-only default App, GoForj starts the replacement, checks rea
 
 Use `--ingress external` when an existing container proxy connects to the Project network. The App listens on its internal port, which deployment output reports. Use `--ingress loopback` for private host access. An existing managed domain stays public until you run `forj deploy:unroute`. This leaves the App running.
 
-Publish raw TCP or UDP ports with one `--publish` flag per mapping. The public listener uses all IPv4 interfaces. The App owns authentication and encryption for these connections. Published HTTP ports do not use managed HTTPS. An explicit list replaces the target's saved mappings. Use `none` to clear them. If your override customizes `forj-ports`, remove that service from the override in the same deployment. Keep `deploy.yaml` consistent with the mappings you want to use on future deploys.
+Publish raw TCP or UDP ports with one `--publish` flag per mapping. The public listener uses all IPv4 interfaces. The App owns authentication and encryption for these connections. Published HTTP ports do not use managed HTTPS. An explicit list replaces the target's saved mappings. Use `none` to clear them. If your override customizes `forj-ports`, remove that service from the override in the same deployment.
 
 ```sh
 forj deploy --target production \
@@ -138,6 +140,10 @@ forj deploy --target production \
   --publish 9001:7000/udp
 forj deploy --target production --publish none
 ```
+
+The host remembers each withdrawal across deployments and rollbacks. An old `deploy.yaml` in another checkout cannot reopen HTTPS or raw ports. To restore access, pass `--domain` for HTTPS or the complete `--publish` list for raw ports. The generated CI workflow passes `FORJ_DOMAIN` and `FORJ_PUBLISH` as explicit flags, so clear the corresponding variable before withdrawing a route.
+
+Keep `deploy.yaml` up to date for new hosts and offline previews. Check the live routes with `forj deploy:status --target production`.
 
 ## Deploy from CI or signed webhooks
 
