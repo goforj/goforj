@@ -65,7 +65,9 @@ forj use local
 
 `forj use` lists configured destinations offline. An asterisk (`*`) marks your selection. If you see `!`, review the destination and select it again or return to local development. Check the live release with `forj deploy:status`. Tab completion uses the checkout for target and App names. The running release determines which Apps can execute a command.
 
-Use `forj use staging about` to inspect staging once while production stays selected. Naming the selected target again, including with `--target production`, keeps the same Docker daemon check. Review `deploy.yaml` before running a deployment from another branch.
+Use `forj use staging about` to inspect staging once while production stays selected. If an App shares a name with a CLI command, put `--` before the App name. For example, `forj -- logs --help` shows help for the deployed App named `logs`. Use `forj use staging -- build about` to inspect an App named `build` on staging.
+
+Naming the selected target again, including with `--target production`, keeps the same Docker daemon check. Review `deploy.yaml` before deploying from another branch. If the file is missing, choosing a host still requires confirmation before replacing an existing or interrupted deployment.
 
 CI ignores personal selections and cannot set or clear them. For unattended changes, name the target and pass `--no-interaction`. For a first deployment in CI, supply `--host` or commit a named Docker context first.
 
@@ -108,7 +110,9 @@ The host stores deployment settings, saved Compose inputs, release metadata, and
 
 On the first source deployment, GoForj reads `deploy/<target>/.env` if it exists. Pass `--env-file` to use another complete settings file. If neither file exists, GoForj creates the settings and keeps them in the host deployment volume. Keep your input file private and back it up when you use one. Pass a complete replacement with `--env-file` when you change production settings. If a database volume already exists, restore its original password before deploying, even when you use a fresh checkout.
 
-For an existing PostgreSQL or MariaDB instance, supply `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD` in the production settings. Use an address reachable from the container. Prefix all five keys with `ADMIN_` for an App named `admin`. GoForj omits the local database service for that connection. The App and its migration read the same production settings.
+To use a different database in production, set `DB_DRIVER` to `sqlite`, `postgres` or `mysql` in the production settings. The App and its migration use the same driver. For example, to develop with SQLite and deploy with PostgreSQL, include `postgres` in the Project's `DB_SUPPORTED_DRIVERS`, run `forj generate --db` and set `DB_DRIVER=postgres` in the production file. For `--revision` builds, commit the supported driver list in `.env.example`. GoForj checks the drivers available in that revision. Switching drivers does not transfer data.
+
+For an existing PostgreSQL or MariaDB instance, also supply `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`. Use an address reachable from the container. GoForj omits the managed database service for that connection. For a named App, prefix its connection settings, including any driver override. For example, `admin` uses `ADMIN_DB_DRIVER`, `ADMIN_DB_HOST`, `ADMIN_DB_PORT`, `ADMIN_DB_DATABASE`, `ADMIN_DB_USERNAME` and `ADMIN_DB_PASSWORD`. This keeps its migrations separate from the default App's database.
 
 Run `forj deploy:rollback` to restore the previous compatible release without rebuilding source. First check that it can handle queued jobs and current data. GoForj refuses automatic rollback for releases with migrations. Recover those Apps with a compatible forward deployment or a separate database recovery plan.
 
@@ -144,13 +148,13 @@ forj deploy --target production \
 forj deploy --target production --publish none
 ```
 
-The host remembers each withdrawal across deployments and rollbacks. An old `deploy.yaml` in another checkout cannot reopen HTTPS or raw ports. To restore access, pass `--domain` for HTTPS or the complete `--publish` list for raw ports. The generated CI workflow passes `FORJ_DOMAIN` and `FORJ_PUBLISH` as explicit flags, so clear the corresponding variable before withdrawing a route.
+Once the host has a saved port list, omitting `--publish` reuses it. For example, after publishing TCP and UDP, deploy with only `--publish 9000:7000/tcp` to close UDP. A later deployment from a checkout that still lists both protocols keeps UDP closed. To restore access, pass `--domain` for HTTPS or the complete `--publish` list for raw ports. The generated CI workflow passes `FORJ_DOMAIN` and `FORJ_PUBLISH` as explicit flags, so clear the corresponding variable before withdrawing a route.
 
 Keep `deploy.yaml` up to date for new hosts and offline previews. Check the live routes with `forj deploy:status --target production`.
 
 ## Deploy from CI or signed webhooks
 
-Run `forj deploy:ci` to create `.github/workflows/forj-deploy.yml`. The command chooses the active target, the only shared target, or `production` for a new Project. Pass `--target` to choose another target. The default trigger waits for the named `CI` workflow to succeed on a push to `main`. The workflow must already listen for pushes on that branch.
+Run `forj deploy:ci` to create `.github/workflows/forj-deploy.yml`. The command chooses the active target, the only shared target, or `production` for a new Project. Pass `--target` to choose another target. The default trigger waits for the named `CI` workflow to succeed on a push to `main`. GoForj checks its push branch filters before writing the file. If the build only runs on `release/*`, choose a matching branch such as `--branch release/stable`.
 
 ```sh
 forj deploy:ci
