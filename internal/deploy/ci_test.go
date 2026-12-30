@@ -506,6 +506,17 @@ func TestDeploymentCITargetSelection(t *testing.T) {
 				t.Fatalf("Docker context settings are misleading: %s", output)
 			}
 			if tc.config == "" {
+				command := "forj deploy"
+				if tc.want == "staging" {
+					command = "forj deploy --target staging --host USER@HOST"
+				}
+				if !strings.Contains(output, "Create targets."+tc.want+" with "+command+"\n") {
+					t.Fatalf("first deploy needs a usable bootstrap command: %s", output)
+				}
+			} else if strings.Contains(output, "Create targets.") {
+				t.Fatalf("existing deployment asked to bootstrap again: %s", output)
+			}
+			if tc.config == "" {
 				if _, err := os.Stat("deploy.yaml"); !os.IsNotExist(err) {
 					t.Fatalf("generation wrote shared destinations: %v", err)
 				}

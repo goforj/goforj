@@ -40,9 +40,9 @@ Review and commit ` + deploymentWorkflowPath + `.
 Use a trusted self-hosted runner labeled forj-deploy and commit deploy.yaml with
 the selected destination. The target defaults to the active selection, the only
 shared target, or production for a new Project. Pass --target to choose explicitly.
-Optional GitHub environment variables for that target are FORJ_HOST
-for an explicit host, FORJ_DOMAIN for HTTPS, FORJ_INGRESS for the proxy mode and
-FORJ_PUBLISH for a list of TCP and UDP mappings.
+Set optional GitHub environment variables for that target. FORJ_HOST can
+change the SSH login at the same address. FORJ_DOMAIN, FORJ_INGRESS and
+FORJ_PUBLISH control HTTPS, proxy mode and TCP or UDP mappings.
 
 Production secrets and release history stay on the Docker host. A fresh runner
 does not need a copy of deploy/<target>/.env.`)
@@ -99,8 +99,7 @@ func (c *CICmd) Run(ctx context.Context) error {
 	if c.On == "success" {
 		console.Infof("Deploy after %q succeeds on a push to %s", c.Workflow, c.Branch)
 	}
-	console.Infof("Use a trusted self-hosted runner labeled forj-deploy with forj, Docker, build tools and SSH access")
-	console.Infof("For a new stack, run forj deploy --target %s first and commit deploy.yaml", c.Target)
+	console.Infof("Use a trusted self-hosted runner labeled forj-deploy with forj, Docker Compose and Project build tools")
 	printWorkflowSettings(os.Stdout, c.Target, destination.shared)
 	console.Infof("Review and commit %s to enable deployments", path)
 	return nil
@@ -113,12 +112,21 @@ func printWorkflowSettings(out io.Writer, name string, target targets.Target) {
 		host = target.Host
 	}
 	fmt.Fprintln(out, "\nGitHub environment · "+name)
-	if target.Context != "" {
+	switch {
+	case target.Context != "":
 		fmt.Fprintln(out, "  Commit deploy.yaml with targets."+name+".context")
 		fmt.Fprintln(out, "  Configure Docker context "+target.Context+" on the runner")
-	} else {
+	case target.Host != "":
 		fmt.Fprintln(out, "  Commit deploy.yaml with targets."+name+".host")
+		fmt.Fprintln(out, "  Give the runner SSH access to "+host)
 		fmt.Fprintln(out, "  Optional variable  FORJ_HOST            "+host)
+	default:
+		command := "forj deploy"
+		if name != "production" {
+			command += " --target " + name + " --host USER@HOST"
+		}
+		fmt.Fprintln(out, "  Create targets."+name+" with "+command)
+		fmt.Fprintln(out, "  Commit deploy.yaml and give the runner access to that destination")
 	}
 	if target.Domain != "" {
 		fmt.Fprintln(out, "  Optional variable  FORJ_DOMAIN          "+target.Domain)
