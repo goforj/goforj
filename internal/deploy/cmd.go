@@ -355,7 +355,7 @@ func (c Cmd) apply(ctx context.Context, plan *deploymentPlan, h *hostDeployment)
 	if c.Domain != "" {
 		deploymentProgress.Actionf("Preparing shared HTTPS for %s on ports 80 and 443", c.Domain)
 	}
-	if err := stack.prepareProxy(ctx, engine.args, engine.arch); err != nil {
+	if err := stack.prepareProxy(ctx, engine.args, engine.arch, history.Active.Domain); err != nil {
 		return err
 	}
 	if pending, err := history.Active.pendingWithdrawal(ctx, engine.args, stack.Domain); err != nil {

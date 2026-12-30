@@ -74,6 +74,53 @@ echo "$NETWORKS"`
 	}
 }
 
+// TestRestoreDrainsPreviousDomain ensures replacement cannot interrupt the last
+// requests for a withdrawn route, even when the operator selects a new domain.
+func TestRestoreDrainsPreviousDomain(t *testing.T) {
+	const docker = `"ps -a") echo "running forj-ingress go-v1" ;;
+"exec forj-ingress")
+ case "$4" in
+ health|check) ;;
+ list) echo "$ROUTES" ;;
+ drain) test "$FAIL_DRAIN" = no ;;
+ *) exit 9 ;;
+ esac ;;
+"network inspect") echo 'forj-ingress |shop' ;;`
+	for _, tc := range []struct {
+		name, previous, routes, fail string
+		drain                        bool
+	}{
+		{"first deployment", "", "[]", "no", false},
+		{"already serving", "shop.example.com", `[{"project":"shop","domain":"shop.example.com","upstream":"shop-web:3000"}]`, "no", false},
+		{"restore", "shop.example.com", "[]", "no", true},
+		{"change hostname", "old.example.com", "[]", "no", true},
+		{"still serving old requests", "old.example.com", "[]", "yes", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeHost(t, docker)
+			t.Setenv("ROUTES", tc.routes)
+			t.Setenv("FAIL_DRAIN", tc.fail)
+			stack := handoffStack()
+			stack.work = &releaseWork{target: "staging"}
+			err := stack.prepareProxy(t.Context(), nil, "amd64", tc.previous)
+			if (err != nil) != (tc.fail == "yes") || err != nil && !strings.Contains(err.Error(), "forj deploy:unroute --target staging") {
+				t.Fatalf("unexpected restore result: %v", err)
+			}
+			calls, err := os.ReadFile("docker.log")
+			if err != nil {
+				t.Fatal(err)
+			}
+			log := string(calls)
+			if strings.Contains(log, "ingress drain") != tc.drain || tc.drain && !strings.Contains(log, "ingress drain --domain "+tc.previous+"\n") {
+				t.Fatalf("wrong domain drained: %s", log)
+			}
+			if strings.Contains(log, "ingress check") != (tc.fail == "no") || stack.Domain != "shop.example.com" {
+				t.Fatalf("route prepared before draining or destination changed: %s", log)
+			}
+		})
+	}
+}
+
 // TestDeploymentHostRoute exercises a fresh runner and two Projects that share one proxy.
 func TestDeploymentHostRoute(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -129,7 +176,7 @@ esac`
 			t.Setenv("ROUTES", tc.routes)
 			t.Setenv("NETWORK", tc.network)
 			stack := newDeploymentStack("shop")
-			if err := stack.prepareProxy(t.Context(), args, "arm64"); (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+			if err := stack.prepareProxy(t.Context(), args, "arm64", ""); (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("wanted %q, got %v", tc.want, err)
 			}
 		})
@@ -146,14 +193,16 @@ esac`
 	}
 	stack := handoffStack()
 	stack.Domain = "different.example.com"
-	if err := stack.prepareProxy(t.Context(), args, "arm64"); err == nil || !strings.Contains(err.Error(), "shop.example.com") {
+	if err := stack.prepareProxy(t.Context(), args, "arm64", ""); err == nil || !strings.Contains(err.Error(), "shop.example.com") {
 		t.Fatalf("unexpected domain replacement: %v", err)
 	}
-	if err := checkProjectRoute(t.Context(), args, "shop", "shop.example.com", "staging", false); err != nil {
+	stack.Domain = "shop.example.com"
+	if err := stack.checkProjectRoute(t.Context(), args, "staging", stack.Domain); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("ROUTES", "shop.example.com {")
-	if err := checkProjectRoute(t.Context(), args, "shop", "shop.example.com", "staging", true); err != nil {
+	stack.legacyProxy = true
+	if err := stack.checkProjectRoute(t.Context(), args, "staging", stack.Domain); err != nil {
 		t.Fatal(err)
 	}
 }

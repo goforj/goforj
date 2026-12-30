@@ -370,7 +370,7 @@ esac`
 			}
 			stack := handoffStack()
 			stack.Name = "shop-production"
-			err := stack.prepareProxy(t.Context(), nil, "amd64")
+			err := stack.prepareProxy(t.Context(), nil, "amd64", "")
 			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("expected %q: %v", tc.want, err)
 			}
@@ -468,7 +468,7 @@ esac`
 	defer cancel()
 	stack := handoffStack()
 	done := make(chan error, 1)
-	go func() { done <- stack.prepareProxy(ctx, nil, "amd64") }()
+	go func() { done <- stack.prepareProxy(ctx, nil, "amd64", "") }()
 	// Cancel the probe itself, even on a busy runner where Docker discovery
 	// takes longer than an arbitrary timeout.
 	deadline := time.After(10 * time.Second)
@@ -567,7 +567,7 @@ esac`
 			}
 			stack := handoffStack()
 			stack.Name, stack.Ingress = "shop-production", "native"
-			err := stack.prepareProxy(t.Context(), nil, "amd64")
+			err := stack.prepareProxy(t.Context(), nil, "amd64", "")
 			if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %q, got %v", tc.want, err)
 			}
@@ -671,7 +671,7 @@ esac`
 			}
 			stack := handoffStack()
 			stack.Name, stack.Ingress = "shop-production", tc.target
-			err := stack.prepareProxy(t.Context(), []string{"--host", "ssh://ops@lab"}, "arm64")
+			err := stack.prepareProxy(t.Context(), []string{"--host", "ssh://ops@lab"}, "arm64", "")
 			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %q, got %v", tc.want, err)
 			}
@@ -781,7 +781,7 @@ esac`
 			}
 			stack := handoffStack()
 			stack.Name = "shop-production"
-			err := stack.prepareProxy(t.Context(), nil, "amd64")
+			err := stack.prepareProxy(t.Context(), nil, "amd64", "")
 			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %s: %v", tc.want, err)
 			}

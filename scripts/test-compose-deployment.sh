@@ -797,6 +797,14 @@ YAML
       exit 1
     fi
     grep -Fq 'Retry forj deploy:unroute' "$work/draining.log" || { cat "$work/draining.log" >&2; exit 1; }
+    # Reopening the domain cannot bypass a drain left unfinished by unroute.
+    printf 'REAL_DOCKER=%q\nFAIL_DRAIN=1\nCOUNTER=%q\n' "$real_docker" "$work/restore-count" >"$work/drain/fixture"
+    if PATH="$work/drain:$PATH" source_deploy "${https[@]}" --json >"$work/reopen.json" 2>"$work/reopen.log"; then
+      echo "Unexpectedly restored HTTPS while the previous requests were draining." >&2
+      exit 1
+    fi
+    grep -Fq 'fixture: interrupted drain' "$work/reopen.log" || { cat "$work/reopen.log" >&2; exit 1; }
+    grep -Fq 'Retry forj deploy:unroute --target production' "$work/reopen.log"
   fi
 elif ! $sqlite; then
   # Take ownership back from the simulated CI runner before removing its route.

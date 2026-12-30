@@ -131,12 +131,14 @@ func checkPrivateRoute(ctx context.Context, args []string, project, target strin
 		}
 		return fmt.Errorf("cannot check HTTPS for %s while %s is stopped. Start the proxy and retry", project, proxy.name)
 	}
-	return checkProjectRoute(ctx, args, project, "", target, proxy.name == legacyProxyContainer)
+	stack := deploymentStack{Name: project, legacyProxy: proxy.name == legacyProxyContainer}
+	return stack.checkProjectRoute(ctx, args, target, "")
 }
 
 // checkProjectRoute requires explicit withdrawal before changing a live hostname.
-func checkProjectRoute(ctx context.Context, args []string, project, domain, target string, legacy bool) error {
-	if legacy {
+func (s deploymentStack) checkProjectRoute(ctx context.Context, args []string, target, previousDomain string) error {
+	project, domain := s.Name, s.Domain
+	if s.legacyProxy {
 		const read = `file="/data/routes/$1.caddy"; if [ -f "$file" ]; then head -n 1 "$file"; fi`
 		first, err := proxyDocker(ctx, args, "exec", legacyProxyContainer, "sh", "-ec", read, "route", project)
 		if err != nil || first == "" {
@@ -158,6 +160,14 @@ func checkProjectRoute(ctx context.Context, args []string, project, domain, targ
 	live := route.Domain
 	if live != "" && live != domain {
 		return fmt.Errorf("%s already serves https://%s. Set FORJ_DOMAIN=%s in CI or run %s --domain %s from the Project root. To remove HTTPS, run %s from a Project checkout targeting this host", project, live, live, deploymentCommand(target, "deploy"), live, deploymentCommand(target, "deploy:unroute"))
+	}
+	// An interrupted withdrawal can leave requests in flight after the route
+	// disappears. Without an upstream, replacement skips the normal handoff.
+	if live == "" && previousDomain != "" {
+		previous := deploymentStack{Domain: previousDomain, nativeProxy: s.nativeProxy}
+		if err := previous.drainIngress(ctx, args); err != nil {
+			return fmt.Errorf("HTTPS for %s is still draining. Retry %s after active requests finish: %w", previousDomain, deploymentCommand(target, "deploy:unroute"), err)
+		}
 	}
 	return nil
 }
