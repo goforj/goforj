@@ -772,7 +772,7 @@ if [[ "$owner" == go-v1 ]]; then
   forj use production --no-interaction up
   test "$(docker exec "$issuer" curl --max-time 5 -fsS http://forj-ports:9000/api/v1/hello)" = 'Hello, World!'
   docker network disconnect "${project}_ports" "$issuer"
-  rm "$bundle/compose.override.yaml"
+  : >"$bundle/compose.override.yaml"
   source_deploy --publish none --json >"$work/private.json"
   test "$(docker exec "$edge" ingress list)" = '[]'
   echo "Verified independent HTTPS and TCP withdrawal."

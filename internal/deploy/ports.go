@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 
 	"goforj.dev/command"
 	"goforj.dev/project"
+	"gopkg.in/yaml.v3"
 )
 
 const portProxyService = "forj-ports"
@@ -106,6 +108,27 @@ func (l deploymentListeners) print(w io.Writer) {
 		proto, port, _ := strings.Cut(key, ":")
 		fmt.Fprintf(w, "  %-10s %s -> %s via GoForj Ingress\n", strings.ToUpper(proto), port, l[key])
 	}
+}
+
+// configurePorts catches a dangling override before a withdrawal can stage a
+// release whose generated Compose file no longer defines the port proxy.
+func (p deploymentPlan) configurePorts(specs []string) error {
+	if p.override && slices.Equal(specs, []string{"none"}) {
+		raw, err := os.ReadFile(filepath.Join(p.work.directory(), "compose.override.yaml"))
+		if err != nil {
+			return err
+		}
+		var override struct {
+			Services map[string]yaml.Node
+		}
+		if err := yaml.Unmarshal(raw, &override); err != nil {
+			return fmt.Errorf("read compose.override.yaml: %w", err)
+		}
+		if _, found := override.Services[portProxyService]; found {
+			return fmt.Errorf("remove %s from deploy/%s/compose.override.yaml before using --publish none. To clear the entire saved override, deploy an empty file at that path", portProxyService, p.targetName)
+		}
+	}
+	return p.publishPorts(specs)
 }
 
 // publishPorts gives each Project its own bindings so adding a port never recreates the host's HTTPS proxy.

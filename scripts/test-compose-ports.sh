@@ -311,6 +311,9 @@ app_key >"$work/fresh.key"
 cmp "$work/first.key" "$work/fresh.key"
 
 rm deploy/production/compose.override.yaml
+expect_refusal 'remove forj-ports from deploy/production/compose.override.yaml' first_deploy --publish none
+probe_ports 2
+: >deploy/production/compose.override.yaml
 first_deploy --publish none --json >"$work/private"
 forj deploy:status --target production --json >"$work/status"
 if grep -q '"listeners"' "$work/status" "$work/private"; then

@@ -66,7 +66,7 @@ func (c *RenderCmd) Run(ctx context.Context) error {
 		return err
 	}
 	plan.configureIngress(c.Ingress)
-	if err := plan.publishPorts(c.Publish); err != nil {
+	if err := plan.configurePorts(c.Publish); err != nil {
 		return err
 	}
 	plan.reportChanges()
@@ -189,7 +189,7 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 		if err := preview.route(c.Domain); err != nil {
 			return err
 		}
-		if err := preview.publishPorts(c.Publish); err != nil {
+		if err := preview.configurePorts(c.Publish); err != nil {
 			return err
 		}
 		if c.DryRun {
@@ -273,7 +273,7 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	if err := plan.route(c.Domain); err != nil {
 		return err
 	}
-	if err := plan.publishPorts(c.Publish); err != nil {
+	if err := plan.configurePorts(c.Publish); err != nil {
 		return err
 	}
 	plan.reportChanges()

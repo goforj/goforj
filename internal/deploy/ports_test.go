@@ -432,3 +432,28 @@ esac
 		}
 	}
 }
+
+// TestPortWithdrawalOverride verifies the operator can correct a retained
+// proxy override before a failed deployment changes host history.
+func TestPortWithdrawalOverride(t *testing.T) {
+	for _, tc := range []struct{ input, hint string }{
+		{"missing", "compose.override.yaml"},
+		{"services: [", "read compose.override.yaml"},
+		{"services: {forj-ports: {ports: !reset []}}", "remove forj-ports from deploy/staging/compose.override.yaml"},
+		{"services: {app: {restart: always}}", ""},
+		{"", ""},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			stack := newDeploymentStack("shop-staging")
+			stack.work = &releaseWork{dir: t.TempDir()}
+			plan := deploymentPlan{deploymentStack: &stack, targetName: "staging", override: true}
+			if tc.input != "missing" {
+				writeOverrideInput(t, stack.work.dir, "compose.override.yaml", tc.input)
+			}
+			err := plan.configurePorts([]string{"none"})
+			if tc.hint == "" && err != nil || tc.hint != "" && (err == nil || !strings.Contains(err.Error(), tc.hint)) {
+				t.Fatalf("withdrawal error %v, want %q", err, tc.hint)
+			}
+		})
+	}
+}
