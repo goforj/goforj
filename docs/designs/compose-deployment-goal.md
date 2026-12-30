@@ -4,6 +4,20 @@ A developer with a working GoForj Project and SSH access to a supported Linux ho
 
 The CLI registers the deployment commands in [the command list](../../internal/forj/root_cmd.go). [The deploy package](../../internal/deploy) owns planning, release history, routing and command dispatch for running Apps. Development and production use the same [Compose templates](../../internal/compose/development.go) and [App and service descriptions](../../internal/descriptor/descriptor.go).
 
+## Independent deployments and recovery
+
+Developer A deploys a Project. CI updates it from an independent clone. Delete both checkouts and their local configuration. Developer B clones the repository, selects production, inspects the running App and restores the first release. The other Project on the host must stay online. Only Git, the CLI and authorized access to the host pass between operators.
+
+The original Compose prototype at `21f8aa99` cannot pass this test. It saves release history in the checkout and requires a copy of the original production environment. The prototype results below establish a baseline for the existing features.
+
+- [ ] Keep the deployment state, production settings and rollback artifacts on the Docker host. Check daemon identity, concurrent activation and interrupted writes.
+- [ ] Share named targets through a minimal `deploy.yaml`. Keep the active selection private to each user and Project.
+- [ ] Run source commands locally and route runtime commands to the selected target. Remove the custom console. Confirm destructive operations and refuse missing or changed destinations.
+- [ ] Verify the independent checkout test on the lab host. Run the CI and webhook paths without copying release files between operators.
+- [ ] Verify multiple Projects behind one ingress, portable Compose, migrations, private services and TCP and UDP publishing.
+- [ ] Record independent reviews of correctness, safety, performance and the developer workflow. Resolve findings and repeat the affected checks.
+- [ ] Update CLI help, Atlas, guides, examples and PR #453. Keep the PR open for the maintainer.
+
 ## Measure the developer experience
 
 - Start with a clean checkout. Count commands, prompts, manual edits, external prerequisites and recovery steps. Record the transcript with secrets removed. Repeat after every change to the default workflow.
@@ -12,7 +26,7 @@ The CLI registers the deployment commands in [the command list](../../internal/f
 - Repeat with one command and zero prompts. A no-change deploy keeps healthy services running. CI uses the same plan and returns actionable errors for missing inputs. Keep JSON output and exit codes usable by tools.
 - Preserve the development workflow. On a bound host, use `forj up`, `forj ps`, `forj logs`, `forj about` and `forj admin about`. Explicit remote selection must reach the same deployed revision. An unavailable deployment must fail closed.
 
-## Delivery checklist
+## Original Compose delivery checklist
 
 The [prototype guide](../context/compose-deployment.md) describes current behavior. Keep this checklist current with commit references and reproducible evidence. Complete each item through its normal user entry point.
 
