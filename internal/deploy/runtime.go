@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"goforj.dev/internal/compose"
 	"goforj.dev/internal/deploy/hoststate"
@@ -88,6 +89,32 @@ func (d composeDeployment) inspectCommand(ctx context.Context, argv []string, ma
 	d.savedManifest = string(body)
 	base := []string{"compose", "--project-name", d.Project, "--env-file", os.DevNull, "--file", "-"}
 	return d.docker(ctx, append(base, argv...)...), nil
+}
+
+// serviceControlManifest keeps start and restart from implicitly rerunning a
+// completed migration. The App still waits for its database, and Compose can
+// still resolve operator overrides or an explicitly named migration service.
+func serviceControlManifest(manifest []byte, migrations []string) (string, error) {
+	var doc struct {
+		Services map[string]map[string]any
+		Other    map[string]any `yaml:",inline"`
+	}
+	if err := yaml.Unmarshal(manifest, &doc); err != nil {
+		return "", fmt.Errorf("read generated services: %w", err)
+	}
+	for _, name := range migrations {
+		app, ok := strings.CutPrefix(name, "migrate_")
+		service, migration := doc.Services[app], doc.Services[name]
+		if !ok || service == nil || migration == nil {
+			return "", fmt.Errorf("cannot identify the App and migration service for %q in the generated Compose file", name)
+		}
+		delete(service, "depends_on")
+		if deps, ok := migration["depends_on"]; ok {
+			service["depends_on"] = deps
+		}
+	}
+	data, err := yaml.Marshal(doc)
+	return string(data), err
 }
 
 // mutate keeps the lock through Docker execution and rechecks after a prompt.

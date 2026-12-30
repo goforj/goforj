@@ -234,8 +234,8 @@ func (h *hostDeployment) lock(ctx context.Context) (func() error, error) {
 	return unlock, nil
 }
 
-// checkLockedState uses the staged binding for interrupted releases. The next
-// checkout can have a different set of Apps or no database at all.
+// checkLockedState protects migrations started by either the active or staged
+// release, even when the next checkout drops or renames their services.
 func (h *hostDeployment) checkLockedState(ctx context.Context) error {
 	raw, err := h.store.Load(ctx)
 	if err != nil {
@@ -244,13 +244,27 @@ func (h *hostDeployment) checkLockedState(ctx context.Context) error {
 	if sha256.Sum256(raw) != h.snapshot {
 		return fmt.Errorf("another operator changed this deployment. Review %s and retry", deploymentCommand(h.name, "deploy:status"))
 	}
-	pending := h.record.Pending
-	if pending == nil || !pending.Release.Migrates {
-		return nil
+	type savedRelease struct {
+		name    string
+		release deploymentRelease
 	}
-	binding, err := compose.ParseBinding([]byte(pending.Release.Binding))
-	if err != nil {
-		return fmt.Errorf("read pending migration services: %w", err)
+	releases := []savedRelease{{name: "active", release: h.record.History.Active}}
+	if pending := h.record.Pending; pending != nil {
+		releases = append(releases, savedRelease{name: "pending", release: pending.Release})
+	}
+	binding := compose.Binding{Project: h.project}
+	for _, saved := range releases {
+		if !saved.release.Migrates {
+			continue
+		}
+		b, err := compose.ParseBinding([]byte(saved.release.Binding))
+		if err != nil {
+			return fmt.Errorf("read %s migration services: %w", saved.name, err)
+		}
+		binding.Migrations = append(binding.Migrations, b.Migrations...)
+	}
+	if len(binding.Migrations) == 0 {
+		return nil
 	}
 	_, err = inspectForMutation(ctx, h.engine.args, binding)
 	return err

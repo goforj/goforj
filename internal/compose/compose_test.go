@@ -10,6 +10,32 @@ import (
 	"testing"
 )
 
+// TestRuntimeServices keeps override services and rejects an empty Compose selection.
+func TestRuntimeServices(t *testing.T) {
+	services := []string{"db", "prepare", "api", "worker", "seed"}
+	names, err := RuntimeServices(services, []string{"prepare", "seed"})
+	if err != nil || !slices.Equal(names, []string{"db", "api", "worker"}) {
+		t.Fatalf("runtime services %v, %v", names, err)
+	}
+	if _, err := RuntimeServices(services, services); err == nil {
+		t.Fatal("an empty selection would run every migration")
+	}
+}
+
+// TestMigrationPlanSelection ensures invalid services cannot trigger a build or an unrestricted up.
+func TestMigrationPlanSelection(t *testing.T) {
+	for _, tc := range []struct{ name, enabled, want string }{
+		{"migrate", "app", "unavailable"},
+		{"--help", "app --help", "unavailable"},
+		{"migrate", "migrate", "no runtime services"},
+	} {
+		args, err := (MigrationPlan{}).Prepare([]string{tc.name}, strings.Fields(tc.enabled))
+		if args != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("migration %s in %s returned %q, %v", tc.name, tc.enabled, args, err)
+		}
+	}
+}
+
 // TestFileEnvironment limits file precedence to the exact placeholders the generator owns.
 func TestFileEnvironment(t *testing.T) {
 	t.Chdir(t.TempDir())

@@ -19,14 +19,9 @@ type MigrationPlan struct {
 	Run           func(*exec.Cmd) error
 }
 
-// Prepare builds the release and finishes migrations while the current App is still serving.
-// The caller can check readiness before using the returned arguments to replace runtime services.
-func (plan MigrationPlan) Prepare(migrations, enabled []string) ([]string, error) {
-	for _, migration := range migrations {
-		if strings.HasPrefix(migration, "-") || !slices.Contains(enabled, migration) {
-			return nil, fmt.Errorf("migration service %q is unavailable", migration)
-		}
-	}
+// RuntimeServices excludes one-shot migrations. An empty selection would tell
+// Compose to operate on every service, including completed migrations.
+func RuntimeServices(enabled, migrations []string) ([]string, error) {
 	var runtime []string
 	for _, name := range enabled {
 		if !slices.Contains(migrations, name) {
@@ -36,6 +31,21 @@ func (plan MigrationPlan) Prepare(migrations, enabled []string) ([]string, error
 	if len(runtime) == 0 {
 		return nil, errors.New("no runtime services selected")
 	}
+	return runtime, nil
+}
+
+// Prepare builds the release and finishes migrations while the current App is still serving.
+// The caller can check readiness before using the returned arguments to replace runtime services.
+func (plan MigrationPlan) Prepare(migrations, enabled []string) ([]string, error) {
+	for _, migration := range migrations {
+		if strings.HasPrefix(migration, "-") || !slices.Contains(enabled, migration) {
+			return nil, fmt.Errorf("migration service %q is unavailable", migration)
+		}
+	}
+	runtime, err := RuntimeServices(enabled, migrations)
+	if err != nil {
+		return nil, err
+	}
 	run := func(args ...string) error { return plan.Run(plan.Compose(args...)) }
 	if err := run(append([]string{"build"}, plan.BuildServices...)...); err != nil {
 		return nil, fmt.Errorf("build release: %w", err)
@@ -44,7 +54,7 @@ func (plan MigrationPlan) Prepare(migrations, enabled []string) ([]string, error
 		if err := plan.Inputs.CheckEnvironment(); err != nil {
 			return nil, err
 		}
-		// Compose start needs the completed service container after a stop.
+		// Each attempt needs a fresh exit status even when the App binary is unchanged.
 		if err := run("up", "--detach", "--no-build", "--force-recreate", migration); err != nil {
 			return nil, fmt.Errorf("start migration %s: %w", migration, err)
 		}

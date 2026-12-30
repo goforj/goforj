@@ -419,6 +419,13 @@ func (d composeDeployment) command(ctx context.Context, args []string) (*exec.Cm
 		d.inputs = inputs
 		if inputs.Manifest != "" {
 			d.savedManifest = inputs.Manifest
+			manifest = []byte(inputs.Manifest)
+		}
+		if d.controlsRuntime(args[0]) {
+			d.savedManifest, err = serviceControlManifest(manifest, d.Migrations)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	if d.savedManifest != "" {
@@ -483,10 +490,16 @@ func withdrawBundlePorts(args []string) bool {
 	return slices.Equal(args, []string{"deploy", "--publish", "none"}) || slices.Equal(args, []string{"deploy", "--publish=none"})
 }
 
+// controlsRuntime limits start and restart to existing services without changing custom Compose bindings.
+func (d composeDeployment) controlsRuntime(op string) bool {
+	return d.generated && len(d.Migrations) > 0 && (op == "start" || op == "restart")
+}
+
 // lifecycle keeps project selection and volume ownership under the deployment's control.
 func (d composeDeployment) lifecycle(ctx context.Context, base, args []string) (*exec.Cmd, error) {
 	migrate := args[0] == "deploy" && len(d.Migrations) > 0
-	if migrate || d.withdrawPorts && len(d.Files) > 1 {
+	allRuntime := len(args) == 1 && d.controlsRuntime(args[0])
+	if migrate || allRuntime || d.withdrawPorts && len(d.Files) > 1 {
 		services, err := d.docker(ctx, append(base, "config", "--services")...).Output()
 		if err != nil {
 			return nil, fmt.Errorf("inspect deployment services: %w", err)
@@ -497,6 +510,13 @@ func (d composeDeployment) lifecycle(ctx context.Context, base, args []string) (
 		}
 		if migrate {
 			return d.migrateBeforeReplace(ctx, base, enabled)
+		}
+		if allRuntime {
+			names, err := compose.RuntimeServices(enabled, d.Migrations)
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, names...)
 		}
 	}
 	switch args[0] {
