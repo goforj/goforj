@@ -106,6 +106,12 @@ func (r deploymentRelease) summary() releaseStatus {
 	return releaseStatus{ID: fmt.Sprintf("%x", digest[:6]), Revision: r.Revision, DeployedAt: r.DeployedAt}
 }
 
+// firstReleaseHint keeps inspection on the staged target, even when another one is selected.
+func (h *hostDeployment) firstReleaseHint() string {
+	prefix := runtimePrefix(h.name)
+	return fmt.Sprintf("Inspect services with %s ps -a and logs with %s logs --tail 30 before retrying %s", prefix, prefix, deploymentCommand(h.name, "deploy"))
+}
+
 // Run checks daemon identity before comparing host-owned history with live services.
 func (c *StatusCmd) Run(ctx context.Context) error {
 	if c.JSON && c.Logs {
@@ -119,7 +125,7 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 	}
 	h := remote.record.History
 	if h.Active.Project == "" {
-		return fmt.Errorf("unfinished first deployment for %s on %s. Retry %s", remote.project, remote.label(), deploymentCommand(remote.name, "deploy"))
+		return fmt.Errorf("unfinished first deployment for %s on %s. %s", remote.project, remote.label(), remote.firstReleaseHint())
 	}
 	target, args, host := remote.pinnedTarget(), remote.engine.args, remote.label()
 	status := deploymentStatus{Target: remote.name, SchemaVersion: 1, Project: target.Project, Host: host, Domain: target.Domain, Ingress: target.Ingress, Current: h.Active.summary()}
@@ -150,7 +156,9 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 		live = h.Previous
 	}
 	status.resolveAccess(target.Host, live)
-	if status.Previous != nil {
+	if remote.record.pendingMigration() {
+		status.RollbackReason = "disabled while a deployment with migrations is unfinished"
+	} else if status.Previous != nil {
 		if remote.record.Override == nil && (status.needsRouteRepair() || status.liveID != "" && status.liveID == h.Previous.ID) {
 			pending, err := h.Previous.pendingRollback(ctx, args, status.Upstream, status.liveID)
 			status.rollbackCheckErr = err
@@ -175,6 +183,9 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 		return json.NewEncoder(os.Stdout).Encode(status)
 	}
 	status.print(os.Stdout, h.Active.runtimeServices())
+	if p := remote.record.Pending; p != nil && !p.Rollback {
+		fmt.Printf("Pending  %.12s  Check %s ps -a before retrying %s\n", p.Release.ID, runtimePrefix(remote.name), deploymentCommand(remote.name, "deploy"))
+	}
 	if c.Logs {
 		for _, svc := range status.Services {
 			if svc.ID == "" {

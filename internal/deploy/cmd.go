@@ -286,9 +286,6 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	if err := c.apply(ctx, plan, h); err != nil {
 		return err
 	}
-	if err := h.remember(ctx, *c); err != nil {
-		return fmt.Errorf("deployment is running but the target was not recorded: %w", err)
-	}
 	return c.report(ctx, plan, h)
 }
 
@@ -376,8 +373,20 @@ func (c Cmd) apply(ctx context.Context, plan *deploymentPlan, h *hostDeployment)
 	if err := h.stage(ctx, pendingRelease{Release: release, WithdrawPorts: slices.Equal(c.Publish, []string{"none"})}); err != nil {
 		return err
 	}
+	return c.activateStaged(ctx, stack, h, history)
+}
+
+// activateStaged records the destination before the first migration can fail.
+// The host already owns the release, so ordinary inspection commands can find it.
+func (c Cmd) activateStaged(ctx context.Context, stack *deploymentStack, h *hostDeployment, history deploymentHistory) error {
+	if err := h.remember(ctx, c); err != nil {
+		return fmt.Errorf("release staged but the target was not recorded. Check deploy.yaml before retrying: %w", err)
+	}
 	deploymentProgress.Actionf("Starting %s", stack.Name)
-	if err := history.deploy(ctx, engine.args, stack, release, c.Verbose, h.work.runOnHost(c.Host, c.Verbose)); err != nil {
+	if err := history.deploy(ctx, h.engine.args, stack, h.record.Pending.Release, c.Verbose, h.work.runOnHost(c.Host, c.Verbose)); err != nil {
+		if h.configured && history.Active.Project == "" {
+			return fmt.Errorf("%w\n%s", err, h.firstReleaseHint())
+		}
 		return err
 	}
 	return h.finish(ctx)

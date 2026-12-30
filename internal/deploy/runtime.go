@@ -41,7 +41,10 @@ func operationWarning(app string, argv []string) string {
 func (h *hostDeployment) runtime(ctx context.Context, d selectedDeployment, out io.Writer) (*exec.Cmd, error) {
 	r := h.record.History.Active
 	if r.Project == "" {
-		return nil, fmt.Errorf("no completed release on this host. Retry %s", deploymentCommand(h.name, "deploy"))
+		if h.record.Pending == nil || (d.args[0] != "ps" && d.args[0] != "logs") {
+			return nil, fmt.Errorf("no completed release on this host. %s", h.firstReleaseHint())
+		}
+		r = h.record.Pending.Release
 	}
 	binding, err := compose.ParseBinding([]byte(r.Binding))
 	if err != nil {
@@ -64,14 +67,19 @@ func (h *hostDeployment) runtime(ctx context.Context, d selectedDeployment, out 
 	if app != "" {
 		return d.execApp(ctx, app, argv, &r)
 	}
-	return d.inspectCommand(ctx, argv, r.Manifest, h.record.Override)
+	return d.inspectCommand(ctx, argv, h.record)
 }
 
 // inspectCommand gives Compose the service names needed by ps and logs filters
 // without resolving build paths, private env files or the development Compose file.
-func (d composeDeployment) inspectCommand(ctx context.Context, argv []string, manifest string, override []byte) (*exec.Cmd, error) {
+func (d composeDeployment) inspectCommand(ctx context.Context, argv []string, record hostRecord) (*exec.Cmd, error) {
+	documents := [][]byte{[]byte(record.History.Active.Manifest), record.Override}
+	if p := record.Pending; p != nil {
+		// A newly added service can fail before it appears in the active release.
+		documents = append(documents, []byte(p.Release.Manifest), p.Override)
+	}
 	services := make(map[string]map[string]string)
-	for _, body := range [][]byte{[]byte(manifest), override} {
+	for _, body := range documents {
 		var doc struct {
 			Services map[string]yaml.Node `yaml:"services"`
 		}

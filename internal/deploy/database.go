@@ -47,7 +47,7 @@ func (s *deploymentStack) database(name string, c project.Components, requiremen
 	}
 	driver := requirement.Driver
 	service := "database_" + name
-	key := "FORJ_" + project.AppEnvironmentPrefix("app-"+name) + "_DB_PASSWORD"
+	key := managedPasswordKey(name)
 	password := compose.FileValue(key)
 	db, err := databaseService(driver, service, password)
 	if err != nil {
@@ -67,6 +67,33 @@ func (s *deploymentStack) database(name string, c project.Components, requiremen
 	env["DB_PASSWORD"] = password
 	pinAppDatabase(name, env)
 	return nil
+}
+
+// managedPasswordKey ties a managed volume to the same private setting across deployments.
+func managedPasswordKey(app string) string {
+	return "FORJ_" + project.AppEnvironmentPrefix("app-"+app) + "_DB_PASSWORD"
+}
+
+// retryDatabaseSettings recovers credentials for volumes initialized before a
+// failed migration. Only newly introduced managed passwords can cross over.
+// The failed release's other settings must never replace the active ones.
+func (s hostRecord) retryDatabaseSettings(env []byte) []byte {
+	p := s.Pending
+	if p == nil || p.Rollback || !p.Release.Migrates {
+		return env
+	}
+	lines := strings.Split(string(env), "\n")
+	current := envfile.Values(lines)
+	active := envfile.Values(strings.Split(string(s.Environment), "\n"))
+	staged := envfile.Values(strings.Split(string(p.Environment), "\n"))
+	for _, app := range p.Release.Apps {
+		key := managedPasswordKey(app)
+		if current[key] != "" || active[key] != "" || staged[key] == "" || !strings.Contains(p.Release.Manifest, compose.FileValue(key)) {
+			continue
+		}
+		lines = envfile.SetFinal(lines, key, envfile.EncodeValue(staged[key]))
+	}
+	return []byte(strings.Join(lines, "\n"))
 }
 
 // setSQLiteDatabase keeps the App and its migration on the same persistent volume.

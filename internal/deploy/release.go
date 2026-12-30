@@ -372,6 +372,12 @@ func (r deploymentRelease) verifyRollbackRoute(ctx context.Context, args []strin
 	return pending, nil
 }
 
+// pendingMigration prevents a rollback from overwriting the only saved
+// credentials for a new database whose migration may have changed the schema.
+func (s hostRecord) pendingMigration() bool {
+	return s.Pending != nil && s.Pending.Release.Migrates
+}
+
 // rollbackEligibility checks metadata common to inspection and activation.
 func (h deploymentHistory) rollbackEligibility(target deploymentTarget) error {
 	if h.Active.Project == "" {
@@ -588,6 +594,9 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 	ctx, h, err := openDeployment(ctx, c.Target)
 	if err != nil {
 		return err
+	}
+	if h.record.pendingMigration() {
+		return fmt.Errorf("automatic rollback is disabled for releases with migrations. The last deployment is unfinished. Check %s and retry %s after correcting the failure", deploymentCommand(h.name, "deploy:status"), deploymentCommand(h.name, "deploy"))
 	}
 	if err = h.workingFiles(); err != nil {
 		return err

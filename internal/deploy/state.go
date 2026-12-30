@@ -448,6 +448,7 @@ func (h *hostDeployment) sourceInputs(envFile string) error {
 		}
 		env = data
 	}
+	env = h.record.retryDatabaseSettings(env)
 	override, err := optionalInput(filepath.Join(dir, "compose.override.yaml"))
 	if err != nil {
 		return err
