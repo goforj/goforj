@@ -40,7 +40,7 @@ func operationWarning(app string, argv []string) string {
 func (h *hostDeployment) runtime(ctx context.Context, args []string, out io.Writer, explicit, unattended bool) (*exec.Cmd, error) {
 	r := h.record.History.Active
 	if r.Project == "" {
-		return nil, errors.New("no completed release on this host. Retry forj deploy")
+		return nil, fmt.Errorf("no completed release on this host. Retry %s", deploymentCommand(h.name, "deploy"))
 	}
 	binding, err := compose.ParseBinding([]byte(r.Binding))
 	if err != nil {

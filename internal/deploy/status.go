@@ -119,7 +119,7 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 	}
 	h := remote.record.History
 	if h.Active.Project == "" {
-		return fmt.Errorf("unfinished first deployment for %s on %s. Retry forj deploy", remote.project, remote.label())
+		return fmt.Errorf("unfinished first deployment for %s on %s. Retry %s", remote.project, remote.label(), deploymentCommand(remote.name, "deploy"))
 	}
 	target, args, host := remote.pinnedTarget(), remote.engine.args, remote.label()
 	status := deploymentStatus{Target: remote.name, SchemaVersion: 1, Project: target.Project, Host: host, Domain: target.Domain, Ingress: target.Ingress, Current: h.Active.summary()}
@@ -207,7 +207,7 @@ func (s *deploymentStatus) inspectUnboundRoute(ctx context.Context, args []strin
 	if s.Domain != "" {
 		s.resolveRoute(inspectIngressEndpoints(ctx, args, s.Project))
 	} else if s.LiveState != "different" {
-		s.routeHint = fmt.Sprintf("Route withdrawn. Run %s again after active requests finish to disconnect the proxy.", s.deploymentCommand("deploy:unroute"))
+		s.routeHint = fmt.Sprintf("Route withdrawn. Run %s again after active requests finish to disconnect the proxy.", deploymentCommand(s.Target, "deploy:unroute"))
 	}
 	return nil
 }
@@ -329,7 +329,7 @@ func (s *deploymentStatus) inspectIngress(ctx context.Context, args []string) er
 	s.Ingress = "unavailable"
 	if err == nil {
 		// The registry confirmed absence. A stopped proxy cannot make that claim.
-		s.routeHint = fmt.Sprintf("To finish removing the route, retry %s. To restore public HTTPS, run %s.", s.deploymentCommand("deploy:unroute"), s.deploymentCommand("deploy"))
+		s.routeHint = fmt.Sprintf("To finish removing the route, retry %s. To restore public HTTPS, run %s.", deploymentCommand(s.Target, "deploy:unroute"), deploymentCommand(s.Target, "deploy"))
 	} else if hasLegacyProxy(ctx, args) {
 		s.Ingress = "legacy Caddy"
 	}
@@ -416,7 +416,7 @@ func (s deploymentStatus) needsRouteRepair() bool {
 // rollbackReason avoids reading saved binaries when the live release already rules out rollback.
 func (s deploymentStatus) rollbackReason(h deploymentHistory, target deploymentTarget) string {
 	if s.rollbackCheckErr != nil {
-		return "could not verify the temporary rollback App. Retry " + s.deploymentCommand("deploy:status") + " before changing services"
+		return "could not verify the temporary rollback App. Retry " + deploymentCommand(s.Target, "deploy:status") + " before changing services"
 	}
 	if s.Domain != target.Domain {
 		return "the live HTTPS domain differs from the saved destination"
@@ -474,7 +474,7 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 		if s.Certificate != nil {
 			fmt.Fprintf(out, "TLS      %s · expires %s\n", s.Certificate.Issuer, s.Certificate.Expires.UTC().Format(time.RFC3339))
 		} else if s.Ingress == "managed" && !s.needsRouteRepair() {
-			fmt.Fprintf(out, "TLS      certificate unavailable. Run docker logs --tail 50 forj-ingress on the Docker host, then retry %s\n", s.deploymentCommand("deploy:status"))
+			fmt.Fprintf(out, "TLS      certificate unavailable. Run docker logs --tail 50 forj-ingress on the Docker host, then retry %s\n", deploymentCommand(s.Target, "deploy:status"))
 		}
 	} else if !s.noHTTP && s.Ingress != "loopback" {
 		fmt.Fprintln(out, "Ingress ", s.Ingress)
@@ -500,9 +500,9 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 		s.Previous.print(out, "Previous")
 	}
 	if s.RollbackAvailable && s.rollingBack {
-		fmt.Fprintf(out, "Rollback %s  (finish the interrupted rollback)\n", s.deploymentCommand("deploy:rollback"))
+		fmt.Fprintf(out, "Rollback %s  (finish the interrupted rollback)\n", deploymentCommand(s.Target, "deploy:rollback"))
 	} else if s.RollbackAvailable {
-		fmt.Fprintln(out, "Rollback", s.deploymentCommand("deploy:rollback"))
+		fmt.Fprintln(out, "Rollback", deploymentCommand(s.Target, "deploy:rollback"))
 	} else if s.Previous != nil && s.RollbackReason != "" {
 		fmt.Fprintln(out, "Rollback", s.RollbackReason)
 	}
@@ -518,22 +518,13 @@ func (s deploymentStatus) printLogHint(out io.Writer) {
 		}
 	}
 	if slices.ContainsFunc(s.Services, func(svc serviceStatus) bool { return svc.ID != "" }) {
-		fmt.Fprintf(out, "Logs     %s --logs\n", s.deploymentCommand("deploy:status"))
+		fmt.Fprintf(out, "Logs     %s --logs\n", deploymentCommand(s.Target, "deploy:status"))
 	}
 }
 
 // print keeps release IDs aligned when observed containers differ from host history.
 func (r releaseStatus) print(out io.Writer, label string) {
 	fmt.Fprintln(out, strings.TrimRight(fmt.Sprintf("%-8s %s  %s  %s", label, r.ID, r.DeployedAt, r.Revision), " "))
-}
-
-// deploymentCommand keeps recovery on the inspected target even when another target is selected.
-func (s deploymentStatus) deploymentCommand(name string) string {
-	cmd := "forj " + name
-	if s.Target != "" {
-		cmd += " --target " + s.Target
-	}
-	return cmd
 }
 
 // runtimePrefix makes runtime recovery independent of the operator's active selection.
@@ -551,7 +542,7 @@ func (s deploymentStatus) printRecovery(out io.Writer, apps []string) {
 		return
 	}
 	if s.LiveState == "different" {
-		fmt.Fprintf(out, "Repair   %s  (reconcile the host release)\n", s.deploymentCommand("deploy"))
+		fmt.Fprintf(out, "Repair   %s  (reconcile the host release)\n", deploymentCommand(s.Target, "deploy"))
 		if s.Ingress == "managed" {
 			fmt.Fprintln(out, "         If a deployment is still switching traffic, wait for active requests to finish before retrying.")
 		}
@@ -562,7 +553,7 @@ func (s deploymentStatus) printRecovery(out io.Writer, apps []string) {
 		return
 	}
 	if s.needsRouteRepair() || s.LiveState == "incomplete" || s.LiveState == "mixed" || s.LiveState == "unverified" {
-		fmt.Fprintf(out, "Repair   %s  (after any in-progress deployment finishes)\n", s.deploymentCommand("deploy"))
+		fmt.Fprintf(out, "Repair   %s  (after any in-progress deployment finishes)\n", deploymentCommand(s.Target, "deploy"))
 		return
 	}
 	for _, app := range apps {
@@ -638,7 +629,7 @@ func (s deploymentStatus) printAccess(out io.Writer) bool {
 
 // printRestoredAccess reports new loopback ports without turning a failed
 // address lookup into a failed rollback. Retrying could reverse the recovery.
-func (r deploymentRelease) printRestoredAccess(ctx context.Context, out io.Writer, args []string, host string, services []serviceStatus) {
+func (r deploymentRelease) printRestoredAccess(ctx context.Context, out io.Writer, host *hostDeployment, services []serviceStatus) {
 	if r.Domain != "" {
 		fmt.Fprintf(out, "HTTPS    https://%s/-/ready\n", r.Domain)
 		return
@@ -647,15 +638,15 @@ func (r deploymentRelease) printRestoredAccess(ctx context.Context, out io.Write
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		var err error
-		services, err = inspectDeploymentServices(ctx, args, r.Project, r.runtimeServices())
+		services, err = inspectDeploymentServices(ctx, host.engine.args, r.Project, r.runtimeServices())
 		if err != nil {
-			fmt.Fprintln(out, "Check current addresses with forj deploy:status")
+			fmt.Fprintln(out, "Check current addresses with", deploymentCommand(host.name, "deploy:status"))
 			return
 		}
 	}
 	status := deploymentStatus{Ingress: r.Ingress, Services: slices.Clone(services)}
-	status.resolveAccess(host, r)
+	status.resolveAccess(host.shared.Host, r)
 	if !status.printAccess(out) && !status.noHTTP {
-		fmt.Fprintln(out, "Check current addresses with forj deploy:status")
+		fmt.Fprintln(out, "Check current addresses with", deploymentCommand(host.name, "deploy:status"))
 	}
 }

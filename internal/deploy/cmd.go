@@ -288,10 +288,10 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	if err := c.apply(ctx, plan, h); err != nil {
 		return err
 	}
-	if err := d.remember(ctx, *c); err != nil {
+	if err := h.remember(ctx, *c); err != nil {
 		return fmt.Errorf("deployment is running but the target was not recorded: %w", err)
 	}
-	return c.report(ctx, plan, engine)
+	return c.report(ctx, plan, h)
 }
 
 // apply releases the host lock before optional port and certificate checks.
@@ -330,7 +330,7 @@ func (c Cmd) apply(ctx context.Context, plan *deploymentPlan, h *hostDeployment)
 	if pending, err := history.Active.pendingWithdrawal(ctx, engine.args, stack.Domain); err != nil {
 		return err
 	} else if pending {
-		return fmt.Errorf("the proxy is still connected after withdrawing HTTPS for %s. Retry forj deploy:unroute before replacing the App", history.Active.Domain)
+		return fmt.Errorf("the proxy is still connected after withdrawing HTTPS for %s. Retry %s before replacing the App", history.Active.Domain, deploymentCommand(h.name, "deploy:unroute"))
 	}
 	if err := stack.stampBuilds(history.Active); err != nil {
 		return err
@@ -357,7 +357,13 @@ func (c Cmd) apply(ctx context.Context, plan *deploymentPlan, h *hostDeployment)
 }
 
 // report uses the daemon's published ports so operators can reach the new release immediately.
-func (c Cmd) report(ctx context.Context, plan *deploymentPlan, engine deploymentEngine) error {
+func (c Cmd) report(ctx context.Context, plan *deploymentPlan, host *hostDeployment) error {
+	engine := host.engine
+	target := c.Target
+	if host.selected.Name != "" {
+		target = ""
+	}
+	status, deploy := deploymentCommand(target, "deploy:status"), deploymentCommand(target, "deploy")
 	stack := plan.deploymentStack
 	for name, app := range stack.Roles {
 		app.Readiness = "running"
@@ -395,21 +401,21 @@ func (c Cmd) report(ctx context.Context, plan *deploymentPlan, engine deployment
 			}
 			switch report.RouteState {
 			case "disconnected", "inactive":
-				return fmt.Errorf("the HTTPS route for %s has no connected running App. Check forj deploy:status and retry forj deploy", stack.Domain)
+				return fmt.Errorf("the HTTPS route for %s has no connected running App. Check %s and retry %s", stack.Domain, status, deploy)
 			case "unverified":
-				deploymentProgress.Infof("Could not verify the ingress network. Check forj deploy:status.")
+				deploymentProgress.Infof("Could not verify the ingress network. Check %s.", status)
 			}
 		}
 		if report.Certificate != nil {
 			deploymentProgress.Infof("TLS verified at ingress · %s · expires %s", report.Certificate.Issuer, report.Certificate.Expires.UTC().Format(time.RFC3339))
 			if stack.probeNGINX {
 				if err := stack.checkReconnectedRoute(ctx, engine.args); err != nil {
-					return fmt.Errorf("the release is running but ingress could not reach https://%s/-/ready. Check forj deploy:status and retry forj deploy: %w", stack.Domain, err)
+					return fmt.Errorf("the release is running but ingress could not reach https://%s/-/ready. Check %s and retry %s: %w", stack.Domain, status, deploy, err)
 				}
 				deploymentProgress.Infof("Verified App readiness through the reconnected HTTPS route")
 			}
 		} else if !stack.legacyProxy {
-			deploymentProgress.Infof("Certificate not verified yet. Run forj deploy:status here or docker logs --tail 50 forj-ingress on the Docker host.")
+			deploymentProgress.Infof("Certificate not verified yet. Run %s here or docker logs --tail 50 forj-ingress on the Docker host.", status)
 		}
 		deploymentProgress.Infof("Check public access with curl -fsS https://%s/-/ready", stack.Domain)
 	}
@@ -449,8 +455,15 @@ func (c Cmd) report(ctx context.Context, plan *deploymentPlan, engine deployment
 	if report.Tunnel != "" {
 		fmt.Printf("\nFor local access, keep this running in another terminal\n  %s\n", report.Tunnel)
 	}
-	fmt.Println("\nSelect   forj use " + c.Target)
-	fmt.Println("Status   forj deploy:status")
+	if !host.configured {
+		fmt.Printf("\nAdd targets.%s to deploy.yaml before using runtime commands from this checkout.\n", c.Target)
+		return nil
+	}
+	fmt.Println()
+	if host.selected.Name == "" {
+		fmt.Println("Select   forj use " + c.Target)
+	}
+	fmt.Println("Status   " + status)
 	return nil
 }
 

@@ -53,6 +53,15 @@ func activeTarget() (targets.Selection, error) {
 	return targets.Active()
 }
 
+// deploymentCommand keeps recovery on the inspected target even when another target is selected.
+func deploymentCommand(target, name string) string {
+	cmd := "forj " + name
+	if target != "" {
+		cmd += " --target " + target
+	}
+	return cmd
+}
+
 // resolveDestination decides which target the deploy family means before any
 // host access. A missing explicit name cannot silently choose a different stack.
 func resolveDestination(requested string, bootstrap bool) (destination, error) {
@@ -192,7 +201,7 @@ func sshAddress(host string) string {
 
 // remember saves a repeatable destination for a new target. A raw DOCKER_HOST
 // can contain private endpoint details, so never write it into a shared file.
-func (d destination) remember(ctx context.Context, c Cmd) error {
+func (d *destination) remember(ctx context.Context, c Cmd) error {
 	if d.configured || c.Revision != "" || os.Getenv("CI") != "" {
 		return nil
 	}
@@ -220,6 +229,7 @@ func (d destination) remember(ctx context.Context, c Cmd) error {
 	if err := cfg.Save(d.name, t); err != nil {
 		return fmt.Errorf("save target in deploy.yaml: %w", err)
 	}
+	d.configured = true
 	deploymentProgress.Infof("Saved %s in deploy.yaml. Review it before sharing it with your team.", d.name)
 	return nil
 }

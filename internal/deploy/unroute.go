@@ -66,8 +66,9 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 		return err
 	}
 	if route.Domain != "" && (route.Domain != target.Domain || !strings.HasPrefix(route.Upstream, target.Project+"-web:")) {
-		return fmt.Errorf("the live route for %s differs from the saved main service. Check forj deploy:status and finish any interrupted deployment before removing HTTPS", target.Project)
+		return fmt.Errorf("the live route for %s differs from the saved main service. Check %s and finish any interrupted deployment before removing HTTPS", target.Project, deploymentCommand(h.name, "deploy:status"))
 	}
+	retry := deploymentCommand(h.name, "deploy:unroute")
 	// Only the original request can remove a route. A retry after withdrawal
 	// uses the last release's domain solely to finish draining its requests.
 	if target.Domain != "" {
@@ -76,26 +77,26 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 		}
 		h.record.Withdrawn = true
 		if err := h.save(ctx); err != nil {
-			return fmt.Errorf("HTTPS for %s is withdrawn but the domain is still saved. Retry forj deploy:unroute before deploying again: %w", domain, err)
+			return fmt.Errorf("HTTPS for %s is withdrawn but the domain is still saved. Retry %s before deploying again: %w", domain, retry, err)
 		}
 	}
 	network := target.Project + "-ingress"
 	attached, err := run("inspect", "-f", `{{range $key, $_ := .NetworkSettings.Networks}}{{println $key}}{{end}}`, proxyContainer)
 	if err != nil {
-		return fmt.Errorf("HTTPS for %s is withdrawn. Retry forj deploy:unroute to disconnect the proxy: %w", domain, err)
+		return fmt.Errorf("HTTPS for %s is withdrawn. Retry %s to disconnect the proxy: %w", domain, retry, err)
 	}
 	if slices.Contains(strings.Fields(attached), network) {
 		stack := deploymentStack{Domain: domain, nativeProxy: owner == "go-v1"}
 		if err := stack.drainIngress(ctx, args); err != nil {
-			return fmt.Errorf("HTTPS for %s is withdrawn. Leave the network connected and retry forj deploy:unroute after active requests finish: %w", domain, err)
+			return fmt.Errorf("HTTPS for %s is withdrawn. Leave the network connected and retry %s after active requests finish: %w", domain, retry, err)
 		}
 		if _, err := run("network", "disconnect", network, proxyContainer); err != nil {
-			return fmt.Errorf("HTTPS for %s is withdrawn. Retry forj deploy:unroute to disconnect the proxy: %w", domain, err)
+			return fmt.Errorf("HTTPS for %s is withdrawn. Retry %s to disconnect the proxy: %w", domain, retry, err)
 		}
 	}
 	console.Successf("Removed HTTPS route for %s", domain)
 	if target.Publish != "" {
-		console.Infof("TCP and UDP ports are unchanged. Remove them with forj deploy --publish none")
+		console.Infof("TCP and UDP ports are unchanged. Remove them with %s --publish none", deploymentCommand(h.name, "deploy"))
 	}
 	return nil
 }

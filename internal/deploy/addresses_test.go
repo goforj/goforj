@@ -70,16 +70,17 @@ echo '{"Project":"shop","Service":"admin","State":"running","Publishers":[{"Prot
 			s.Roles[name] = deploymentAppReport{Roles: []string{"http"}}
 		}
 		plan := &deploymentPlan{deploymentStack: &s, apps: s.HTTPApps}
+		host := &hostDeployment{engine: deploymentEngine{args: args}, destination: destination{configured: true}}
 		report := func(cmd Cmd) string {
 			t.Helper()
 			cmd.Target = "stage-east"
 			return testkit.CaptureStdout(t, func() {
-				if err := cmd.report(t.Context(), plan, deploymentEngine{args: args}); err != nil {
+				if err := cmd.report(t.Context(), plan, host); err != nil {
 					t.Fatal(err)
 				}
 			})
 		}
-		const next = "Select   forj use stage-east\nStatus   forj deploy:status\n"
+		const next = "Select   forj use stage-east\nStatus   forj deploy:status --target stage-east\n"
 		if got := report(Cmd{}); !strings.HasSuffix(got, next) || strings.Contains(got, "ssh ") {
 			t.Fatalf("local report: %s", got)
 		}
@@ -91,6 +92,14 @@ echo '{"Project":"shop","Service":"admin","State":"running","Publishers":[{"Prot
 		}
 		if !strings.HasSuffix(remote, next) || !strings.Contains(remote, "another terminal\n  "+data.Tunnel+"\n") {
 			t.Fatalf("remote report: %s", remote)
+		}
+		host.selected.Name = "stage-east"
+		if got := report(Cmd{}); strings.Contains(got, "Select") || !strings.HasSuffix(got, "Status   forj deploy:status\n") {
+			t.Fatalf("already selected: %s", got)
+		}
+		host.selected.Name, host.configured = "", false
+		if got := report(Cmd{}); strings.Contains(got, "Select") || !strings.Contains(got, "Add targets.stage-east to deploy.yaml") {
+			t.Fatalf("unsaved target: %s", got)
 		}
 	})
 	for mode, want := range map[string]string{"bad": "read published ports", "fail": "list published ports"} {

@@ -84,7 +84,7 @@ echo "$RESPONSE"`
 			t.Setenv("RESPONSE", tc.response)
 			stack := deploymentStack{Domain: "shop.test", probeNGINX: true}
 			engine := deploymentEngine{args: []string{"--host", "ssh://host"}}
-			err := (Cmd{}).report(t.Context(), &deploymentPlan{deploymentStack: &stack}, engine)
+			err := (Cmd{}).report(t.Context(), &deploymentPlan{deploymentStack: &stack}, &hostDeployment{engine: engine})
 			if (err == nil) != (tc.want == "") || err != nil && (!strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "forj deploy:status")) {
 				t.Fatalf("expected %q, got %v", tc.want, err)
 			}
@@ -109,7 +109,7 @@ func TestDeploymentCertificateUnavailableReport(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	stack := deploymentStack{Name: "shop", Domain: "shop.test", proxyEngine: "GoForj Ingress"}
-	if err := (Cmd{}).report(ctx, &deploymentPlan{deploymentStack: &stack}, deploymentEngine{}); err != nil {
+	if err := (Cmd{}).report(ctx, &deploymentPlan{deploymentStack: &stack}, &hostDeployment{}); err != nil {
 		t.Fatal(err)
 	}
 	raw := out.String()
@@ -520,11 +520,13 @@ func TestRestoredAccess(t *testing.T) {
 	restore := func(release deploymentRelease, services []serviceStatus) string {
 		t.Helper()
 		var out strings.Builder
-		release.printRestoredAccess(t.Context(), &out, []string{"--host", "ssh://dev@host"}, "dev@host", services)
+		host := &hostDeployment{destination: destination{name: "staging"}, engine: deploymentEngine{args: []string{"--host", "ssh://dev@host"}}}
+		host.shared.Host = "dev@host"
+		release.printRestoredAccess(t.Context(), &out, host, services)
 		return out.String()
 	}
 	release := deploymentRelease{Project: "shop", Apps: []string{"app"}, Manifest: "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}
-	if got := restore(release, nil); !strings.Contains(got, "forj deploy:status") {
+	if got := restore(release, nil); !strings.Contains(got, "forj deploy:status --target staging") {
 		t.Fatalf("missing lookup fallback: %s", got)
 	}
 	release.Domain = "shop.test"
@@ -533,7 +535,7 @@ func TestRestoredAccess(t *testing.T) {
 	}
 	release.Domain = ""
 	services := []serviceStatus{{Service: "app", State: "running"}}
-	if got := restore(release, services); !strings.Contains(got, "forj deploy:status") {
+	if got := restore(release, services); !strings.Contains(got, "forj deploy:status --target staging") {
 		t.Fatalf("missing port fallback: %s", got)
 	}
 	services[0].Ports = "127.0.0.1:42001->3000/tcp"

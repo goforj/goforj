@@ -25,7 +25,7 @@ import (
 
 var errRecoveryIncomplete = errors.New("last healthy release recovery is incomplete")
 
-// deploymentRelease stores generated descriptors only. Credentials remain in the operator's environment.
+// deploymentRelease stores generated descriptors only. The host record holds private settings separately.
 type deploymentRelease struct {
 	work       *releaseWork
 	ID         string `json:",omitempty"`
@@ -614,7 +614,7 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 			return json.NewEncoder(os.Stdout).Encode(history.Previous.summary())
 		}
 		console.Successf("Saved restored release %s for %s without restarting services", history.Previous.summary().ID, target.Project)
-		history.Previous.printRestoredAccess(ctx, os.Stdout, dockerArgs, target.Host, services)
+		history.Previous.printRestoredAccess(ctx, os.Stdout, h, services)
 		return nil
 	}
 	if err := history.verifyLiveRollback(id, state, pending.candidate != "" || durableRollback, services); err != nil {
@@ -634,6 +634,6 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 		return json.NewEncoder(os.Stdout).Encode(history.Previous.summary())
 	}
 	console.Successf("Restored %s · release %s", target.Project, history.Previous.summary().ID)
-	history.Previous.printRestoredAccess(ctx, os.Stdout, dockerArgs, target.Host, nil)
+	history.Previous.printRestoredAccess(ctx, os.Stdout, h, nil)
 	return nil
 }

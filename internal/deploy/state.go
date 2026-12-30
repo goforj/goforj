@@ -286,7 +286,7 @@ func (s *hostRecord) promote() {
 func (h *hostDeployment) finish(ctx context.Context) error {
 	if h.record.Pending.WithdrawPorts {
 		if err := removePortProxy(ctx, h.engine.args, h.project); err != nil {
-			return fmt.Errorf("check the published ports with forj deploy:status and retry forj deploy --publish none: %w", err)
+			return fmt.Errorf("check the published ports with %s and retry %s --publish none: %w", deploymentCommand(h.name, "deploy:status"), deploymentCommand(h.name, "deploy"), err)
 		}
 	}
 	h.record.promote()
@@ -329,7 +329,7 @@ func (h *hostDeployment) recoverPending(ctx context.Context) error {
 		return nil
 	}
 	if pending.Rollback {
-		return errors.New("an interrupted rollback needs attention. Run forj deploy:rollback before deploying")
+		return fmt.Errorf("an interrupted rollback needs attention. Run %s before deploying", deploymentCommand(h.name, "deploy:rollback"))
 	}
 	r := pending.Release
 	services, err := inspectDeploymentServices(ctx, h.engine.args, h.project, r.runtimeServices())
@@ -361,7 +361,7 @@ func (h *hostDeployment) recoverPending(ctx context.Context) error {
 	if err := h.finish(ctx); err != nil {
 		return err
 	}
-	return errors.New("recovered the prior release on the host. Run forj deploy again to ship this revision")
+	return fmt.Errorf("recovered the prior release on the host. Run %s again to ship this revision", deploymentCommand(h.name, "deploy"))
 }
 
 // pinnedTarget describes the live routing, including a completed withdrawal.
