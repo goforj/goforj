@@ -137,14 +137,15 @@ Examples
   forj use production logs -f
 
 New HTTPS hosts use GoForj Ingress. Existing hosts keep their managed proxy.
-Use forj deploy:unroute to withdraw HTTPS or --publish none to close raw ports.
-The host keeps each closed until you pass --domain or --publish again.
+Use forj deploy:unroute to withdraw HTTPS. Pass --domain to restore it.
+Repeat --publish for the full set of ports or use --publish none to close them.
+Omit --publish to keep the host's saved mappings, including partial withdrawals.
 Switching to --ingress loopback keeps a saved domain public.`)
 	cmd.Flag(&c.Target).Help("Target in deploy.yaml, defaulting to the active selection")
 	cmd.Flag(&c.EnvFile).Help("Supply production settings for this deployment, replacing the host copy")
 	cmd.Flag(&c.DryRun).Help("Preview without builds, file changes or host access")
 	cmd.Flag(&c.NoInteraction).Help("Skip prompts with --target, or --host for a new destination")
-	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port]. Skips setup prompts")
+	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port]. Existing deployments still require confirmation")
 	cmd.Flag(&c.Revision).Help("Require a clean checkout at this full Git commit ID")
 	cmd.Flag(&c.Domain).Help("Serve the default App over HTTPS on ports 80 and 443")
 	cmd.Flag(&c.Ingress).In("loopback", "external").Help("Bind HTTP to loopback (default) or use an external proxy")
@@ -224,11 +225,16 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	if bootstrapContext && (requested.NoInteraction || !deploymentTerminal()) {
 		return fmt.Errorf("choose a deployment destination before continuing. Run forj deploy interactively, pass --host USER@HOST, or set targets.%s.context in deploy.yaml and use --target %s --no-interaction", d.name, d.name)
 	}
-	confirm := d.configured && !(requested.Target != "" && requested.NoInteraction)
-	if confirm {
-		if err := approveOperation(d.name, d.project, d.label(), requested.Target != "", requested.NoInteraction, operationWarning("", []string{"deploy"})); err != nil {
+	approve := func(host string) error {
+		return approveOperation(d.name, d.project, host, requested.Target != "", requested.NoInteraction, operationWarning("", []string{"deploy"}))
+	}
+	unattended := requested.Target != "" && requested.NoInteraction
+	confirmed := false
+	if d.configured && !unattended {
+		if err := approve(d.label()); err != nil {
 			return err
 		}
+		confirmed = true
 	}
 	if !guided {
 		if err := checkDeploymentCompose(ctx); err != nil {
@@ -240,16 +246,17 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 		}
 	}
 	if bootstrapContext {
-		if err := approveOperation(d.name, d.project, deploymentDockerChoice(ctx, ""), false, false, operationWarning("", []string{"deploy"})); err != nil {
+		if err := approve(deploymentDockerChoice(ctx, "")); err != nil {
 			return err
 		}
+		confirmed = true
 	}
 	if c.Provision {
 		if err := provision.Deploy(ctx, c.Host, provision.Options{Grant: c.GrantDockerAccess, Verbose: c.Verbose}, os.Stderr); err != nil {
 			return err
 		}
 	}
-	if !confirm && !bootstrapContext {
+	if !confirmed {
 		c.reportDestination(ctx, d.configured, guided)
 	}
 	engine, err := d.inspect(ctx)
@@ -259,6 +266,13 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	h, err := loadHost(ctx, d, engine)
 	if err != nil {
 		return err
+	}
+	// Choosing a host during setup does not authorize replacing an existing
+	// release. A fresh clone may be missing its shared targets file.
+	if !confirmed && !unattended && h.record.hasRelease() {
+		if err := approve(deploymentDockerChoice(ctx, c.Host)); err != nil {
+			return err
+		}
 	}
 	if err := h.sourceInputs(c.EnvFile); err != nil {
 		return err

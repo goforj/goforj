@@ -37,6 +37,7 @@ set -eu
 cd "${0%/*}"
 printf '%s\n' "$*" >>docker.log
 if [ "$1" = "--context" ]; then test "$2" = fixture;shift 2;fi
+if [ "$1" = "--host" ]; then test "$2" = ssh://ops@fixture;shift 2;fi
 case "$1 $2" in
 "context show") echo fixture; exit 0;;
 "info --format") case "$3" in *Architecture*) echo "x86_64 $FORJ_FAKE_DAEMON";; *) echo "$FORJ_FAKE_DAEMON";; esac; exit 0;;

@@ -78,7 +78,7 @@ func (d destination) open(ctx context.Context) (context.Context, *hostDeployment
 	if err != nil {
 		return ctx, nil, err
 	}
-	if h.record.History.Active.Project == "" && h.record.Pending == nil {
+	if !h.record.hasRelease() {
 		return ctx, nil, fmt.Errorf("no deployment for %s on %s. Run forj deploy --target %s first", d.project, d.label(), d.name)
 	}
 	return ctx, h, nil
@@ -108,6 +108,11 @@ func loadHost(ctx context.Context, d destination, engine deploymentEngine) (*hos
 	return h, nil
 }
 
+// hasRelease counts an interrupted first deployment as existing host state.
+func (s hostRecord) hasRelease() bool {
+	return s.History.Active.Project != "" || s.Pending != nil
+}
+
 // validate checks host ownership and the fixed set of files understood by the
 // CLI. A registry entry can never redirect a command to a different daemon.
 func (s hostRecord) validate(d destination, daemon string) error {
@@ -118,7 +123,7 @@ func (s hostRecord) validate(d destination, daemon string) error {
 	if s.Target != d.name || s.Module != d.module {
 		return fmt.Errorf("the deployment named %s already belongs to a different target or Go module. Check deploy.yaml and .goforj.yml", project)
 	}
-	if s.History.Active.Project == "" && s.Pending == nil {
+	if !s.hasRelease() {
 		return errors.New("deployment state has no active or pending release")
 	}
 	if s.PortsWithdrawn && s.History.Active.Publish != "" {

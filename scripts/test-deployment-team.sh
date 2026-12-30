@@ -187,7 +187,17 @@ mkdir -p "$work/a-shop/deploy/production"
 printf 'services:\n  app:\n    env_file: ./operator.env\n' >"$work/a-shop/deploy/production/compose.override.yaml"
 printf 'FORJ_TEAM_MARKER=host-only\n' >"$work/a-shop/deploy/production/operator.env"
 (cd "$work/a-shop" && forj deploy --target production --no-interaction --json >"$work/a-shop.json")
-(cd "$work/a-ledger" && forj deploy --target production --no-interaction --json >"$work/a-ledger.json")
+(
+  cd "$work/a-ledger"
+  if [[ $destination_key == host ]]; then
+    # On a new host, naming the SSH destination is enough to get started.
+    rm deploy.yaml
+    forj deploy --host "$destination" --ingress external --json >"$work/a-ledger.json"
+    test -s deploy.yaml
+  else
+    forj deploy --target production --no-interaction --json >"$work/a-ledger.json"
+  fi
+)
 test ! -e "$work/a-shop/.env"
 test ! -e "$work/a-shop/deploy/production/.env"
 test ! -e "$work/a-ledger/deploy"
@@ -197,6 +207,18 @@ expect_body "$shop" 'Original team release'
 expect_body "$ledger" 'Untouched ledger'
 ledger_before=$(app_id "$ledger")
 docker volume inspect "forj-deploy-state-$shop-production" >/dev/null
+if [[ $destination_key == host ]]; then
+  # Losing the shared file must not turn the same SSH command into consent.
+  (
+    cd "$work/a-ledger"
+    rm deploy.yaml
+    shop_before=$(app_id "$shop")
+    expect_refusal missing-target forj deploy --host "$destination" --ingress external --json
+    grep -Fq "Confirmation required for $ledger-production" "$work/missing-target.log"
+    test ! -e deploy.yaml
+    echo 'Verified SSH bootstrap and refusal to replace an existing release without confirmation.'
+  )
+fi
 
 # CI starts from committed source. No environment file, bundle or history is copied.
 echo 'CI: deploy an edited API response from a fresh clone with CI=true.'

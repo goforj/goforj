@@ -515,6 +515,34 @@ func TestUnconfiguredDeployConsent(t *testing.T) {
 	}
 }
 
+// TestExistingHostConsent requires approval even when a fresh checkout has
+// no deploy.yaml and the host is still completing its first deployment.
+func TestExistingHostConsent(t *testing.T) {
+	h := fakeHost(t, `"compose version") echo 2.30;;`)
+	if err := os.Remove("deploy.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(".goforj.yml", []byte("project_name: shop\nmodule_name: example.com/shop\nrender:\n  components: [cli, web_api]\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, pending := range []bool{false, true} {
+		if pending {
+			h.record.Pending = &pendingRelease{Release: h.record.History.Active, Environment: h.record.Environment}
+			h.record.History = deploymentHistory{}
+			writeFakeHost(t, h)
+		}
+		for _, cmd := range []Cmd{{Host: "ops@fixture"}, {Host: "ops@fixture", NoInteraction: true}, {Host: "ops@fixture", Target: h.name}} {
+			_, stderr, err := captureUseOutput(t, func() error { return cmd.Run(t.Context()) })
+			if err == nil || !strings.Contains(err.Error(), "Confirmation required") || strings.Count(stderr, "[production] shop · ops@fixture") != 1 {
+				t.Fatalf("pending=%v, target=%q, unattended=%v: %q %v", pending, cmd.Target, cmd.NoInteraction, stderr, err)
+			}
+		}
+	}
+	if _, err := os.Stat("changes"); !os.IsNotExist(err) {
+		t.Fatal("unapproved deploy reached Compose")
+	}
+}
+
 // TestSharedHostConsent prevents an SSH login override from approving a
 // mutation on whichever target happens to be selected.
 func TestSharedHostConsent(t *testing.T) {
