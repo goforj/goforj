@@ -222,7 +222,7 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 		return fmt.Errorf("choose a deployment destination before continuing. Run forj deploy interactively, pass --host USER@HOST, or set targets.%s.context in deploy.yaml and use --target %s --no-interaction", d.name, d.name)
 	}
 	approve := func(host string) error {
-		return approveOperation(d.name, d.project, host, requested.Target != "", requested.NoInteraction, operationWarning("", []string{"deploy"}))
+		return approveOperation(d.name, d.project, host, requested.Target != "", requested.NoInteraction, deployWarning)
 	}
 	unattended := requested.Target != "" && requested.NoInteraction
 	confirmed := false

@@ -118,7 +118,7 @@ func TestManagedTargetHelpOffline(t *testing.T) {
 		{[]string{"use", "qa-eu", "--help"}, []string{`Docker context "fixture"`, "shop-qa-eu", "forj use qa-eu COMMAND", "forj use qa-eu APP --help", "forj use qa-eu --no-interaction COMMAND"}},
 		{[]string{"use", "staging", "logs", "--help"}, []string{"ops@staging", "forj use staging logs", "--tail", "--since"}},
 		{[]string{"use", "qa-eu", "help", "down"}, []string{"forj use qa-eu down", "keep named volumes", "--no-interaction"}},
-		{[]string{"use", "qa-eu", "up", "-h"}, []string{"Start the saved release", "forj deploy --target qa-eu from the Project root"}},
+		{[]string{"use", "qa-eu", "up", "-h"}, []string{"Start the saved release", "can rerun migrations", "forj use qa-eu start SERVICE", "forj deploy --target qa-eu from the Project root"}},
 	} {
 		var out strings.Builder
 		cmd, handled, err := Dispatch(tc.args, &out)
@@ -302,6 +302,9 @@ func TestPortableHelpOffline(t *testing.T) {
 		cmd, handled, err := Dispatch(args, &out)
 		if cmd != nil || !handled || err != nil || !strings.Contains(out.String(), "forj deploy here") || !strings.Contains(out.String(), "forj deploy to run migrations") {
 			t.Fatalf("portable help %v: %v, %v, %v, %s", args, cmd, handled, err, out.String())
+		}
+		if strings.Contains(out.String(), "forj start SERVICE") != slices.Contains(args, "up") {
+			t.Fatalf("unexpected migration advice for %v: %s", args, out.String())
 		}
 	}
 }

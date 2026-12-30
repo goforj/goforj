@@ -111,6 +111,37 @@ func TestDispatchRefusesActiveMigrationWithoutPending(t *testing.T) {
 	}
 }
 
+// TestMigrationConsent distinguishes reconciling a release from resuming an existing App.
+func TestMigrationConsent(t *testing.T) {
+	h := liveHostFixture(t)
+	h.record.History.Active.Migrates = true
+	h.record.History.Active.Binding += "migrations: [migrate_app]\n"
+	d := h.managedCommand(nil, false, true)
+	for _, tc := range []struct {
+		action string
+		warn   bool
+	}{
+		{"up", true}, {"up app", true}, {"start", false}, {"restart app", false},
+		{"start migrate_app", true}, {"restart app migrate_app", true}, {"stop", false},
+	} {
+		d.args = strings.Fields(tc.action)
+		_, _, err := captureUseOutput(t, func() error {
+			_, err := h.runtime(t.Context(), d, io.Discard)
+			return err
+		})
+		if err == nil || !strings.Contains(err.Error(), "Confirmation required") || strings.Contains(err.Error(), "rerun migrations") != tc.warn {
+			t.Errorf("unexpected confirmation for %s: %v", tc.action, err)
+		}
+	}
+	if warning := (composeDeployment{}).operationWarning("", []string{"up"}); strings.Contains(warning, "migrations") {
+		t.Fatalf("warned for a release without migrations: %s", warning)
+	}
+	custom := composeDeployment{Binding: compose.Binding{Migrations: []string{"prepare"}}}
+	if warning := custom.operationWarning("", []string{"restart"}); !strings.Contains(warning, "rerun migrations") {
+		t.Fatalf("custom bindings keep their own dependencies: %s", warning)
+	}
+}
+
 // TestMigrationServiceControls keeps generated dependencies for deploy and up
 // while preventing routine starts from running a one-shot migration again.
 func TestMigrationServiceControls(t *testing.T) {

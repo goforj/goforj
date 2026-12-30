@@ -182,7 +182,7 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 		pinned = &deploymentRelease{Project: d.Project, Daemon: choice.Daemon}
 	}
 	approve := func(app string, argv []string) error {
-		return approveOperation(name, d.Project, deploymentDockerChoice(ctx, d.Host), explicit, unattended, operationWarning(app, argv))
+		return approveOperation(name, d.Project, deploymentDockerChoice(ctx, d.Host), explicit, unattended, d.operationWarning(app, argv))
 	}
 	cmd, err := d.dispatch(ctx, out, pinned, approve)
 	return cmd, true, err

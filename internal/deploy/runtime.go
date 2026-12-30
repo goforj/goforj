@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"goforj.dev/internal/compose"
@@ -15,9 +16,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const deployWarning = "This rebuilds services and may run migrations"
+
 // operationWarning treats unfamiliar App commands as writes, including any
 // application-defined flags that happen to look like dry-run options.
-func operationWarning(app string, argv []string) string {
+func (d composeDeployment) operationWarning(app string, argv []string) string {
 	if app != "" {
 		if appInspection(argv) {
 			return ""
@@ -28,7 +31,13 @@ func operationWarning(app string, argv []string) string {
 	case "down":
 		return "This removes containers and networks. Named volumes are kept"
 	case "deploy":
-		return "This rebuilds services and may run migrations"
+		return deployWarning
+	case "up", "start", "restart":
+		for _, migration := range d.Migrations {
+			if !d.controlsRuntime(argv[0]) || slices.Contains(argv[1:], migration) {
+				return fmt.Sprintf("Running %s can interrupt service and rerun migrations", argv[0])
+			}
+		}
 	}
 	if changesStack(argv[0]) {
 		return fmt.Sprintf("Running %s can interrupt service", argv[0])
@@ -57,7 +66,7 @@ func (h *hostDeployment) runtime(ctx context.Context, d selectedDeployment, out 
 	if err != nil {
 		return nil, err
 	}
-	reason := operationWarning(app, argv)
+	reason := d.operationWarning(app, argv)
 	if err := approveOperation(h.name, h.project, h.label(), d.explicit, d.unattended, reason); err != nil {
 		return nil, err
 	}

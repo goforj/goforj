@@ -175,6 +175,9 @@ func (d selectedDeployment) help(out io.Writer, operation, label string) error {
 
 // writeReleaseHelp keeps source builds distinct from restarting an existing release.
 func (d selectedDeployment) writeReleaseHelp(out io.Writer, operation, prefix string) {
+	if operation == "up" && (d.saved || d.generated && len(d.Migrations) > 0) {
+		fmt.Fprintf(out, "Compose can rerun migrations. To resume a stopped container, use %sstart SERVICE.\n", prefix)
+	}
 	if d.saved {
 		if operation == "deploy" {
 			fmt.Fprintf(out, "%sup uses the saved release.\n", prefix)
