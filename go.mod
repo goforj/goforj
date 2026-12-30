@@ -48,7 +48,7 @@ require (
 	goforj.dev/httpclient v0.6.0
 	goforj.dev/queue v0.8.1
 	goforj.dev/scheduler/v2 v2.6.0
-	goforj.dev/sqlite v1.0.0
+	goforj.dev/sqlite v1.0.1
 	goforj.dev/storage v0.21.0
 	goforj.dev/storage/driver/localstorage v0.21.0
 	goforj.dev/storage/driver/s3storage v0.21.0

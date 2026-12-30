@@ -48,13 +48,14 @@ require (
 	goforj.dev/mail v0.4.1
 	goforj.dev/metrics v0.3.0
 	goforj.dev/notification v0.2.1
-	goforj.dev/orm v0.10.3
+	goforj.dev/orm v0.14.0
+	goforj.dev/orm/plugins/pgx v0.1.0
 	goforj.dev/queue v0.8.1
 	goforj.dev/queue/driver/redisqueue v0.8.0
 	goforj.dev/scheduler/v2 v2.6.0
 	goforj.dev/search v0.3.0
 	goforj.dev/search/driver/blevesearch v0.3.0
-	goforj.dev/sqlite v1.0.0
+	goforj.dev/sqlite v1.0.1
 	goforj.dev/storage v0.21.0
 	goforj.dev/storage/driver/redisstorage v0.21.0
 	goforj.dev/storage/storagetest v0.21.1

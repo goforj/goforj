@@ -15,47 +15,101 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// syncGeneratedModuleRequirements seeds validated imported modules before tidy can resolve an optional driver to its latest release.
-func syncGeneratedModuleRequirements(projectDir string, selection GenerationSelection) (bool, error) {
+// pgxAdapter is the generated import whose requirements can affect an existing fork.
+const pgxAdapter = "goforj.dev/orm/plugins/pgx"
+
+// generationModule keeps driver selection and version pinning on the same replacement rules.
+type generationModule struct {
+	*modfile.File
+	required map[string]string
+}
+
+// readGenerationModule allows generation in a new Project before its go.mod exists.
+func readGenerationModule(projectDir string) (*generationModule, error) {
 	path := filepath.Join(projectDir, "go.mod")
 	content, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("read generated module requirements: %w", err)
+		return nil, fmt.Errorf("read generated module requirements: %w", err)
 	}
 	manifest, err := modfile.Parse(path, content, nil)
 	if err != nil {
-		return false, fmt.Errorf("parse generated module requirements: %w", err)
+		return nil, fmt.Errorf("parse generated module requirements: %w", err)
 	}
 	if manifest.Module == nil {
-		return false, fmt.Errorf("parse generated module requirements: module directive is missing")
-	}
-	desired, err := generatedModuleRequirements(projectDir, selection)
-	if err != nil {
-		return false, err
+		return nil, fmt.Errorf("parse generated module requirements: module directive is missing")
 	}
 	required := make(map[string]string, len(manifest.Require))
 	for _, requirement := range manifest.Require {
 		required[requirement.Mod.Path] = requirement.Mod.Version
 	}
+	m := &generationModule{File: manifest, required: required}
+	if err := m.checkPGXReplacements(); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// replacement leaves unresolved requirements to tidy so Go can apply the owner's version and exclusion rules.
+func (m *generationModule) replacement(module string) *modfile.Replace {
+	current := m.required[module]
+	var fallback *modfile.Replace
+	for _, replacement := range m.Replace {
+		if replacement.Old.Path != module {
+			continue
+		}
+		if replacement.Old.Version == current || current == "" {
+			return replacement
+		}
+		if replacement.Old.Version == "" {
+			fallback = replacement
+		}
+	}
+	return fallback
+}
+
+// checkPGXReplacements protects a selected fork even when a Project drops PostgreSQL.
+// Tidy can apply the adapter's minimum versions before pruning its unused requirement.
+func (m *generationModule) checkPGXReplacements() error {
+	if m.required[pgxAdapter] == "" || m.replacement(pgxAdapter) != nil {
+		return nil
+	}
+	// These are the adapter's minimums, independent of later framework upgrades.
+	for _, dep := range []struct{ path, minimum string }{
+		{"goforj.dev/orm", "v0.14.0"},
+		{"github.com/jackc/pgx/v5", "v5.14.1"},
+	} {
+		fork := m.replacement(dep.path)
+		if fork == nil || fork.Old.Version == "" || m.required[dep.path] == "" {
+			continue
+		}
+		if semver.Compare(fork.Old.Version, dep.minimum) < 0 {
+			return fmt.Errorf("%s can override the replacement for %s %s. Update the replacement to cover the selected version or run go mod edit -droprequire=%s if the adapter is unused", pgxAdapter, dep.path, fork.Old.Version, pgxAdapter)
+		}
+	}
+	return nil
+}
+
+// syncGeneratedModuleRequirements seeds validated imported modules before tidy can resolve an optional driver to its latest release.
+func syncGeneratedModuleRequirements(projectDir string, selection GenerationSelection) (bool, error) {
+	manifest, err := readGenerationModule(projectDir)
+	if err != nil || manifest == nil {
+		return false, err
+	}
+	desired, err := generatedModuleRequirements(projectDir, selection)
+	if err != nil {
+		return false, err
+	}
 	changed := false
 	for _, module := range desired {
-		current := required[module]
+		current := manifest.required[module]
 		version := coredeps.MustVersionFor(module)
 		if current != "" && semver.Compare(current, version) >= 0 {
 			continue
 		}
-		replaced := false
-		for _, replacement := range manifest.Replace {
-			// Missing requirements let tidy select the user's replacement using Go's own version and exclusion rules.
-			if replacement.Old.Path == module && (current == "" || replacement.Old.Version == "" || replacement.Old.Version == current) {
-				replaced = true
-				break
-			}
-		}
-		if replaced {
+		if manifest.replacement(module) != nil {
 			continue
 		}
 		if err := manifest.AddRequire(module, version); err != nil {
@@ -70,7 +124,7 @@ func syncGeneratedModuleRequirements(projectDir string, selection GenerationSele
 	if err != nil {
 		return false, fmt.Errorf("format generated module requirements: %w", err)
 	}
-	if _, err := writeGeneratedSource(path, formatted); err != nil {
+	if _, err := writeGeneratedSource(filepath.Join(projectDir, "go.mod"), formatted); err != nil {
 		return false, fmt.Errorf("write generated module requirements: %w", err)
 	}
 	return true, nil
