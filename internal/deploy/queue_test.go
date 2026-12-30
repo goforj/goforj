@@ -2,11 +2,13 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 // TestDeploymentQueueRestartGate checks that a restart sees only the revisions accepted under its rules.
@@ -118,5 +120,69 @@ func TestDeploymentQueueRecovery(t *testing.T) {
 	drain("")
 	if _, err := os.Stat(filepath.Join(dir, second)); !os.IsNotExist(err) {
 		t.Fatal("restart did not attempt pending work")
+	}
+}
+
+// TestDeploymentQueueLockCancellation checks both orders of cancellation and lock transfer.
+func TestDeploymentQueueLockCancellation(t *testing.T) {
+	for _, when := range []string{"before", "waiting", "during", "owned", "failed", "late failure"} {
+		t.Run(when, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				want := context.Canceled
+				failure := errors.New("lock failed")
+				switch when {
+				case "before":
+					cancel()
+				case "owned":
+					want = nil
+				case "failed":
+					want = failure
+				}
+				var attempted, finished bool
+				var releases int
+				var unlock func()
+				var err error
+				proceed := make(chan struct{})
+				go func() {
+					unlock, err = lockDeploymentQueue(ctx, func() (func(), error) {
+						attempted = true
+						switch when {
+						case "waiting", "late failure":
+							<-proceed
+						case "during":
+							cancel()
+						}
+						if when == "failed" || when == "late failure" {
+							return nil, failure
+						}
+						return func() { releases++ }, nil
+					})
+					finished = true
+				}()
+				synctest.Wait()
+				cancel()
+				synctest.Wait()
+				if !finished || attempted != (when != "before") || !errors.Is(err, want) || (unlock != nil) != (when == "owned") {
+					t.Errorf("attempted=%t, finished=%t, owned=%t, error=%v", attempted, finished, unlock != nil, err)
+				}
+				if unlock != nil {
+					if releases != 0 {
+						t.Error("cancellation released the running deployment's lock")
+					}
+					unlock()
+				}
+				close(proceed)
+				synctest.Wait()
+				wantReleases := 0
+				if when == "waiting" || when == "during" || when == "owned" {
+					wantReleases = 1
+				}
+				if releases != wantReleases {
+					t.Fatalf("released %d times, want %d", releases, wantReleases)
+				}
+			})
+		})
 	}
 }

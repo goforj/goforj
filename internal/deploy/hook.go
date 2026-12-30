@@ -280,7 +280,7 @@ func (c *ListenCmd) checkBranch(ctx context.Context) error {
 // drain serializes accepted deliveries and keeps successful markers across receiver restarts.
 func (c *ListenCmd) drain(ctx context.Context, dir, revision string) error {
 	// Gates share a checkout and FETCH_HEAD, so their workers must stay serialized.
-	unlock, err := lockedfile.MutexAt(filepath.Join(filepath.Dir(dir), "queue.lock")).Lock()
+	unlock, err := lockDeploymentQueue(ctx, lockedfile.MutexAt(filepath.Join(filepath.Dir(dir), "queue.lock")).Lock)
 	if err != nil {
 		return err
 	}
@@ -327,6 +327,41 @@ func (c *ListenCmd) drain(ctx context.Context, dir, revision string) error {
 		}
 	}
 	return nil
+}
+
+// lockDeploymentQueue lets an idle listener stop while preserving ownership until a late lock is released.
+func lockDeploymentQueue(ctx context.Context, lock func() (func(), error)) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	type result struct {
+		unlock func()
+		err    error
+	}
+	acquired := make(chan result)
+	go func() {
+		unlock, err := lock()
+		// An unbuffered handoff leaves cleanup with this goroutine if the caller stops waiting.
+		select {
+		case acquired <- result{unlock, err}:
+		case <-ctx.Done():
+			if err == nil {
+				unlock()
+			}
+		}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-acquired:
+		if err := ctx.Err(); err != nil {
+			if result.err == nil {
+				result.unlock()
+			}
+			return nil, err
+		}
+		return result.unlock, result.err
+	}
 }
 
 // deliver verifies the branch tip with origin instead of trusting event order or fetching arbitrary objects.
