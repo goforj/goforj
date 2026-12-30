@@ -107,7 +107,7 @@ jobs:
         run: go test -run '^$' ./...
 
       - name: run platform-sensitive tests
-        run: go test -count=1 ./internal/devwatch ./internal/build ./internal/envfile ./internal/projectlayout ./internal/projectupgrade ./internal/testexec ./project ./tools/upgradespike
+        run: go test -count=1 ./internal/devwatch ./internal/build ./internal/deploy/targets ./internal/envfile ./internal/projectlayout ./internal/projectupgrade ./internal/testexec ./project ./tools/upgradespike
 
       - name: run generated feature runtime tests
         run: go test -count=1 -timeout=3m ./internal/generate -run '^TestGeneratedFeatureManagerExercisesNativeLifecycle$'
@@ -199,6 +199,12 @@ jobs:
             -run '^TestNative(MySQLAuthenticatedReadiness|DatabaseImagePull)$' -parallel=3 \
             -count=1 -timeout=10m -v | tee mysql-authenticated-readiness.log
           grep -q '^--- PASS: TestNativeMySQLAuthenticatedReadiness ' mysql-authenticated-readiness.log
+
+      - name: verify deployment state and interrupted transfers on Docker
+        env:
+          GOWORK: "off"
+          GOFORJ_HOSTSTATE_DOCKER: "1"
+        run: go test -race ./internal/deploy/hoststate -count=1 -timeout=5m
 
       - name: verify managed PostgreSQL and MariaDB volume recovery
         env:

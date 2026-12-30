@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -31,6 +32,9 @@ func TestValidation(t *testing.T) {
 	for _, digest := range []string{"", "../escape", strings.Repeat("A", 64), strings.Repeat("a", 63)} {
 		if err := store.Put(t.Context(), digest, "unused"); err == nil {
 			t.Fatal("accepted put digest")
+		}
+		if err := store.PutAll(t.Context(), map[string]string{digest: "unused"}); err == nil {
+			t.Fatal("accepted batch digest")
 		}
 		if err := store.Get(t.Context(), digest, "unused"); err == nil {
 			t.Fatal("accepted get digest")
@@ -127,7 +131,13 @@ func TestDockerState(t *testing.T) {
 			t.Fatalf("accepted malformed state %q", corrupt)
 		}
 	}
-	if err := store.helper(t.Context(), nil, nil, `truncate -s 16777351 /state/state.json`); err != nil {
+	if err := store.Save(t.Context(), bytes.Repeat([]byte("s"), 20<<20)); err != nil {
+		t.Fatal("state above previous 16 MiB limit", err)
+	}
+	if data, err := store.Load(t.Context()); err != nil || len(data) != 20<<20 {
+		t.Fatal("large state round trip", err)
+	}
+	if err := store.helper(t.Context(), nil, nil, `truncate -s "$1" /state/state.json`, fmt.Sprint(maxState+129)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Load(t.Context()); err == nil {
@@ -364,5 +374,170 @@ func TestCleanupUnconfirmed(t *testing.T) {
 	err := (Store{Project: "test"}).removeHelper(t.Context(), strings.Repeat("a", 64))
 	if !errors.Is(err, ErrCleanupUnconfirmed) {
 		t.Fatal("cleanup failure did not preserve lock signal", err)
+	}
+}
+
+// TestDigestLoop requires the final newline so short Docker streams fail closed.
+func TestDigestLoop(t *testing.T) {
+	shell, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("requires a POSIX shell")
+	}
+	for _, input := range []string{"a\nb\n", "a\nb", "a\n", "", "a\nb\nc\n"} {
+		cmd := exec.CommandContext(t.Context(), shell, "-eu", "-c", digestLoop("test -n \"$digest\""), "test", "2")
+		cmd.Stdin = strings.NewReader(input)
+		if err := cmd.Run(); (err == nil) != (input == "a\nb\n") {
+			t.Errorf("unexpected batch result for %q: %v", input, err)
+		}
+	}
+}
+
+// TestPutAllCalls measures Docker round trips independently of daemon latency.
+func TestPutAllCalls(t *testing.T) {
+	for _, missing := range []int{0, 2, 4} {
+		t.Run(fmt.Sprint(missing), func(t *testing.T) {
+			dir := t.TempDir()
+			log := filepath.Join(dir, "calls")
+			t.Setenv("HOSTSTATE_TEST_CALLS", log)
+			t.Setenv("HOSTSTATE_TEST_MISSING", fmt.Sprint(missing))
+			script := `#!/bin/sh
+printf '%s %s\n' "$1" "$2" >> "$HOSTSTATE_TEST_CALLS"
+case "$1 $2" in
+ 'volume ls') printf 'forj-deploy-state-test|1|test\n' ;;
+ 'run --rm') i=0; while IFS= read -r digest; do
+  if [ "$i" -lt "$HOSTSTATE_TEST_MISSING" ]; then printf '%s\n' "$digest"; fi
+  i=$((i+1))
+ done ;;
+ 'create --pull=missing') printf '%064d\n' 1 ;;
+ 'start --attach') cat >/dev/null ;;
+ 'rm --force') exit 0 ;;
+ *) exit 1 ;;
+esac
+`
+			if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			source := filepath.Join(dir, "blob")
+			if err := os.WriteFile(source, []byte("test"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			sources := map[string]string{}
+			for i := range 4 {
+				sources[fmt.Sprintf("%064x", i)] = source
+			}
+			if err := (Store{Project: "test"}).PutAll(t.Context(), sources); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := strings.Count(string(data), "\n"), 2+3*missing; got != want {
+				t.Fatalf("Docker calls=%d want=%d: %s", got, want, data)
+			}
+			t.Logf("four digests, missing=%d Docker calls=%d", missing, 2+3*missing)
+		})
+	}
+}
+
+// TestDockerPutAll verifies partial batches, deduplication, and fail-closed corruption.
+func TestDockerPutAll(t *testing.T) {
+	store := dockerStore(t)
+	sources := map[string]string{}
+	for _, content := range []string{"first executable", "second executable", "third executable"} {
+		digest := fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
+		source := filepath.Join(t.TempDir(), "app")
+		if err := os.WriteFile(source, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		sources[digest] = source
+	}
+	if err := store.PutAll(t.Context(), nil); err != nil {
+		t.Fatal("empty batch", err)
+	}
+	var first string
+	for digest, source := range sources {
+		first = digest
+		if err := store.Put(t.Context(), digest, source); err != nil {
+			t.Fatal(err)
+		}
+		break
+	}
+	if err := store.PutAll(t.Context(), sources); err != nil {
+		t.Fatal("partial batch", err)
+	}
+	for digest := range sources {
+		destination := filepath.Join(t.TempDir(), "app")
+		if err := store.Get(t.Context(), digest, destination); err != nil {
+			t.Fatal("batch round trip", err)
+		}
+		sources[digest] = "absent-local-file"
+	}
+	if err := store.PutAll(t.Context(), sources); err != nil {
+		t.Fatal("warm batch needed local sources", err)
+	}
+	if err := store.helper(t.Context(), nil, nil, `printf corrupt >> /state/blobs/$1`, first); err != nil {
+		t.Fatal(err)
+	}
+	missing := strings.Repeat("0", 64)
+	sources[missing] = "absent-local-file"
+	if err := store.PutAll(t.Context(), sources); err == nil || !strings.Contains(err.Error(), "read deployment state helper") {
+		t.Fatal("corruption did not fail before upload", err)
+	}
+	if err := store.Check(t.Context(), []string{missing}); err == nil {
+		t.Fatal("corruption batch published missing blob")
+	}
+}
+
+// TestPutAllInvalidResponse rejects unexpected or repeated digests before writing.
+func TestPutAllInvalidResponse(t *testing.T) {
+	first, second := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	for _, response := range []string{"unexpected\n", first + "\n" + first + "\n", second + "\n" + first + "\n", strings.Repeat("c", 64) + "\n", first + "\nextra"} {
+		t.Run(fmt.Sprintf("%x", sha256.Sum256([]byte(response)))[:8], func(t *testing.T) {
+			dir := t.TempDir()
+			script := `#!/bin/sh
+case "$1 $2" in
+ 'volume ls') printf 'forj-deploy-state-test|1|test\n' ;;
+ 'run --rm') printf '%s' "$HOSTSTATE_TEST_RESPONSE" ;;
+ *) exit 1 ;;
+esac
+`
+			if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir)
+			t.Setenv("HOSTSTATE_TEST_RESPONSE", response)
+			err := (Store{Project: "test"}).PutAll(t.Context(), map[string]string{first: "unused", second: "unused"})
+			if err == nil {
+				t.Fatal("accepted invalid missing-digest response")
+			}
+		})
+	}
+}
+
+// TestPutAllCleanupUnconfirmed preserves the lock signal across a failed upload.
+func TestPutAllCleanupUnconfirmed(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+case "$1 $2" in
+ 'volume ls') printf 'forj-deploy-state-test|1|test\n';;
+ 'run --rm') while IFS= read -r digest; do printf '%s\n' "$digest"; done;;
+ 'create --pull=missing') printf '%064d\n' 1;;
+ 'start --attach') /bin/cat >/dev/null; exit 1;;
+ *) exit 1;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	source := filepath.Join(dir, "app")
+	if err := os.WriteFile(source, []byte("payload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := (Store{Project: "test"}).PutAll(t.Context(), map[string]string{strings.Repeat("a", 64): source})
+	if !errors.Is(err, ErrCleanupUnconfirmed) {
+		t.Fatal("batch upload lost lock signal", err)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,7 +22,10 @@ import (
 )
 
 const helperImage = "alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2"
-const maxState = 16 << 20
+
+// maxState accommodates active and pending settings, including two sets
+// of override files and the JSON encoding of their binary content.
+const maxState = 48 << 20
 const maxBlob = int64(8 << 30)
 const stateLabel = "dev.goforj.deploy.state"
 const projectLabel = "dev.goforj.deploy.project"
@@ -167,8 +171,8 @@ func (s Store) Load(ctx context.Context) ([]byte, error) {
 if [ ! -e /state/state.json ]; then exit 0; fi
 test -f /state/state.json
 printf "present\n"
-test "$(stat -c %s /state/state.json)" -le 16777350
-dd iflag=fullblock if=/state/state.json bs=65536 count=257 2>/dev/null`)
+test "$(stat -c %s /state/state.json)" -le "$1"
+cat /state/state.json`, strconv.Itoa(maxState+128))
 	if err != nil {
 		return nil, err
 	}
@@ -196,14 +200,14 @@ dd iflag=fullblock if=/state/state.json bs=65536 count=257 2>/dev/null`)
 }
 
 // stateWriteScript commits only a complete, checksum-verified stream.
-const stateWriteScript = `chmod 700 /state
+var stateWriteScript = strings.ReplaceAll(`chmod 700 /state
 test ! -L /state/state.json
 tmp=$(mktemp /state/.state.XXXXXX)
 trap 'rm -f "$tmp" "$tmp.data"' EXIT HUP INT TERM
 IFS=' ' read -r size digest
 case "$size" in ''|*[!0-9]*) exit 1;; esac
-test "$size" -le 16777216
-dd iflag=fullblock of="$tmp.data" bs=65536 count=257 2>/dev/null
+test "$size" -le MAX_STATE
+dd iflag=fullblock of="$tmp.data" bs=65536 count=$((size / 65536 + 1)) 2>/dev/null
 test "$(stat -c %s "$tmp.data")" = "$size"
 test "$(sha256sum "$tmp.data" | cut -d ' ' -f 1)" = "$digest"
 printf '%s %s\n' "$size" "$digest" > "$tmp"
@@ -211,7 +215,7 @@ cat "$tmp.data" >> "$tmp"
 chmod 600 "$tmp"
 sync "$tmp"
 mv -f "$tmp" /state/state.json
-sync /state`
+sync /state`, "MAX_STATE", strconv.Itoa(maxState))
 
 // Save atomically replaces state after checking the complete transferred payload.
 func (s Store) Save(ctx context.Context, data []byte) error {
@@ -228,29 +232,60 @@ func (s Store) Save(ctx context.Context, data []byte) error {
 
 // Put streams a verified local blob only when the same verified content is absent.
 func (s Store) Put(ctx context.Context, digest, path string) error {
-	if !blobDigest.MatchString(digest) {
-		return errors.New("invalid deployment blob digest")
+	return s.PutAll(ctx, map[string]string{digest: path})
+}
+
+// PutAll verifies existing content in one read-only helper and uploads only missing
+// digests sequentially. Corrupt existing content fails before any upload begins.
+func (s Store) PutAll(ctx context.Context, sources map[string]string) error {
+	digests := make([]string, 0, len(sources))
+	for digest := range sources {
+		if !blobDigest.MatchString(digest) {
+			return errors.New("invalid deployment blob digest")
+		}
+		digests = append(digests, digest)
 	}
+	if len(digests) == 0 {
+		return nil
+	}
+	slices.Sort(digests)
 	if _, err := s.volume(ctx, true); err != nil {
 		return err
 	}
 	var output bytes.Buffer
-	if err := s.readHelper(ctx, nil, &output, `test ! -L /state/blobs
-if [ ! -e /state/blobs ]; then exit 0; fi
-test -d /state/blobs
-p=/state/blobs/$1
-test ! -L "$p"
-if [ -e "$p" ]; then
- test -f "$p"
- test "$(stat -c %s "$p")" -le 8589934592
- test "$(sha256sum "$p" | cut -d ' ' -f 1)" = "$1"
- printf present
-fi`, digest); err != nil {
+	if err := s.readHelper(ctx, strings.NewReader(strings.Join(digests, "\n")+"\n"), &boundedWriter{writer: &output, remaining: int64(len(digests)) * 65}, `test ! -L /state/blobs
+if [ -e /state/blobs ]; then test -d /state/blobs; fi
+`+digestLoop(`
+ p=/state/blobs/$digest
+ test ! -L "$p"
+ if [ -e "$p" ]; then
+  test -f "$p"
+  test "$(stat -c %s "$p")" -le 8589934592
+  test "$(sha256sum "$p" | cut -d ' ' -f 1)" = "$digest"
+ else
+  printf '%s\n' "$digest"
+ fi`), strconv.Itoa(len(digests))); err != nil {
 		return err
 	}
-	if output.String() == "present" {
+	if output.Len() == 0 {
 		return nil
 	}
+	missing := strings.Split(strings.TrimSuffix(output.String(), "\n"), "\n")
+	for i, digest := range missing {
+		if _, ok := sources[digest]; !ok || (i > 0 && missing[i-1] >= digest) {
+			return errors.New("invalid deployment blob response")
+		}
+	}
+	for _, digest := range missing {
+		if err := s.putMissing(ctx, digest, sources[digest]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// putMissing atomically publishes a checksum-verified blob under the host lock.
+func (s Store) putMissing(ctx context.Context, digest, path string) error {
 	sourceInfo, err := os.Lstat(path)
 	if err != nil || !sourceInfo.Mode().IsRegular() {
 		return errors.New("invalid deployment blob source")
@@ -376,6 +411,16 @@ for p in /state/blobs/*; do
 done`)
 }
 
+// digestLoop requires a complete batch so a truncated transport cannot report success.
+func digestLoop(body string) string {
+	return `count=0
+while IFS= read -r digest; do
+ count=$((count+1))
+` + body + `
+done
+test "$count" = "$1"`
+}
+
 // Check verifies referenced blobs exist as bounded regular files in one helper call.
 // Downloads additionally verify checksums before exposing the content locally.
 func (s Store) Check(ctx context.Context, digests []string) error {
@@ -396,10 +441,9 @@ func (s Store) Check(ctx context.Context, digests []string) error {
 	}
 	return s.readHelper(ctx, strings.NewReader(strings.Join(digests, "\n")+"\n"), nil, `test ! -L /state/blobs
 test -d /state/blobs
-while IFS= read -r digest; do
+`+digestLoop(`
  p=/state/blobs/$digest
  test ! -L "$p"
  test -f "$p"
- test "$(stat -c %s "$p")" -le 8589934592
-done`)
+ test "$(stat -c %s "$p")" -le 8589934592`), strconv.Itoa(len(digests)))
 }
