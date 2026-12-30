@@ -538,6 +538,37 @@ func TestHandoffRecoveryFallback(t *testing.T) {
 	}
 }
 
+// TestCanceledHostRecovery requires cancellation to leave enough time to download
+// the last healthy build, even on a machine without local release files.
+func TestCanceledHostRecovery(t *testing.T) {
+	h := fakeHost(t, "")
+	if err := h.workingFiles(); err != nil {
+		t.Fatal(err)
+	}
+	defer h.work.close()
+	history := h.record.History
+	next := history.Active
+	next.ID = strings.Repeat("d", 64)
+	next.Binding += "# candidate\n"
+	ctx, cancel := context.WithCancel(compose.WithDockerContext(t.Context(), "fixture"))
+	cancel()
+	restored := false
+	err := history.recoverActivation(ctx, next, func(ctx context.Context, action string) error {
+		deadline, ok := ctx.Deadline()
+		if !ok || time.Until(deadline) > 3*time.Minute || ctx.Err() != nil || compose.DockerContext(ctx) != "fixture" || action != "deploy" {
+			t.Fatal("expected bounded recovery on the original host")
+		}
+		if err := history.Active.checkBuildFiles(); err != nil {
+			t.Fatalf("missing host build during recovery: %v", err)
+		}
+		restored = true
+		return nil
+	}, ctx.Err())
+	if !restored || !errors.Is(err, context.Canceled) || errors.Is(err, errRecoveryIncomplete) {
+		t.Fatalf("restored=%v, err=%v", restored, err)
+	}
+}
+
 // TestCanceledPromotionRecovery protects a later up when Compose was interrupted after retagging images.
 func TestCanceledPromotionRecovery(t *testing.T) {
 	t.Chdir(t.TempDir())

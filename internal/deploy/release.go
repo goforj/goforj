@@ -201,16 +201,16 @@ func (r deploymentRelease) restore(ctx context.Context, run releaseRunner) error
 	if err := r.checkInputs(); err != nil {
 		return err
 	}
+	// Recovery holds the host lock. Give both the download and activation a
+	// single bounded window, even if the original deployment was canceled.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+	defer cancel()
 	if err := r.fetchBuilds(ctx); err != nil {
 		return err
 	}
 	if err := r.writeDescriptors(); err != nil {
 		return err
 	}
-	// Closing the original request must not leave rejected tags under the saved release.
-	// The caller still holds the deployment lock until this bounded repair finishes.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
-	defer cancel()
 	// The runner rebuilds saved inputs unless activation retained the original images for recovery.
 	return run(ctx, "deploy")
 }
