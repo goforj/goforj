@@ -63,15 +63,18 @@ forj use staging about
 forj use local
 ```
 
+`forj use` lists configured destinations offline. An asterisk (`*`) marks your selection. If you see `!`, review the destination and select it again or return to local development. Check the live release with `forj deploy:status`. Tab completion uses the checkout for target and App names. The running release determines which Apps can execute a command.
+
 Use `forj use staging about` to inspect staging once while production stays selected. Naming the selected target again, including with `--target production`, keeps the same Docker daemon check. Review `deploy.yaml` before running a deployment from another branch.
 
-CI ignores personal selections. For unattended changes to a configured deployment, name the target and pass `--no-interaction`. To bootstrap an unconfigured destination in automation, supply `--host` or commit a named Docker context first.
+CI ignores personal selections and cannot set or clear them. For unattended changes, name the target and pass `--no-interaction`. For a first deployment in CI, supply `--host` or commit a named Docker context first.
 
-```sh
-forj use production --no-interaction restart
-forj deploy --target production --no-interaction
-forj deploy:rollback --target production --no-interaction
-```
+| Task | CI command |
+| --- | --- |
+| Inspect services | `forj use production ps` |
+| Restart services | `forj use production --no-interaction restart` |
+| Deploy | `forj deploy --target production --no-interaction` |
+| Roll back | `forj deploy:rollback --target production --no-interaction` |
 
 Generated deployments run with `APP_ENV=production`, including targets named `staging` or `qa`. Each target gets a separate Compose project, settings and release history. Run `forj use production --help` for supported service controls and App commands.
 
