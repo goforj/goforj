@@ -167,6 +167,11 @@ func (h *hostDeployment) mutate(ctx context.Context, d selectedDeployment, app s
 		if err := r.fetchBuilds(ctx); err != nil {
 			return err
 		}
+		if h.record.Pending != nil {
+			if err := r.repairImages(ctx, d.composeDeployment, out); err != nil {
+				return err
+			}
+		}
 	}
 	cmd, err := d.command(ctx, argv)
 	if err != nil {

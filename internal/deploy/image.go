@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -10,10 +11,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // BuildEnv marks the child CLI compiling a release without initializing local secrets.
 const BuildEnv = "FORJ_INTERNAL_DEPLOY_BUILD"
+
+const artifactLabel = "dev.goforj.artifact"
 
 // transferFiles excludes historical binaries and lists shared migration builds only once.
 func (p deploymentPlan) transferFiles() []string {
@@ -93,12 +98,106 @@ ENTRYPOINT ["/app"]
 	return stageDeploymentImage(dir, contextDir, binary, dockerfile)
 }
 
+// imageRecipe marks the image itself with its immutable inputs. Compose applies
+// service labels at container creation, even when a tag points to the wrong build.
+func imageRecipe(dockerfile, binaryDigest string) string {
+	return fmt.Sprintf("%s\nLABEL %s=%x\n", dockerfile, artifactLabel, sha256.Sum256([]byte(binaryDigest+dockerfile)))
+}
+
+// repairImages restores tags moved by an interrupted deployment. Check every
+// runtime image because a migration can use an App image without building it.
+func (r deploymentRelease) repairImages(ctx context.Context, d composeDeployment, out io.Writer) error {
+	var manifest releaseManifest
+	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+		return fmt.Errorf("read saved image references: %w", err)
+	}
+	services := r.runtimeServices()
+	tags, err := d.imageTags(ctx, services)
+	if err != nil {
+		return err
+	}
+	labels := d.imageLabels(ctx, tags)
+	var rebuild []string
+	for i, service := range services {
+		key := strings.TrimPrefix(manifest.Services[service].Build, "./")
+		recipe := r.work.artifacts[key].Dockerfile
+		label := labels[tags[i]]
+		if !validDockerID(label) || !strings.HasSuffix(recipe, "\nLABEL "+artifactLabel+"="+label+"\n") {
+			rebuild = append(rebuild, service)
+		}
+	}
+	if len(rebuild) == 0 {
+		return nil
+	}
+	build, err := d.command(ctx, append([]string{"build"}, rebuild...))
+	if err != nil {
+		return err
+	}
+	if err := runDeploymentCommand(build, out); err != nil {
+		return fmt.Errorf("rebuild the saved release before starting services: %w", err)
+	}
+	return nil
+}
+
+// imageTags resolves operator-defined image names with the same inputs as up.
+// Generated stacks without an override need no extra Compose process.
+func (d composeDeployment) imageTags(ctx context.Context, services []string) ([]string, error) {
+	var config struct {
+		Services map[string]struct{ Image string }
+	}
+	if len(d.Files) > 1 {
+		cmd, err := d.command(ctx, []string{"config", "--format", "json"})
+		if err != nil {
+			return nil, err
+		}
+		data, err := cmd.Output()
+		if err != nil {
+			return nil, fmt.Errorf("resolve saved Compose images: %w", err)
+		}
+		if err := json.Unmarshal(data, &config); err != nil {
+			return nil, fmt.Errorf("read saved Compose images: %w", err)
+		}
+	}
+	tags := make([]string, len(services))
+	for i, service := range services {
+		tag := config.Services[service].Image
+		if tag == "" {
+			tag = d.Project + "-" + service
+		}
+		if strings.LastIndexByte(tag, ':') <= strings.LastIndexByte(tag, '/') {
+			tag += ":latest"
+		}
+		tags[i] = tag
+	}
+	return tags, nil
+}
+
+// imageLabels matches by tag because a missing image makes Docker exit nonzero
+// and omit that row. Keep verified siblings out of the rebuild in that case.
+func (d composeDeployment) imageLabels(ctx context.Context, tags []string) map[string]string {
+	const format = `{{range .RepoTags}}{{println . (index $.Config.Labels "` + artifactLabel + `")}}{{end}}`
+	cmd := d.docker(ctx, append([]string{"image", "inspect", "--format", format, "--"}, tags...)...)
+	cmd.Stderr = nil
+	data, _ := cmd.Output()
+	labels := make(map[string]string)
+	for line := range strings.Lines(string(data)) {
+		if tag, label, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
+			labels[tag] = label
+		}
+	}
+	return labels
+}
+
 // stageDeploymentImage identifies a portable context by both the binary and its runtime instructions.
 func stageDeploymentImage(dir, contextDir, binary, dockerfile string) (string, error) {
+	sum, err := binaryDigest(binary)
+	if err != nil {
+		return "", err
+	}
 	if err := os.Rename(binary, filepath.Join(contextDir, "app")); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte(dockerfile), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte(imageRecipe(dockerfile, sum)), 0644); err != nil {
 		return "", err
 	}
 	image, _, err := deploymentImageName(contextDir, "")

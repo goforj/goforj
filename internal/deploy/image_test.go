@@ -3,12 +3,120 @@ package deploy
 import (
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"goforj.dev/internal/compose"
 )
+
+// TestRecoverImageTags checks that an interrupted update cannot borrow a
+// default image for an overridden service or rebuild its verified siblings.
+func TestRecoverImageTags(t *testing.T) {
+	const base = "FROM scratch\n"
+	recipe := imageRecipe(base, "binary")
+	label := strings.TrimSpace(strings.Split(recipe, "=")[1])
+	if !validDockerID(label) || recipe == imageRecipe(base, "edited") || recipe == imageRecipe("FROM alpine\n", "binary") {
+		t.Fatal("the image label must identify both runtime instructions and executable")
+	}
+	const manifest = "services: {app: {build: ./image-a}, jobs: {build: ./image-b}}"
+	for _, tc := range []struct{ name, config, inspect, build, wantErr string }{
+		{"verified", "", "echo shop-app:latest $TAG; echo shop-jobs:latest $TAG", "", ""},
+		{"partial result", "", "echo shop-jobs:latest $TAG; exit 1", "app", ""},
+		{"unlabelled", "", "echo shop-app:latest; echo shop-jobs:latest $TAG", "app", ""},
+		{"overridden", `{"services":{"app":{"image":"registry:5000/team/app"},"jobs":{"image":"worker:stable"}}}`,
+			"echo shop-app:latest $TAG;echo registry:5000/team/app:latest wrong;echo worker:stable $TAG", "app", ""},
+		{"bad config", "invalid", "exit 1", "", "read saved Compose images"},
+		{"config command failed", "fail", "exit 1", "", "resolve saved Compose images"},
+		{"missing build settings", "", "exit 1", "", "missing.env"},
+		{"missing override settings", "{}", "exit 1", "", "missing.env"},
+		{"invalid manifest", "", "", "", "read saved image references"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeHost(t, `"image inspect")
+TAG=`+label+"\n"+tc.inspect+`;;
+"compose --project-name")
+case "$*" in
+ *"config --format json") test '`+tc.config+`' != fail; echo '`+tc.config+`';;
+ *" build "*) args=$*; echo "${args##* build }" >built;;
+esac;;`)
+			d := composeDeployment{generated: true, Binding: compose.Binding{Project: "shop", Files: []string{"compose.yaml"}}, savedManifest: manifest}
+			if tc.config != "" {
+				d.Files = append(d.Files, "compose.override.yaml")
+			}
+			if tc.wantErr == "missing.env" {
+				d.EnvFile = "missing.env"
+				d.savedManifest = deploymentHeader + "services: {app: {environment: {DB_DRIVER: sqlite}}}"
+			}
+			r := deploymentRelease{Manifest: manifest, Apps: []string{"app", "jobs"}, work: &releaseWork{artifacts: map[string]artifact{"image-a": {Dockerfile: recipe}, "image-b": {Dockerfile: recipe}}}}
+			if tc.name == "invalid manifest" {
+				r.Manifest = "services: ["
+			}
+			err := r.repairImages(t.Context(), d, io.Discard)
+			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Fatalf("repair: %v", err)
+			}
+			built, _ := os.ReadFile("built")
+			if strings.TrimSpace(string(built)) != tc.build {
+				t.Fatalf("rebuilt %q, want %q", built, tc.build)
+			}
+			if tc.name == "overridden" {
+				log, _ := os.ReadFile("docker.log")
+				if !strings.Contains(string(log), "-- registry:5000/team/app:latest worker:stable") {
+					t.Fatalf("checked the wrong tags: %s", log)
+				}
+			}
+		})
+	}
+}
+
+// TestPendingUp restores the verified build before Compose can reuse a tag
+// that moved during a failed migration or partial image promotion.
+func TestPendingUp(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		pending, fail bool
+	}{
+		{"ordinary restart", false, false},
+		{"failed deploy", true, false},
+		{"rebuild failed", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := fakeHost(t, `"ps -a")
+case "$4" in name=*) exit 0;; esac
+echo '{"service":"app","state":"running","build":"AAAA"}';;
+"compose --project-name")
+test -f owner
+echo "$*" >>changes
+case "$*" in *" build app") test ! -f fail-build;; esac;;`)
+			if tc.pending {
+				h.record.Pending = &pendingRelease{Release: h.record.History.Active, Environment: h.record.Environment}
+				writeFakeHost(t, h)
+			}
+			if tc.fail {
+				if err := os.WriteFile("fail-build", nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx := compose.WithDockerContext(t.Context(), "fixture")
+			_, err := h.runtime(ctx, h.managedCommand([]string{"up", "app"}, true, true), io.Discard)
+			if tc.fail && (err == nil || !strings.Contains(err.Error(), "rebuild the saved release")) || !tc.fail && err != nil {
+				t.Fatalf("unexpected recovery result: %v", err)
+			}
+			calls, err := os.ReadFile("changes")
+			build, up := strings.Index(string(calls), " build app\n"), strings.Index(string(calls), " up --detach --wait app\n")
+			if err != nil || (build >= 0) != tc.pending || (up >= 0) == tc.fail || up >= 0 && build >= up {
+				t.Fatalf("unexpected Compose order: %s, %v", calls, err)
+			}
+			if _, err := os.Stat("owner"); !os.IsNotExist(err) {
+				t.Fatal("recovery stranded the deployment lock")
+			}
+		})
+	}
+}
 
 // TestDeploymentTransfer lists portable build leftovers without consulting or deleting host recovery data.
 func TestDeploymentTransfer(t *testing.T) {
@@ -48,10 +156,14 @@ func TestDeploymentTransfer(t *testing.T) {
 
 // TestDeploymentImageRecovery exercises partial copies of an existing portable release.
 func TestDeploymentImageRecovery(t *testing.T) {
-	const recipe, app = "FROM scratch\nCOPY app /app\n", "test executable"
+	const base, app = "FROM scratch\nCOPY app /app\n", "test executable"
+	recipe := imageRecipe(base, fmt.Sprintf("%x", sha256.Sum256([]byte(app))))
 	dir := t.TempDir()
 	image := fmt.Sprintf("./image-%x", sha256.Sum256([]byte(recipe+app)))
 	target := filepath.Join(dir, image)
+	if _, err := stageDeploymentImage(dir, dir, filepath.Join(dir, "missing"), base); !os.IsNotExist(err) {
+		t.Fatalf("staging a missing binary: %v", err)
+	}
 	write := func(path, data string) {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
@@ -66,7 +178,7 @@ func TestDeploymentImageRecovery(t *testing.T) {
 		}
 		binary := filepath.Join(src, "binary")
 		write(binary, app)
-		got, err := stageDeploymentImage(dir, src, binary, recipe)
+		got, err := stageDeploymentImage(dir, src, binary, base)
 		if err == nil && got != image {
 			t.Fatalf("image name changed from %q to %q", image, got)
 		}
