@@ -149,26 +149,36 @@ func TestDeploymentWorkflowGate(t *testing.T) {
 	for _, tc := range []struct {
 		trigger string
 		match   bool
+		branch  string
 	}{
-		{"push", true},
-		{"[pull_request, push]", true},
-		{"{push: null}", true},
-		{"{push: {paths: [src/**]}}", true},
-		{"{push: {branches: [stable, main]}}", true},
-		{"{push: {branches: ['release/*']}}", true},
-		{"{push: {branches-ignore: [draft]}}", true},
-		{"{push: {branches-ignore: [stable]}}", false},
-		{"{push: {branches: [main]}}", false},
-		{"{push: {tags: ['v*']}}", false},
-		{"{push: {tags-ignore: ['v*']}}", false},
-		{"{pull_request: {}}", false},
-		{"{push: disabled}", false},
-		{"[pull_request, release]", false},
-		{"pull_request", false},
-		{"null", false},
-		{"[invalid", false},
+		{"{push: {branches: ['release/*']}}", false, "main"},
+		{"{push: {branches: ['**', '!main']}}", false, "main"},
+		{"{push: {branches-ignore: ['**']}}", false, "main"},
+		{"{push: {branches: ['**', '!main', main]}}", true, "main"},
+		{"{push: {branches: ['@(main|stable)']}}", false, "main"},
+		{"push", true, "stable"},
+		{"[pull_request, push]", true, "stable"},
+		{"{push: null}", true, "stable"},
+		{"{push: {paths: [src/**]}}", true, "stable"},
+		{"{push: {branches: [stable, main]}}", true, "stable"},
+		{"{push: {branches: ['release/*']}}", false, "stable"},
+		{"{push: {branches: ['sta*']}}", true, "stable"},
+		{"{push: {branches: ['**', '!stable']}}", false, "stable"},
+		{"{push: {branches: ['**', '!stable', stable]}}", true, "stable"},
+		{"{push: {branches-ignore: ['**']}}", false, "stable"},
+		{"{push: {branches-ignore: [draft]}}", true, "stable"},
+		{"{push: {branches-ignore: [stable]}}", false, "stable"},
+		{"{push: {branches: [main]}}", false, "stable"},
+		{"{push: {tags: ['v*']}}", false, "stable"},
+		{"{push: {tags-ignore: ['v*']}}", false, "stable"},
+		{"{pull_request: {}}", false, "stable"},
+		{"{push: disabled}", false, "stable"},
+		{"[pull_request, release]", false, "stable"},
+		{"pull_request", false, "stable"},
+		{"null", false, "stable"},
+		{"[invalid", false, "stable"},
 	} {
-		t.Run(tc.trigger, func(t *testing.T) {
+		t.Run(tc.trigger+"/"+tc.branch, func(t *testing.T) {
 			writePreviewFixture(t, "cli, web_api")
 			dir := filepath.Dir(deploymentWorkflowPath)
 			if err := os.MkdirAll(dir, 0755); err != nil {
@@ -177,7 +187,7 @@ func TestDeploymentWorkflowGate(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "build.yaml"), []byte("name: Build and test\non: "+tc.trigger+"\n"), 0644); err != nil {
 				t.Fatal(err)
 			}
-			cmd := CICmd{On: "success", Branch: "stable", Workflow: "Build and test"}
+			cmd := CICmd{On: "success", Branch: tc.branch, Workflow: "Build and test"}
 			err := cmd.Run(t.Context())
 			_, stat := os.Stat(deploymentWorkflowPath)
 			if tc.match && (err != nil || stat != nil) || !tc.match && (err == nil || !os.IsNotExist(stat)) {

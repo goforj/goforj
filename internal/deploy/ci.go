@@ -29,7 +29,7 @@ type CICmd struct {
 func (c *CICmd) Define(cmd *command.Command) {
 	cmd.Name("deploy:ci").Summary("Generate a GitHub Actions deployment workflow")
 	cmd.Description(`By default, deploy after the CI workflow succeeds on a push to main.
-The workflow must already listen for pushes in .github/workflows.
+The build workflow in .github/workflows must accept pushes to the selected branch.
   forj deploy:ci
   forj deploy:ci --workflow Tests --branch stable
   forj deploy:ci --on push
@@ -195,7 +195,17 @@ func discoverPushWorkflow(path, branch, name string) (bool, string, error) {
 			Name string
 			On   any
 		}
-		if yaml.Unmarshal(data, &workflow) != nil || !workflowPush(workflow.On, branch) {
+		if yaml.Unmarshal(data, &workflow) != nil {
+			continue
+		}
+		matched, err := workflowPush(workflow.On, branch)
+		if err != nil {
+			if workflow.Name == name {
+				return false, "", fmt.Errorf("inspect %s: %w", path, err)
+			}
+			continue
+		}
+		if !matched {
 			continue
 		}
 		if workflow.Name == name {
@@ -208,34 +218,36 @@ func discoverPushWorkflow(path, branch, name string) (bool, string, error) {
 	return false, example, nil
 }
 
-// workflowPush recognizes GitHub's short and long forms. Leave pattern matching to Actions.
-func workflowPush(on any, branch string) bool {
+// workflowPush checks branch eligibility before recommending a local build gate.
+func workflowPush(on any, branch string) (bool, error) {
 	switch events := on.(type) {
 	case string:
-		return events == "push"
+		return events == "push", nil
 	case []any:
-		return slices.Contains(events, any("push"))
+		return slices.Contains(events, any("push")), nil
 	case map[string]any:
 		push, ok := events["push"]
 		if !ok || push == nil {
-			return ok
+			return ok, nil
 		}
 		filters, ok := push.(map[string]any)
 		if !ok {
-			return false
+			return false, nil
 		}
-		if branches, ok := filters["branches"].([]any); ok {
-			return slices.ContainsFunc(branches, func(item any) bool {
-				b, ok := item.(string)
-				return ok && (b == branch || strings.ContainsAny(b, "*?[]!+\\"))
-			})
+		branches, include := filters["branches"]
+		ignored, exclude := filters["branches-ignore"]
+		if include && exclude {
+			return false, errors.New("push cannot define both branches and branches-ignore")
 		}
-		if ignored, ok := filters["branches-ignore"].([]any); ok {
-			return !slices.Contains(ignored, any(branch))
+		if include {
+			return workflowBranchFilter(branches, branch, false)
 		}
-		return filters["tags"] == nil && filters["tags-ignore"] == nil
+		if exclude {
+			return workflowBranchFilter(ignored, branch, true)
+		}
+		return filters["tags"] == nil && filters["tags-ignore"] == nil, nil
 	}
-	return false
+	return false, nil
 }
 
 // workflow binds checkout and deployment to the same revision, excluding builds from pull requests.

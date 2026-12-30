@@ -45,6 +45,13 @@ func TestDeploymentHookFeedback(t *testing.T) {
 		{"matched", "success", "stable", "Tests", "name: Tests\non: {push: {branches: [stable]}}\n", []string{`after "Tests" succeeds on a push to stable`}, []string{"No local workflow"}},
 		{"wrong branch", "success", "stable", "CI", "name: CI\non: {push: {branches: [main]}}\n", []string{"No local workflow", `pushes to "stable"`, "Check the workflow name"}, []string{"--workflow Tests"}},
 		{"branch pattern", "success", "release/stable", "Tests", "name: Tests\non: {push: {branches: ['release/*']}}\n", []string{`after "Tests" succeeds on a push to release/stable`}, []string{"No local workflow"}},
+		{"unrelated pattern", "success", "main", "CI", "name: CI\non: {push: {branches: ['release/*']}}\n", []string{"No local workflow"}, nil},
+		{"excluded main", "success", "main", "CI", "name: CI\non: {push: {branches: ['**', '!main']}}\n", []string{"No local workflow"}, nil},
+		{"ignored main", "success", "main", "CI", "name: CI\non: {push: {branches-ignore: ['**']}}\n", []string{"No local workflow"}, nil},
+		{"reincluded main", "success", "main", "CI", "name: CI\non: {push: {branches: ['**', '!main', main]}}\n", nil, []string{"No local workflow", "Could not inspect"}},
+		{"nested branch", "success", "release/nested/stable", "CI", "name: CI\non: {push: {branches: ['release/*']}}\n", []string{"No local workflow"}, nil},
+		{"nested wildcard", "success", "release/nested/stable", "CI", "name: CI\non: {push: {branches: ['release/**']}}\n", nil, []string{"No local workflow", "Could not inspect"}},
+		{"unsupported pattern", "success", "main", "CI", "name: CI\non: {push: {branches: ['@(main|stable)']}}\n", []string{"Could not inspect local workflows", "unsupported pattern syntax"}, []string{"No local workflow"}},
 		{"push", "push", "stable", "CI", "", []string{"Deploy on pushes to stable"}, []string{"workflow", "CI"}},
 		{"unreadable", "success", "main", "CI", "unreadable", []string{"Could not inspect local workflows", `Verify that "CI" listens for pushes to main`}, nil},
 	} {
