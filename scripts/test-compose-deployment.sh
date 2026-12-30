@@ -67,6 +67,7 @@ project=$name-production
 bundle=$work/shop/deploy/production
 net=$name-edge
 edge= issuer= probe= network_id=
+completed=false
 for fixture in "$project" "$ledger-production"; do
   if [[ -n $(docker ps -aq --filter "label=com.docker.compose.project=$fixture") ]] ||
      [[ -n $(docker network ls -q --filter "label=com.docker.compose.project=$fixture") ]] ||
@@ -116,6 +117,8 @@ cleanup_deployment() {
   local result=$? id
   trap - EXIT
   set +e
+  # Some shells run the EXIT trap with the last command's status after a parse failure.
+  if ! $completed && [[ $result == 0 ]]; then result=1; fi
   [[ -z "$probe" || -z "$issuer" ]] || docker exec "$issuer" touch /tmp/stop >/dev/null
   while read -r id; do
     [[ -z $id ]] || docker rm -fv "$id" >/dev/null || result=1
@@ -727,6 +730,26 @@ services:
 YAML
   source_deploy --publish 9000:3000/tcp --json >"$work/dual.json"
   test "$(read_app)" = 'Hello, World!'
+  if ! $sqlite; then
+    # The override forces a replacement without a temporary HTTP App. A one-shot
+    # listener lets the real registry probe a stale port before it disappears.
+    sed 's/Hello, World!/Port check/' "$controller" >"$work/port-edit"
+    mv "$work/port-edit" "$controller"
+    source_deploy --publish 9000:3000/tcp --json >"$work/dual-next.json"
+    test "$(read_app)" = 'Port check'
+    docker exec -d "$(service_id)" busybox nc -l -p 3100 -w 15
+    docker exec "$edge" ingress register --project "$project" --domain shop.lab.test \
+      --upstream "$project-web:3100" >"$work/stale-route.json"
+    forj deploy:status --json >"$work/stale-port.json"
+    grep -Fq '"route_state":"wrong-port"' "$work/stale-port.json"
+    rollback_release
+    test "$(read_app)" = 'Hello, World!'
+    forj deploy:status --json >"$work/repaired-port.json"
+    grep -Fq '"route_state":"connected"' "$work/repaired-port.json"
+    grep -Fq "\"upstream\":\"$project-web:3000\"" "$work/repaired-port.json"
+    git show "$revision:$controller" >"$controller"
+    echo "Verified rollback repaired a stale HTTPS port with a private Compose override."
+  fi
   docker network connect "${project}_ports" "$issuer"
   test "$(docker exec "$issuer" curl --max-time 5 -fsS http://forj-ports:9000/api/v1/hello)" = 'Hello, World!'
   if ! $sqlite; then
@@ -815,3 +838,4 @@ forj deploy:status >"$work/restarted"
 grep -F 'forj deploy:status --target production --logs' "$work/restarted"
 if grep -Fq 'forj use production up' "$work/restarted"; then exit 1; fi
 echo "Verified production settings and service recovery from a fresh operator checkout."
+completed=true
