@@ -72,6 +72,19 @@ func GenerateDBFiles(projectDir string) (int, error) {
 	return generateFromAmbient(projectDir, generateDBFiles)
 }
 
+// ProjectDatabaseDrivers reports the drivers generation will compile from Project-owned inputs without writing files.
+func ProjectDatabaseDrivers(projectDir string) ([]string, error) {
+	input, err := loadProjectGenerationInput(projectDir)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := discoverDBDrivers(input, discoverDBConnectionNames(input))
+	if err != nil {
+		return nil, err
+	}
+	return plan.compiled, nil
+}
+
 // RestoreDatabaseAccessors derives missing migration input from the staged Project's environment.
 func RestoreDatabaseAccessors(projectDir string) error {
 	input, err := loadProjectGenerationInput(projectDir)

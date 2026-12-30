@@ -70,7 +70,7 @@ func (c *RenderCmd) Run(ctx context.Context) error {
 		return err
 	}
 	plan.reportChanges()
-	if err := plan.build(ctx, c.Arch, ""); err != nil {
+	if err := plan.build(ctx, c.Arch); err != nil {
 		return err
 	}
 	plan.offline = true
@@ -184,21 +184,17 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	c.Target = d.name
 	c.dockerContext = d.shared.Context
 	guided := !d.configured && c.firstRun(deploymentTarget{}) && deploymentTerminal()
-	if c.DryRun || guided || !d.configured {
+	if c.DryRun || !d.configured {
 		if err := d.resolveRouting(c, hostRecord{}); err != nil {
 			return err
 		}
-		preview, err := previewTarget(d.name, c.EnvFile)
+		preview, err := c.previewPlan(ctx)
 		if err != nil {
 			return err
 		}
 		preview.savedHost = d.configured
 		preview.keepHTTPS = requested.Ingress == "loopback" && requested.Domain == "" && c.Domain != ""
-		preview.configureIngress(c.Ingress)
-		if err := preview.route(c.Domain); err != nil {
-			return err
-		}
-		if err := preview.configurePorts(c.Publish); err != nil {
+		if err := preview.configureRouting(*c); err != nil {
 			return err
 		}
 		if c.DryRun {
@@ -281,27 +277,8 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	if err := d.resolveRouting(c, h.record); err != nil {
 		return err
 	}
-	plan, err := planTarget(d.name, h.work)
+	plan, err := c.prepareRelease(ctx, h)
 	if err != nil {
-		return err
-	}
-	if plan.Name != d.project {
-		return errors.New("Project name changed during deployment. Review .goforj.yml and retry")
-	}
-	plan.configureIngress(c.Ingress)
-	if err := plan.route(c.Domain); err != nil {
-		return err
-	}
-	if err := plan.configurePorts(c.Publish); err != nil {
-		return err
-	}
-	plan.reportChanges()
-	if !plan.override {
-		if err := checkPortConflicts(ctx, engine.args, plan.Name, slices.Sorted(maps.Keys(plan.Listeners))); err != nil {
-			return err
-		}
-	}
-	if err := plan.build(ctx, engine.arch, c.Revision); err != nil {
 		return err
 	}
 	if err := c.apply(ctx, plan, h); err != nil {
@@ -311,6 +288,35 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 		return fmt.Errorf("deployment is running but the target was not recorded: %w", err)
 	}
 	return c.report(ctx, plan, h)
+}
+
+// prepareRelease removes the isolated build checkout before changing live services.
+func (c Cmd) prepareRelease(ctx context.Context, h *hostDeployment) (_ *deploymentPlan, runErr error) {
+	source, cleanup, err := c.buildSource(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { runErr = errors.Join(runErr, cleanup()) }()
+	plan, err := planTargetInputs(source, h.name, h.work, "")
+	if err != nil {
+		return nil, err
+	}
+	if plan.Name != h.project {
+		return nil, errors.New("Project name changed during deployment. Review .goforj.yml and retry")
+	}
+	if err := plan.configureRouting(c); err != nil {
+		return nil, err
+	}
+	plan.reportChanges()
+	if !plan.override {
+		if err := checkPortConflicts(ctx, h.engine.args, plan.Name, slices.Sorted(maps.Keys(plan.Listeners))); err != nil {
+			return nil, err
+		}
+	}
+	if err := plan.build(ctx, h.engine.arch); err != nil {
+		return nil, err
+	}
+	return plan, nil
 }
 
 // apply releases the host lock before optional port and certificate checks.
@@ -630,16 +636,11 @@ func prepareDeploymentDir(dir string) error {
 }
 
 // build stages immutable image contexts without replacing a previous release's Compose files.
-func (p deploymentPlan) build(ctx context.Context, arch, revision string) (runErr error) {
+func (p deploymentPlan) build(ctx context.Context, arch string) error {
 	dir := p.work.directory()
 	if err := prepareDeploymentDir(dir); err != nil {
 		return err
 	}
-	source, cleanup, err := deploymentBuildSource(ctx, revision)
-	if err != nil {
-		return err
-	}
-	defer func() { runErr = errors.Join(runErr, cleanup()) }()
 	buildPath, removeTool, err := deploymentBuildPath(ctx)
 	if err != nil {
 		return err
@@ -647,7 +648,7 @@ func (p deploymentPlan) build(ctx context.Context, arch, revision string) (runEr
 	defer removeTool()
 	deploymentProgress.Actionf("Packaging %s for linux/%s", p.Name, arch)
 	for _, name := range p.apps {
-		image, err := packageDeploymentApp(ctx, dir, name, arch, source, buildPath)
+		image, err := packageDeploymentApp(ctx, dir, name, arch, p.source, buildPath)
 		if err != nil {
 			return err
 		}
@@ -724,12 +725,14 @@ func (s *deploymentStack) setImage(name, image, arch string) {
 
 // deploymentStack keeps GoForj command routing and Compose services in sync.
 type deploymentStack struct {
+	source        string
 	work          *releaseWork
 	generation    string
 	releaseID     string
 	proxyEngine   string
 	Listeners     deploymentListeners `yaml:"-"`
 	passwordKeys  map[string]string   // Compose volume to its password variable in the production .env.
+	dbDrivers     []string
 	rollbackState *rollbackSwitch
 	handoffInputs compose.Inputs
 	legacyProxy   bool
@@ -750,6 +753,7 @@ type deploymentStack struct {
 // newDeploymentStack isolates project resources using Compose's project name.
 func newDeploymentStack(name string) deploymentStack {
 	return deploymentStack{
+		source:       ".",
 		Roles:        make(map[string]deploymentAppReport),
 		Name:         name,
 		Services:     make(map[string]map[string]any),
@@ -807,8 +811,7 @@ func (s *deploymentStack) addApp(app descriptor.App, c project.Components) {
 		}
 		spec["depends_on"] = map[string]any{migration: map[string]string{"condition": "service_completed_successfully"}}
 		if c.DatabaseSQLite {
-			env["DB_DRIVER"] = "sqlite"
-			env["DB_DATABASE"] = "/data/_data/sqlite/app.db"
+			setSQLiteDatabase(env)
 		}
 	}
 	pinAppEnvironment(app.Name, env)

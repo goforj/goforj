@@ -13,6 +13,7 @@ import (
 	"goforj.dev/internal/descriptor"
 	"goforj.dev/internal/envcontract"
 	"goforj.dev/internal/envfile"
+	"goforj.dev/internal/generate"
 	"goforj.dev/project"
 	"goforj.dev/templates"
 	"gopkg.in/yaml.v3"
@@ -23,41 +24,109 @@ func (s *deploymentStack) database(name string, c project.Components, requiremen
 	if !c.HasDatabase() {
 		return nil
 	}
-	for _, requirement := range requirements {
-		if requirement.Kind != "database" || !slices.Contains(requirement.Consumers, name) {
-			continue
-		}
-		external, err := s.externalDatabase(name, requirement, settings)
-		if err != nil || external {
-			return err
-		}
-		driver := requirement.Driver
-		service := "database_" + name
-		key := "FORJ_" + project.AppEnvironmentPrefix("app-"+name) + "_DB_PASSWORD"
-		password := compose.FileValue(key)
-		db, err := databaseService(driver, service, password)
-		if err != nil {
-			return err
-		}
-		s.passwordKeys[service] = key
-		s.Volumes[service] = deploymentVolume{}
-		s.Services[service] = db
-		migration := s.Services["migrate_"+name]
-		migration["depends_on"] = map[string]any{service: map[string]string{"condition": "service_healthy"}}
-		env := migration["environment"].(map[string]string)
-		env["DB_DRIVER"] = driver
-		env["DB_HOST"] = service
-		env["DB_PORT"] = fmt.Sprint(requirement.Endpoints[0].NativePort)
-		env["DB_DATABASE"] = "app"
-		env["DB_USERNAME"] = "app"
-		env["DB_PASSWORD"] = password
+	override, err := s.productionDatabaseDriver(name, settings)
+	if err != nil {
+		return err
+	}
+	if override == "sqlite" {
+		env := s.Services[name]["environment"].(map[string]string)
+		setSQLiteDatabase(env)
 		pinAppDatabase(name, env)
 		return nil
 	}
-	if !c.DatabaseSQLite {
+	requirement := databaseRequirement(name, override, requirements)
+	if requirement.Driver == "" {
+		if c.DatabaseSQLite {
+			return nil
+		}
 		return fmt.Errorf("no database service resolved for %s", name)
 	}
+	external, err := s.externalDatabase(name, requirement, settings)
+	if err != nil || external {
+		return err
+	}
+	driver := requirement.Driver
+	service := "database_" + name
+	key := "FORJ_" + project.AppEnvironmentPrefix("app-"+name) + "_DB_PASSWORD"
+	password := compose.FileValue(key)
+	db, err := databaseService(driver, service, password)
+	if err != nil {
+		return err
+	}
+	s.passwordKeys[service] = key
+	s.Volumes[service] = deploymentVolume{}
+	s.Services[service] = db
+	migration := s.Services["migrate_"+name]
+	migration["depends_on"] = map[string]any{service: map[string]string{"condition": "service_healthy"}}
+	env := migration["environment"].(map[string]string)
+	env["DB_DRIVER"] = driver
+	env["DB_HOST"] = service
+	env["DB_PORT"] = fmt.Sprint(requirement.Endpoints[0].NativePort)
+	env["DB_DATABASE"] = "app"
+	env["DB_USERNAME"] = "app"
+	env["DB_PASSWORD"] = password
+	pinAppDatabase(name, env)
 	return nil
+}
+
+// setSQLiteDatabase keeps the App and its migration on the same persistent volume.
+func setSQLiteDatabase(env map[string]string) {
+	env["DB_DRIVER"] = "sqlite"
+	env["DB_DATABASE"] = "/data/_data/sqlite/app.db"
+}
+
+// databaseRequirement preserves ownership for a matching service. A production-only
+// network driver gets a managed database unless production settings supply a host.
+func databaseRequirement(name, driver string, requirements []descriptor.ServiceRequirement) descriptor.ServiceRequirement {
+	for _, requirement := range requirements {
+		if requirement.Kind == "database" && slices.Contains(requirement.Consumers, name) && (driver == "" || requirement.Driver == driver) {
+			return requirement
+		}
+	}
+	if driver == "" {
+		return descriptor.ServiceRequirement{}
+	}
+	port := 5432
+	if driver == "mysql" {
+		port = 3306
+	}
+	return descriptor.ServiceRequirement{
+		Kind: "database", Owner: "compose", Driver: driver, Consumers: []string{name},
+		Endpoints: []descriptor.ServiceEndpoint{{NativePort: port}},
+	}
+}
+
+// databaseKey keeps a named App's migrations from inheriting the default App's production connection.
+func databaseKey(name, key string) string {
+	if prefix := project.AppEnvironmentPrefix(name); prefix != "" {
+		return prefix + "_" + key
+	}
+	return key
+}
+
+// productionDatabaseDriver checks explicit overrides against the same Project
+// inputs used by code generation. Read that inventory at most once per stack.
+func (s *deploymentStack) productionDatabaseDriver(name string, values map[string]string) (string, error) {
+	key := databaseKey(name, "DB_DRIVER")
+	value, ok := values[key]
+	if !ok {
+		return "", nil
+	}
+	driver := project.CanonicalResourceDriver(project.ResourceDatabase, value)
+	if driver != "sqlite" && driver != "postgres" && driver != "mysql" {
+		return "", fmt.Errorf("set %s to sqlite, postgres or mysql in the production settings for App %s", key, name)
+	}
+	if s.dbDrivers == nil {
+		drivers, err := generate.ProjectDatabaseDrivers(s.source)
+		if err != nil {
+			return "", fmt.Errorf("resolve compiled database drivers: %w", err)
+		}
+		s.dbDrivers = drivers
+	}
+	if !slices.Contains(s.dbDrivers, driver) {
+		return "", fmt.Errorf("production database driver %s for App %s is not compiled. Add it to DB_SUPPORTED_DRIVERS in the Project and run forj generate --db", driver, name)
+	}
+	return driver, nil
 }
 
 // pinAppDatabase keeps the runtime's App overlay from promoting a second,
@@ -72,28 +141,26 @@ func pinAppDatabase(name string, env map[string]string) {
 
 // externalDatabase selects an existing database only from the production file, never the developer's shell.
 func (s *deploymentStack) externalDatabase(name string, requirement descriptor.ServiceRequirement, values map[string]string) (bool, error) {
-	prefix := project.AppEnvironmentPrefix(name)
-	if prefix != "" {
-		prefix += "_"
-	}
-	host, configured := values[prefix+"DB_HOST"]
+	hostKey := databaseKey(name, "DB_HOST")
+	host, configured := values[hostKey]
 	if !configured && requirement.Owner == "compose" {
 		return false, nil
 	}
 	if strings.TrimSpace(host) == "" {
-		return false, fmt.Errorf("set %sDB_HOST in the production settings for the external %s database", prefix, requirement.Driver)
+		return false, fmt.Errorf("set %s in the production settings for the external %s database", hostKey, requirement.Driver)
 	}
 	env := s.Services[name]["environment"].(map[string]string)
 	env["DB_DRIVER"] = requirement.Driver
 	for _, key := range []string{"DB_HOST", "DB_PORT", "DB_DATABASE", "DB_USERNAME", "DB_PASSWORD"} {
-		value := values[prefix+key]
+		source := databaseKey(name, key)
+		value := values[source]
 		if strings.TrimSpace(value) == "" {
-			return false, fmt.Errorf("set %s%s in the production settings for App %s", prefix, key, name)
+			return false, fmt.Errorf("set %s in the production settings for App %s", source, name)
 		}
-		env[key] = compose.FileValue(prefix + key)
+		env[key] = compose.FileValue(source)
 		if key == "DB_PORT" {
 			if port, err := strconv.ParseUint(value, 10, 16); err != nil || port == 0 {
-				return false, fmt.Errorf("expected %sDB_PORT between 1 and 65535 in the production settings", prefix)
+				return false, fmt.Errorf("expected %s between 1 and 65535 in the production settings", source)
 			}
 		}
 	}

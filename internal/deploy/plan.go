@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,21 +42,38 @@ func planDeployment() (*deploymentPlan, error) {
 
 // planTarget derives names from the selected target while keeping APP_ENV independent.
 func planTarget(name string, work *releaseWork) (*deploymentPlan, error) {
-	return planTargetInputs(name, work, "")
+	return planTargetInputs(".", name, work, "")
 }
 
-// previewTarget checks explicit settings without writing them or consulting a deployment host.
-func previewTarget(name, envFile string) (*deploymentPlan, error) {
-	return planTargetInputs(name, &releaseWork{dir: filepath.Join("deploy", name)}, envFile)
-}
-
-// planTargetInputs keeps an explicit settings file independent of a portable bundle's credentials.
-func planTargetInputs(name string, work *releaseWork, envFile string) (*deploymentPlan, error) {
-	cfg, err := project.LoadProjectConfig()
+// previewPlan uses the selected revision's source settings without registering a
+// build worktree or reading private state from the deployment host.
+func (c Cmd) previewPlan(ctx context.Context) (_ *deploymentPlan, runErr error) {
+	c.DryRun = true
+	source, cleanup, err := c.buildSource(ctx)
 	if err != nil {
 		return nil, err
 	}
-	layout, err := projectlayout.Discover(".")
+	defer func() { runErr = errors.Join(runErr, cleanup()) }()
+	work := &releaseWork{dir: filepath.Join("deploy", c.Target)}
+	return planTargetInputs(source, c.Target, work, c.EnvFile)
+}
+
+// configureRouting keeps exposure checks identical in previews and real deployments.
+func (p *deploymentPlan) configureRouting(c Cmd) error {
+	p.configureIngress(c.Ingress)
+	if err := p.route(c.Domain); err != nil {
+		return err
+	}
+	return p.configurePorts(c.Publish)
+}
+
+// planTargetInputs keeps an explicit settings file independent of a portable bundle's credentials.
+func planTargetInputs(source, name string, work *releaseWork, envFile string) (*deploymentPlan, error) {
+	cfg, err := project.LoadProjectConfigAt(source)
+	if err != nil {
+		return nil, err
+	}
+	layout, err := projectlayout.Discover(source)
 	if err != nil {
 		return nil, err
 	}
@@ -68,8 +86,9 @@ func planTargetInputs(name string, work *releaseWork, envFile string) (*deployme
 		return nil, err
 	}
 	stack := newDeploymentStack(projectName)
+	stack.source = source
 	stack.work = work
-	requirements, err := descriptor.ServiceRequirements(".", cfg)
+	requirements, err := descriptor.ServiceRequirements(source, cfg)
 	if err != nil {
 		return nil, err
 	}

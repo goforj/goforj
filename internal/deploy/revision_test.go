@@ -12,6 +12,19 @@ import (
 	"time"
 )
 
+// revisionGit keeps Git assertions usable after a simulated deployment cancellation.
+func revisionGit(t *testing.T) func(...string) string {
+	t.Helper()
+	return func(args ...string) string {
+		t.Helper()
+		out, err := exec.CommandContext(t.Context(), "git", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+}
+
 // TestDeploymentRevision checks both the commit identity and local edits before Docker access.
 func TestDeploymentRevision(t *testing.T) {
 	for _, dir := range []string{".", "production apps/shop"} {
@@ -26,14 +39,7 @@ func testDeploymentRevision(t *testing.T, dir string) {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	ctx := t.Context()
-	git := func(args ...string) string {
-		t.Helper()
-		out, err := exec.CommandContext(ctx, "git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	git := revisionGit(t)
 	check := func(rev, want string) {
 		t.Helper()
 		err := verifyDeploymentRevision(ctx, rev)
@@ -114,14 +120,24 @@ func TestDeploymentCheckoutInspection(t *testing.T) {
 	const git = `#!/bin/sh
 case "$*" in
   *"status --porcelain"*) printf '?? deploy/production.yml\000' ;;
+  "rev-parse --show-prefix") test -n "$FORJ_TEST_PREVIEW" ;;
   *) exit 1 ;;
 esac
 `
+	t.Setenv("FORJ_TEST_PREVIEW", "")
 	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(git), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := checkDeploymentChanges(t.Context()); err == nil || !strings.Contains(err.Error(), "locate deployment project") {
 		t.Fatalf("unavailable Project prefix: %v", err)
+	}
+	t.Setenv("FORJ_TEST_PREVIEW", "1")
+	t.Setenv("TMPDIR", t.TempDir())
+	if _, err := (Cmd{Revision: "fixture"}).previewPlan(t.Context()); err == nil || !strings.Contains(err.Error(), "read deployment revision for preview") {
+		t.Fatalf("failed Git export silently used local files: %v", err)
+	}
+	if entries, err := os.ReadDir(os.TempDir()); err != nil || len(entries) != 0 {
+		t.Fatalf("failed preview left a temporary checkout: %v, %v", entries, err)
 	}
 }
 
@@ -155,17 +171,10 @@ func TestDeploymentBuildSource(t *testing.T) {
 	t.Chdir(t.TempDir())
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	if _, _, err := deploymentBuildSource(ctx, "missing"); err == nil {
+	if _, _, err := (Cmd{Revision: "missing"}).buildSource(ctx); err == nil {
 		t.Fatal("accepted a non-repository")
 	}
-	git := func(args ...string) string {
-		t.Helper()
-		out, err := exec.CommandContext(ctx, "git", args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("%v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	git := revisionGit(t)
 	git("init", "-q")
 	const nested = "production apps/shop"
 	if err := os.MkdirAll(nested, 0700); err != nil {
@@ -180,19 +189,24 @@ func TestDeploymentBuildSource(t *testing.T) {
 	if err := os.Chdir(nested); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := deploymentBuildSource(ctx, strings.Repeat("0", len(rev))); err == nil {
+	if _, _, err := (Cmd{Revision: strings.Repeat("0", len(rev))}).buildSource(ctx); err == nil {
 		t.Fatal("accepted a missing revision")
 	}
 	worktrees := git("worktree", "list", "--porcelain")
-	stack := newDeploymentStack("shop")
-	plan := deploymentPlan{deploymentStack: &stack}
-	if err := plan.build(ctx, "amd64", rev); err != nil {
-		t.Fatalf("an isolated build must not require local runtime secrets: %v", err)
+	preview, remove, err := (Cmd{Revision: rev, DryRun: true}).buildSource(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(preview, "openapi.json")); err != nil || string(data) != "original" {
+		t.Fatalf("preview lost a nested Project: %q, %v", data, err)
 	}
 	if git("worktree", "list", "--porcelain") != worktrees {
-		t.Fatal("release packaging left a build checkout behind")
+		t.Fatal("a preview registered a worktree")
 	}
-	source, cleanup, err := deploymentBuildSource(ctx, rev)
+	if err := remove(); err != nil {
+		t.Fatal(err)
+	}
+	source, cleanup, err := (Cmd{Revision: rev}).buildSource(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,5 +238,60 @@ func TestDeploymentBuildSource(t *testing.T) {
 	}
 	if _, err := os.Stat(source); !os.IsNotExist(err) {
 		t.Fatal("worktree remains")
+	}
+	if git("worktree", "list", "--porcelain") != worktrees {
+		t.Fatal("release packaging left a build checkout behind")
+	}
+}
+
+// TestRevisionDatabaseDrivers checks both directions of a disagreement between
+// the developer's ignored .env and the clean checkout used by the compiler.
+func TestRevisionDatabaseDrivers(t *testing.T) {
+	for _, tc := range []struct {
+		tracked, local string
+		allowed        bool
+	}{
+		{"sqlite", "sqlite,postgres", false},
+		{"sqlite,postgres", "sqlite", true},
+	} {
+		t.Run(tc.tracked, func(t *testing.T) {
+			path := writeDatabaseSelectionFixture(t, "sqlite", tc.local, "DB_DRIVER=postgres\n")
+			for file, body := range map[string]string{
+				".gitignore":   ".env\nproduction.env\n",
+				".env.example": "DB_DRIVER=sqlite\nDB_SUPPORTED_DRIVERS=" + tc.tracked + "\n",
+			} {
+				if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			git := revisionGit(t)
+			git("init", "-q")
+			git("add", ".goforj.yml", ".gitignore", ".env.example")
+			git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "-qm", "test: capture database inputs")
+			revision := git("rev-parse", "HEAD")
+			before := git("worktree", "list", "--porcelain")
+			for _, preview := range []bool{false, true} {
+				cmd := Cmd{Revision: revision, DryRun: preview, EnvFile: path}
+				var err error
+				if preview {
+					_, _, err = captureUseOutput(t, func() error { return cmd.Run(t.Context()) })
+				} else {
+					source, cleanup, sourceErr := cmd.buildSource(t.Context())
+					if sourceErr != nil {
+						t.Fatal(sourceErr)
+					}
+					_, err = planTargetInputs(source, "production", &releaseWork{dir: "release"}, path)
+					if cleanupErr := cleanup(); cleanupErr != nil {
+						t.Fatal(cleanupErr)
+					}
+				}
+				if (err == nil) != tc.allowed || err != nil && !strings.Contains(err.Error(), "not compiled") {
+					t.Fatalf("preview=%v allowed=%v: %v", preview, tc.allowed, err)
+				}
+			}
+			if git("worktree", "list", "--porcelain") != before || git("status", "--porcelain") != "" {
+				t.Fatal("planning a revision changed the developer's checkout")
+			}
+		})
 	}
 }

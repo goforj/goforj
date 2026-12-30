@@ -558,7 +558,7 @@ func TestPreviewTargetEnvironmentFile(t *testing.T) {
 			if err := os.WriteFile(input, []byte(contents), 0600); err != nil {
 				t.Fatal(err)
 			}
-			plan, err := previewTarget("staging", input)
+			plan, err := (Cmd{Target: "staging", EnvFile: input}).previewPlan(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -601,7 +601,7 @@ func TestPreviewTargetEnvironmentFile(t *testing.T) {
 			if err := os.Remove(filepath.Join(dir, ".env")); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := previewTarget("staging", input); err != nil {
+			if _, err := (Cmd{Target: "staging", EnvFile: input}).previewPlan(t.Context()); err != nil {
 				t.Fatalf("explicit settings depended on bundle credentials %v", err)
 			}
 		})
@@ -626,14 +626,14 @@ func TestPreviewTargetInvalidEnvironmentFile(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := previewTarget("production", name); err == nil || !strings.Contains(err.Error(), name) {
+		if _, err := (Cmd{Target: "production", EnvFile: name}).previewPlan(t.Context()); err == nil || !strings.Contains(err.Error(), name) {
 			t.Fatalf("expected an input error for %q, got %v", name, err)
 		}
 	}
 	if err := os.WriteFile("invalid.env", []byte("DB_HOST=synthetic-secret\nDB_PORT=not-a-port\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := previewTarget("production", "invalid.env"); err == nil || !strings.Contains(err.Error(), "DB_PORT") || strings.Contains(err.Error(), "synthetic-secret") {
+	if _, err := (Cmd{Target: "production", EnvFile: "invalid.env"}).previewPlan(t.Context()); err == nil || !strings.Contains(err.Error(), "DB_PORT") || strings.Contains(err.Error(), "synthetic-secret") {
 		t.Fatalf("expected a redacted database validation error, got %v", err)
 	}
 }

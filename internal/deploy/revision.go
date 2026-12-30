@@ -72,10 +72,11 @@ func deploymentGitPrefix(ctx context.Context) (string, error) {
 	return strings.TrimRight(string(prefix), "\r\n"), nil
 }
 
-// deploymentBuildSource isolates generated OpenAPI and frontend files from the checkout checked before activation.
-func deploymentBuildSource(ctx context.Context, revision string) (string, func() error, error) {
-	if revision == "" {
-		return "", func() error { return nil }, nil
+// buildSource keeps planning and compilation on the same revision. In particular,
+// a developer's ignored .env must not select drivers for a clean CI build.
+func (c Cmd) buildSource(ctx context.Context) (string, func() error, error) {
+	if c.Revision == "" {
+		return ".", func() error { return nil }, nil
 	}
 	prefix, err := deploymentGitPrefix(ctx)
 	if err != nil {
@@ -86,7 +87,17 @@ func deploymentBuildSource(ctx context.Context, revision string) (string, func()
 		return "", nil, err
 	}
 	tree := filepath.Join(dir, "source")
-	if out, err := exec.CommandContext(ctx, "git", "worktree", "add", "--quiet", "--detach", tree, revision).CombinedOutput(); err != nil {
+	if c.DryRun {
+		// The verified index matches HEAD. Export it privately without registering
+		// a worktree, running checkout hooks or refreshing the user's Git index.
+		cleanup := func() error { return os.RemoveAll(dir) }
+		dest := "--prefix=" + filepath.ToSlash(tree) + "/"
+		if err := exec.CommandContext(ctx, "git", "--no-optional-locks", "checkout-index", "--all", dest).Run(); err != nil {
+			return "", nil, errors.Join(fmt.Errorf("read deployment revision for preview: %w", err), cleanup())
+		}
+		return filepath.Join(tree, prefix), cleanup, nil
+	}
+	if out, err := exec.CommandContext(ctx, "git", "worktree", "add", "--quiet", "--detach", tree, c.Revision).CombinedOutput(); err != nil {
 		os.RemoveAll(dir)
 		return "", nil, fmt.Errorf("check out deployment revision: %w: %s", err, out)
 	}
