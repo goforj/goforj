@@ -1,8 +1,11 @@
 package deploy
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -13,6 +16,12 @@ func TestRuntimeCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join("cmd", "admin", "main.go"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir("bin", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join("bin", "worker"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
@@ -27,6 +36,17 @@ func TestRuntimeCommand(t *testing.T) {
 		{[]string{"help", "admin", "migrate"}, true},
 		{[]string{"admin", "--help"}, true},
 		{[]string{"resources:migrate", "--apply"}, false},
+		{[]string{"backup:plan", "--help"}, false},
+		{[]string{"help", "backup:plan"}, false},
+		{[]string{"admin", "backup:create"}, false},
+		{[]string{"admin", "backup:plan", "--help"}, false},
+		{[]string{"help", "admin", "backup:plan"}, false},
+		{[]string{"admin", "help", "backup:plan"}, false},
+		{[]string{"--dev=false", "admin", "backup:plan"}, false},
+		{[]string{"worker", "backup:plan", "--help"}, false},
+		{[]string{"--unknown", "backup:plan"}, true},
+		{[]string{"backup:unknown"}, false},
+		{[]string{"backup"}, true},
 		{[]string{"__complete", ""}, false},
 		{[]string{"about"}, true},
 		{[]string{"--debug", "about"}, true},
@@ -81,6 +101,11 @@ func TestExplicitSourceCommand(t *testing.T) {
 	}{
 		{nil, false},
 		{[]string{"build"}, true},
+		{[]string{"backup:plan", "--help"}, true},
+		{[]string{"help", "backup:plan"}, true},
+		{[]string{"--dev", "backup:create"}, true},
+		{[]string{"admin", "backup:create"}, false},
+		{[]string{"--", "app", "backup:create"}, false},
 		{[]string{"dev"}, true},
 		{[]string{"run"}, true},
 		{[]string{"make:controller", "Reports"}, true},
@@ -102,5 +127,57 @@ func TestExplicitSourceCommand(t *testing.T) {
 		if got := explicitSourceCommand(test.args); got != test.want {
 			t.Errorf("explicitSourceCommand(%q) = %v, want %v", test.args, got, test.want)
 		}
+	}
+}
+
+// TestBackupOwnershipBeforeTargetLookup protects local backups even when the selected target cannot load.
+func TestBackupOwnershipBeforeTargetLookup(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("FORJ_CONFIG_DIR", "relative-invalid-directory")
+	if err := os.MkdirAll("cmd/admin", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("cmd/admin/main.go", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"backup:plan", "--help"}, {"help", "backup:plan"},
+		{"backup:create"}, {"admin", "backup:create"},
+		{"admin", "backup:plan", "--help"}, {"help", "admin", "backup:plan"},
+	} {
+		cmd, handled, err := Dispatch(args, io.Discard)
+		if cmd != nil || handled || err != nil {
+			t.Errorf("local backup %q: cmd=%v, handled=%v, error=%v", args, cmd, handled, err)
+		}
+	}
+	for _, args := range [][]string{
+		{"use", "production", "backup:create"},
+		{"use", "production", "--no-interaction", "backup:plan", "--help"},
+		{"use", "production", "help", "backup:plan"},
+	} {
+		cmd, handled, err := Dispatch(args, io.Discard)
+		if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "runs locally") {
+			t.Errorf("one-shot backup %q: cmd=%v, handled=%v, error=%v", args, cmd, handled, err)
+		}
+	}
+}
+
+// TestExplicitAppOwnsBackupNames preserves runtime commands after deliberate one-shot App selection.
+func TestExplicitAppOwnsBackupNames(t *testing.T) {
+	fakeHost(t, `
+"exec -i") echo selected-app;;
+`)
+	for _, selector := range [][]string{{"app"}, {"--", "app"}} {
+		args := append([]string{"use", "production", "--no-interaction"}, selector...)
+		args = append(args, "backup:create")
+		var out bytes.Buffer
+		cmd, handled, err := Dispatch(args, &out)
+		if cmd != nil || !handled || err != nil || out.String() != "selected-app\n" {
+			t.Errorf("explicit App backup %q: cmd=%v, handled=%v, error=%v, output=%q", args, cmd, handled, err, out.String())
+		}
+	}
+	calls, err := os.ReadFile("docker.log")
+	if err != nil || strings.Count(string(calls), "/app backup:create") != 2 {
+		t.Fatalf("App backup did not reach selected App twice: %q, %v", calls, err)
 	}
 }

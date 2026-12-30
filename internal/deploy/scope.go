@@ -67,7 +67,7 @@ func sourceCommand(name string) bool {
 		"test:render", "test:renders", "test:integration", "test:console", "test:openapi":
 		return true
 	}
-	for _, prefix := range []string{"dev:", "build:", "env:", "make:", "project:", "atlas:", "deploy:", "scenario:", "bench:"} {
+	for _, prefix := range []string{"dev:", "build:", "env:", "make:", "project:", "atlas:", "deploy:", "scenario:", "bench:", "backup:"} {
 		if strings.HasPrefix(name, prefix) {
 			return true
 		}
