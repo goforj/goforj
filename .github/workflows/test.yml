@@ -31,9 +31,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: checkout
+      - &checkout-project
+        name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: set up go
+      - &setup-render-go
+        name: set up go
         id: setup-go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -74,6 +76,22 @@ jobs:
 
       - name: verify generated Vue UI and cross-service order workflows
         run: go test -tags=integration_eats ./internal/forj -run '^TestRenderedGopherEats$' -count=1 -v -timeout=8m
+
+  deployment-team:
+    name: deploy and roll back across fresh checkouts
+    needs: framework-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout-project
+      - *setup-render-go
+      - *restore-render-cache
+      - *download-framework
+      - *install-framework
+      - name: verify independent operators, CI, signed deliveries and a second Project
+        env:
+          FORJ_TEAM_CONTEXT: default
+        run: FORJ_TEAM_CLI="$FORJ_INTEGRATION_FORJ_PATH" bash scripts/test-deployment-team.sh
 
   platform:
     name: platform (${{ matrix.name }})

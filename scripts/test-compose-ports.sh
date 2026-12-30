@@ -19,8 +19,8 @@ cd "$(dirname "$0")/.."
 host=${1:-${FORJ_PORTS_HOST:-}}
 context=${FORJ_PORTS_CONTEXT:-${DOCKER_CONTEXT:-}}
 if [[ -n $host && -n ${FORJ_PORTS_CONTEXT:-} ]]; then usage; fi
-export GOCACHE=/tmp/gocache GOWORK=off
-unset CI FORJ_HOST FORJ_DOMAIN FORJ_INGRESS FORJ_PUBLISH FORJ_PRODUCTION_ENV_FILE FORJ_INGRESS_IMAGE
+export GOWORK=off
+unset CI FORJ_HOST FORJ_DOMAIN FORJ_INGRESS FORJ_PUBLISH FORJ_INGRESS_IMAGE
 if [[ -n $host ]]; then
   unset DOCKER_CONTEXT
   export DOCKER_HOST="ssh://$host"

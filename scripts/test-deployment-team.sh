@@ -9,7 +9,7 @@ if [[ $# != 0 || ( -z ${FORJ_TEAM_HOST:-} && -z ${FORJ_TEAM_CONTEXT:-} ) || ( -n
   echo "   or: FORJ_TEAM_HOST=user@host $0" >&2
   exit 2
 fi
-export GOCACHE=/tmp/gocache GOWORK=off
+export GOWORK=off
 unset CI FORJ_HOST FORJ_DOMAIN FORJ_INGRESS FORJ_PUBLISH FORJ_INGRESS_IMAGE
 unset FORJ_WEBHOOK_SECRET FORJ_TEAM_ACCEPTANCE_WORK FORJ_TEAM_ACCEPTANCE_SHOP
 if [[ -n ${FORJ_TEAM_HOST:-} ]]; then
@@ -148,6 +148,9 @@ expect_body() {
   local name=$1 expected=$2 id body
   id=$(app_id "$name")
   test -n "$id"
+  if [[ $name == "$shop" ]]; then
+    docker exec "$id" sh -c 'test "$FORJ_TEAM_MARKER" = host-only'
+  fi
   body=$(docker exec "$id" wget -T 5 -qO- http://127.0.0.1:3000/api/v1/hello)
   if [[ $body != "$expected" ]]; then
     echo "Unexpected HTTP response for $name: $body" >&2
@@ -180,10 +183,14 @@ seed "$ledger" 'Untouched ledger'
 clone "$shop" "$work/a-shop"
 clone "$ledger" "$work/a-ledger"
 echo 'Developer A: deploy two independent Projects to the same host.'
+mkdir -p "$work/a-shop/deploy/production"
+printf 'services:\n  app:\n    env_file: ./operator.env\n' >"$work/a-shop/deploy/production/compose.override.yaml"
+printf 'FORJ_TEAM_MARKER=host-only\n' >"$work/a-shop/deploy/production/operator.env"
 (cd "$work/a-shop" && forj deploy --target production --no-interaction --json >"$work/a-shop.json")
 (cd "$work/a-ledger" && forj deploy --target production --no-interaction --json >"$work/a-ledger.json")
 test ! -e "$work/a-shop/.env"
-test ! -e "$work/a-shop/deploy"
+test ! -e "$work/a-shop/deploy/production/.env"
+test ! -e "$work/a-ledger/deploy"
 original=$(sed -n 's/.*"release":"\([0-9a-f]*\)".*/\1/p' "$work/a-shop.json")
 test "${#original}" = 12
 expect_body "$shop" 'Original team release'
