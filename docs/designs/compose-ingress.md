@@ -1,10 +1,10 @@
 # Shared ingress for Compose deployments
 
-New managed deployments use GoForj Ingress, built from verified source by `forj deploy --domain example.com`. Existing managed Go, NGINX and Caddy hosts keep their proxy and certificate data. The comparisons below record the earlier NGINX selection. See [the deployment guide](../context/compose-deployment.md#share-https-across-projects) for the current workflow.
+New managed deployments use GoForj Ingress, built from verified source by `forj deploy --domain example.com`. Existing managed Go, NGINX and Caddy hosts keep their proxy and certificate data. The comparisons below record the earlier NGINX selection. See [the deployment guide](../context/compose-deployment.md#route-traffic) for the current workflow.
 
 Keep one managed implementation for new installations. Run `forj deploy --domain example.com`. GoForj owns domain reservations and publishes routes using the stable App network aliases. Each Project has its own ingress network. A host with its own proxy can use `--ingress external`. This design needs no Docker socket in the proxy, extra controller or per-Project proxy.
 
-See the [deployment evidence](compose-deployment-goal.md) for public issuance, certificate persistence, forwarded headers, WebSockets and reload recovery. Follow up with long-lived public renewal and a real deployment with overlapping old and new App containers. Measure the same traffic using the final generated configuration and Docker DNS. A reload that accepts a new hostname does not guarantee continuous service when the old backend disappears. Keep the previous route and container available until the new endpoint passes readiness, then drain the old one. A scheduler or process-local queue needs an explicit handoff before running a second instance.
+The [deployment checks](compose-deployment-goal.md) cover two Projects under HTTPS traffic during upgrades, failed readiness and rollback. Eligible HTTP Apps can overlap during a switch. An App with a scheduler or a process-local queue needs a separate plan to avoid duplicate work.
 
 The measured Caddy fix is independent of that decision. It preserves the CLI and existing proxy data. No live deployment changes proxy or certificate store.
 
@@ -77,4 +77,4 @@ Traefik used its file provider and the default pool of 200 for throughput, then 
 
 The stock NGINX image included the [ACME module](https://nginx.org/en/docs/http/ngx_http_acme_module.html). A separate test used a private ACME authority, a persisted state directory and Docker DNS with a two-second cache. NGINX obtained a trusted lab certificate and served the same serial after restart. When a ready replacement shared the old upstream alias and the old container stopped, the first successful probe arrived 1.12 seconds after the stop completed. Ten later probes succeeded. Route publication and backend replacement need separate tests.
 
-HAProxy’s image reported ACME support. This comparison did not test its certificate lifecycle. GoForj’s existing Caddy deployment has separate [public issuance and lab renewal evidence](compose-deployment-goal.md).
+HAProxy’s image reported ACME support. This comparison did not test its certificate lifecycle. GoForj’s existing Caddy deployment has separate [public issuance and lab renewal evidence](https://github.com/goforj/goforj/blob/21f8aa99c0e76ef4d077e439172056ef2d340659/docs/designs/compose-deployment-goal.md).
