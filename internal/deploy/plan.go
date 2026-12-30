@@ -20,6 +20,8 @@ import (
 type deploymentPlan struct {
 	*deploymentStack
 	projectName     string
+	targetName      string
+	environmentFile string
 	apps            []string
 	excluded        []string
 	localDefaults   map[string][]string
@@ -34,6 +36,21 @@ type deploymentPlan struct {
 
 // planDeployment lets a preview and a real deployment share resource and ownership checks.
 func planDeployment() (*deploymentPlan, error) {
+	return planTarget("production", nil)
+}
+
+// planTarget derives names from the selected target while keeping APP_ENV independent.
+func planTarget(name string, work *releaseWork) (*deploymentPlan, error) {
+	return planTargetInputs(name, work, "")
+}
+
+// previewTarget checks explicit settings without writing them or consulting a deployment host.
+func previewTarget(name, envFile string) (*deploymentPlan, error) {
+	return planTargetInputs(name, &releaseWork{dir: filepath.Join("deploy", name)}, envFile)
+}
+
+// planTargetInputs keeps an explicit settings file independent of a portable bundle's credentials.
+func planTargetInputs(name string, work *releaseWork, envFile string) (*deploymentPlan, error) {
 	cfg, err := project.LoadProjectConfig()
 	if err != nil {
 		return nil, err
@@ -46,19 +63,17 @@ func planDeployment() (*deploymentPlan, error) {
 	if len(apps) == 0 {
 		return nil, errors.New("no Apps discovered in this Project")
 	}
-	name := strings.Trim(deploymentSeparators.ReplaceAllString(strings.ToLower(cfg.ProjectName), "-"), "-")
-	if name == "" {
-		return nil, errors.New("use a Project name with at least one letter or digit")
+	projectName, err := composeProject(cfg.ProjectName, name)
+	if err != nil {
+		return nil, err
 	}
-	if name[0] < 'a' || name[0] > 'z' {
-		name = "app-" + name
-	}
-	stack := newDeploymentStack(name + "-production")
+	stack := newDeploymentStack(projectName)
+	stack.work = work
 	requirements, err := descriptor.ServiceRequirements(".", cfg)
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.FromSlash(deploymentDir)
+	dir := stack.work.directory()
 	var manifest string
 	for _, file := range []string{"compose.yaml", "forj.deploy.yml", ".env.example"} {
 		current, readErr := os.ReadFile(filepath.Join(dir, file))
@@ -72,24 +87,36 @@ func planDeployment() (*deploymentPlan, error) {
 			manifest = string(current)
 		}
 	}
-	plan := &deploymentPlan{deploymentStack: &stack, projectName: cfg.ProjectName, localDefaults: make(map[string][]string)}
-	plan.createEnv, err = needsDeploymentEnvironment()
-	if err != nil {
-		return nil, err
-	}
+	plan := &deploymentPlan{deploymentStack: &stack, projectName: cfg.ProjectName, targetName: name, environmentFile: envFile, localDefaults: make(map[string][]string)}
 	var settings map[string]string
-	if !plan.createEnv {
-		data, err := os.ReadFile(filepath.Join(dir, ".env"))
+	if envFile != "" {
+		data, err := optionalInput(envFile)
 		if err != nil {
 			return nil, err
 		}
-		contents := string(data)
-		plan.volumeIDs, err = parseVolumeIDs(dir, contents)
+		if len(data) == 0 {
+			return nil, fmt.Errorf("expected production settings in %s", envFile)
+		}
+		settings = envfile.Values(strings.Split(string(data), "\n"))
+	} else {
+		plan.createEnv, err = needsEnvironment(dir)
 		if err != nil {
 			return nil, err
 		}
-		settings = envfile.Values(strings.Split(contents, "\n"))
+		if !plan.createEnv {
+			data, err := os.ReadFile(filepath.Join(dir, ".env"))
+			if err != nil {
+				return nil, err
+			}
+			contents := string(data)
+			plan.volumeIDs, err = parseVolumeIDs(dir, contents)
+			if err != nil {
+				return nil, err
+			}
+			settings = envfile.Values(strings.Split(contents, "\n"))
+		}
 	}
+
 	override, err := os.Stat(filepath.Join(dir, "compose.override.yaml"))
 	if err == nil {
 		if !override.Mode().IsRegular() {
@@ -115,7 +142,14 @@ func planDeployment() (*deploymentPlan, error) {
 	if len(plan.apps) == 0 {
 		return nil, fmt.Errorf("no HTTP, worker or scheduler role to run in %s", strings.Join(plan.excluded, ", "))
 	}
-	if err := plan.checkDatabasePasswords(manifest); err != nil {
+	if envFile != "" {
+		plan.newPasswordKeys = make(map[string]string)
+		for volume, key := range stack.passwordKeys {
+			if settings[key] == "" {
+				plan.newPasswordKeys[volume] = key
+			}
+		}
+	} else if err := plan.checkDatabasePasswords(manifest); err != nil {
 		return nil, err
 	}
 	return plan, nil
@@ -156,12 +190,12 @@ func (p deploymentPlan) reportChanges() {
 
 // savedRouteHint distinguishes the Compose binding from the shared proxy's public route.
 func (p deploymentPlan) savedRouteHint() string {
-	return fmt.Sprintf("--ingress loopback keeps https://%s public. To remove HTTPS, run forj deploy:unroute.", p.Domain)
+	return fmt.Sprintf("--ingress loopback keeps https://%s public. To remove HTTPS, run forj deploy:unroute --target %s.", p.Domain, p.targetName)
 }
 
-// needsDeploymentEnvironment distinguishes a new Project from a bundle that lost its secrets.
-func needsDeploymentEnvironment() (bool, error) {
-	path := filepath.Join(deploymentDir, ".env")
+// needsEnvironment refuses to regenerate missing credentials in an existing bundle.
+func needsEnvironment(dir string) (bool, error) {
+	path := filepath.Join(dir, ".env")
 	info, err := os.Lstat(path)
 	if err == nil {
 		if !info.Mode().IsRegular() {
@@ -172,7 +206,7 @@ func needsDeploymentEnvironment() (bool, error) {
 	if !os.IsNotExist(err) {
 		return false, err
 	}
-	for _, marker := range []string{releaseHistoryPath, filepath.Join(deploymentDir, "forj.deploy.yml")} {
+	for _, marker := range []string{filepath.Join(dir, "forj.deploy.yml")} {
 		if _, err := os.Lstat(marker); err == nil {
 			return false, fmt.Errorf("production credentials are missing. Restore %s from backup before retrying", path)
 		} else if !os.IsNotExist(err) {
@@ -195,6 +229,7 @@ type deploymentPreview struct {
 	WithdrawListeners bool                            `json:"withdraw_listeners,omitempty"`
 	Listeners         deploymentListeners             `json:"listeners,omitempty"`
 	SchemaVersion     int                             `json:"schema_version"`
+	Target            string                          `json:"target,omitempty"`
 	DryRun            bool                            `json:"dry_run"`
 	Project           string                          `json:"project"`
 	Environment       string                          `json:"environment"`
@@ -250,11 +285,13 @@ func (p deploymentPlan) previewApp(name string) deploymentPreviewApp {
 func (c Cmd) deployCommand() string {
 	args := []string{"forj", "deploy"}
 	for _, option := range []struct{ flag, value string }{
-		{"--host", c.Host}, {"--domain", c.Domain}, {"--ingress", c.Ingress},
+		{"--target", c.Target}, {"--env-file", c.EnvFile}, {"--host", c.Host}, {"--domain", c.Domain}, {"--ingress", c.Ingress},
 		{"--publish", strings.Join(c.Publish, ",")}, {"--revision", c.Revision},
 	} {
-		if option.value != "" {
-			args = append(args, option.flag, option.value)
+		if strings.HasPrefix(option.value, "-") {
+			args = append(args, option.flag+"="+previewShellArg(option.value))
+		} else if option.value != "" {
+			args = append(args, option.flag, previewShellArg(option.value))
 		}
 	}
 	if c.Provision {
@@ -269,14 +306,27 @@ func (c Cmd) deployCommand() string {
 	if c.Verbose {
 		args = append(args, "--verbose")
 	}
+	if c.JSON {
+		args = append(args, "--json")
+	}
 	return strings.Join(args, " ")
+}
+
+// previewShellArg keeps a suggested command literal when a path contains shell syntax.
+func previewShellArg(value string) string {
+	if value != "" && strings.IndexFunc(value, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_@%+=:,./-", r))
+	}) == -1 {
+		return value
+	}
+	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 }
 
 // preview keeps offline checks independent of Docker, SSH, Wire and production secrets.
 func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost bool) error {
 	report := deploymentPreview{
 		Excluded: p.excluded, SavedTarget: p.savedHost,
-		SchemaVersion: 1, DryRun: true, Project: p.Name, Environment: "production",
+		SchemaVersion: 1, Target: p.targetName, DryRun: true, Project: p.Name, Environment: "production",
 		Host: cmd.Host, Domain: p.Domain, Ingress: p.Ingress, Revision: cmd.Revision, Provision: cmd.Provision,
 		GrantDockerAccess: cmd.GrantDockerAccess, Override: p.override, Migrations: p.Migrations,
 		Listeners: p.Listeners, WithdrawListeners: slices.Equal(cmd.Publish, []string{"none"}),
@@ -289,9 +339,9 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 		return json.NewEncoder(out).Encode(report)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Deployment preview · %s\n  Target     %s\n", p.Name, targetLabel(cmd.Host))
+	fmt.Fprintf(&b, "Deployment preview · %s\n  Target     %s\n", p.Name, cmd.destinationLabel())
 	if p.savedHost {
-		fmt.Fprintf(&b, "  Saved in   %s.yml\n", deploymentDir)
+		fmt.Fprintln(&b, "  Saved in   deploy.yaml")
 	}
 	if cmd.Revision != "" {
 		fmt.Fprintf(&b, "  Revision   %s\n", cmd.Revision)
@@ -335,7 +385,7 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 		fmt.Fprintf(&b, "\n  Skipped    %s (CLI only)\n", strings.Join(p.excluded, ", "))
 	}
 	if hasDefaults {
-		fmt.Fprintf(&b, "\nProduction settings can override defaults. Check with %s after deployment.\n", deploymentAbout("forj use production", p.Apps))
+		fmt.Fprintf(&b, "\nProduction settings can override defaults. Check with %s after deployment.\n", deploymentAbout("forj use "+p.targetName, p.Apps))
 	}
 	if p.keepHTTPS {
 		fmt.Fprintf(&b, "\n%s\n", p.savedRouteHint())
@@ -351,12 +401,17 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 		fmt.Fprintf(&b, "\n  Migrations %s before App replacement. Automatic rollback is disabled.\n", strings.Join(report.Migrations, ", "))
 	}
 	if p.override {
-		fmt.Fprintf(&b, "\n  Override   %s/compose.override.yaml may change these settings.\n", deploymentDir)
+		fmt.Fprintf(&b, "\n  Override   %s/compose.override.yaml may change these settings.\n", p.work.directory())
 	}
-	if p.createEnv {
-		fmt.Fprintf(&b, "\n  Secrets    GoForj creates %s/.env for a new stack. Restore the original for an existing stack.\n", deploymentDir)
+	if p.environmentFile != "" {
+		fmt.Fprintln(&b, "\n  Secrets    Use the supplied settings file to replace the host settings.")
+		if len(p.newPasswordKeys) > 0 {
+			fmt.Fprintln(&b, "             Deployment checks existing database volumes before generating missing passwords.")
+		}
+	} else if p.createEnv {
+		fmt.Fprintf(&b, "\n  Secrets    GoForj keeps settings on the deployment host and creates them on first use.\n")
 	} else if len(p.newPasswordKeys) > 0 {
-		fmt.Fprintf(&b, "\n  Secrets    Add passwords for new databases to %s/.env. Restore original passwords for existing databases.\n", deploymentDir)
+		fmt.Fprintf(&b, "\n  Secrets    Add passwords for new databases to %s/.env. Restore original passwords for existing databases.\n", p.work.directory())
 	} else if len(p.volumeIDs) > 0 {
 		fmt.Fprintln(&b, "\n  Secrets    Generated offline. Deployment checks existing volumes before starting services.")
 	}

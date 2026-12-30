@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestDeploymentTransfer keeps the current export and both recovery builds out of cleanup suggestions.
+// TestDeploymentTransfer lists portable build leftovers without consulting or deleting host recovery data.
 func TestDeploymentTransfer(t *testing.T) {
 	t.Chdir(t.TempDir())
 	build := func(letter string) string { return "image-" + strings.Repeat(letter, 64) }
@@ -38,20 +38,7 @@ func TestDeploymentTransfer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
-		t.Fatal(err)
-	}
-	h := deploymentHistory{Active: deploymentRelease{Manifest: "build: ./" + previous}}
-	if err := h.record(deploymentRelease{Manifest: "build: ./" + active}); err != nil {
-		t.Fatal(err)
-	}
-	if got := unreferencedBuilds(files); !slices.Equal(got, []string{extra}) {
-		t.Fatal(got)
-	}
-	if err := os.WriteFile(releaseHistoryPath, []byte("{broken"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if got := unreferencedBuilds(files); len(got) != 0 {
+	if got := unreferencedBuilds(files); !slices.Equal(got, []string{active, previous, extra}) {
 		t.Fatal(got)
 	}
 	if _, err := os.Stat(filepath.Join(deploymentDir, extra)); err != nil {

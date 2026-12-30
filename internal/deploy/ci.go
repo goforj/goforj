@@ -13,42 +13,46 @@ import (
 	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/clioutput"
+	"goforj.dev/internal/deploy/targets"
 	"gopkg.in/yaml.v3"
 )
 
 // CICmd creates a reviewable workflow without changing repository settings or uploading secrets.
 type CICmd struct {
+	Target   string
 	On       string
 	Branch   string
 	Workflow string
 }
 
-// Define defaults to deploying only after a successful build on the production branch.
+// Define defaults to deploying only after a successful build on the selected branch.
 func (c *CICmd) Define(cmd *command.Command) {
-	cmd.Name("deploy:ci").Summary("Generate a GitHub Actions production deployment workflow")
+	cmd.Name("deploy:ci").Summary("Generate a GitHub Actions deployment workflow")
 	cmd.Description(`By default, deploy after the CI workflow succeeds on a push to main.
 The workflow must already listen for pushes in .github/workflows.
   forj deploy:ci
   forj deploy:ci --workflow Tests --branch stable
   forj deploy:ci --on push
   forj deploy:ci --on release
+  forj deploy:ci --target staging --branch staging
 
 Review and commit ` + deploymentWorkflowPath + `.
-Use a trusted self-hosted runner labeled forj-deploy. In the production environment,
-set FORJ_HOST and the FORJ_PRODUCTION_ENV secret. Optionally set FORJ_DOMAIN for HTTPS,
-FORJ_INGRESS for the proxy mode or FORJ_PUBLISH for a list of TCP and UDP mappings.
+Use a trusted self-hosted runner labeled forj-deploy and commit deploy.yaml with
+the selected destination. The target defaults to the active selection, the only
+shared target, or production for a new Project. Pass --target to choose explicitly.
+Optional GitHub environment variables for that target are FORJ_HOST
+for an explicit host, FORJ_DOMAIN for HTTPS, FORJ_INGRESS for the proxy mode and
+FORJ_PUBLISH for a list of TCP and UDP mappings.
 
-A fresh checkout can restart unchanged Apps and has no previous build for automatic
-rollback. Use forj deploy:listen in a dedicated checkout to keep release history.`)
+Production secrets and release history stay on the Docker host. A fresh runner
+does not need a copy of deploy/<target>/.env.`)
+	cmd.Flag(&c.Target).Help("Target in deploy.yaml, defaulting to the active selection")
 	cmd.Flag(&c.On).Default("success").In("push", "success", "release").Help("Trigger on push, successful workflow or published release")
-	cmd.Flag(&c.Branch).Default("main").Help("Production branch for push and success triggers")
+	cmd.Flag(&c.Branch).Default("main").Help("Branch for push and success triggers")
 	cmd.Flag(&c.Workflow).Default("CI").Help("Exact name of the workflow that must succeed")
 }
 
 const deploymentWorkflowPath = ".github/workflows/forj-deploy.yml"
-
-// ephemeralDeploymentEnvironment prevents credentials from being generated into a disposable runner file.
-const ephemeralDeploymentEnvironment = "_FORJ_DEPLOY_EPHEMERAL_ENV"
 
 // Run creates a single workflow and leaves existing customizations untouched.
 func (c *CICmd) Run(ctx context.Context) error {
@@ -59,6 +63,15 @@ func (c *CICmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	config, err := targets.Load()
+	if err != nil {
+		return err
+	}
+	destination, err := resolveDestination(c.Target, len(config.Targets) == 0)
+	if err != nil {
+		return err
+	}
+	c.Target = destination.name
 	data, err := c.workflow(project)
 	if err != nil {
 		return err
@@ -87,34 +100,34 @@ func (c *CICmd) Run(ctx context.Context) error {
 		console.Infof("Deploy after %q succeeds on a push to %s", c.Workflow, c.Branch)
 	}
 	console.Infof("Use a trusted self-hosted runner labeled forj-deploy with forj, Docker, build tools and SSH access")
-	if info, err := os.Lstat(deploymentDir + "/.env"); err != nil || !info.Mode().IsRegular() {
-		console.Infof("For a new stack, run forj deploy first. For an existing stack, restore deploy/production/.env from backup")
-	}
-	target, _ := deploymentDestination()
-	target.printWorkflowSettings(os.Stdout)
-	console.Infof("A fresh checkout has no previous build for automatic rollback")
+	console.Infof("For a new stack, run forj deploy --target %s first and commit deploy.yaml", c.Target)
+	printWorkflowSettings(os.Stdout, c.Target, destination.shared)
 	console.Infof("Review and commit %s to enable deployments", path)
 	return nil
 }
 
-// printWorkflowSettings lists the GitHub settings needed to reproduce this
-// destination without reading or displaying the production secret.
-func (target deploymentTarget) printWorkflowSettings(out io.Writer) {
+// printWorkflowSettings lists optional overrides while keeping production secrets on the host.
+func printWorkflowSettings(out io.Writer, name string, target targets.Target) {
 	host := "SSH destination (user@host)"
 	if _, err := deploymentDockerArgs(target.Host); err == nil && target.Host != "" {
 		host = target.Host
 	}
-	fmt.Fprintln(out, "\nGitHub environment · production")
-	fmt.Fprintln(out, "  Variable  FORJ_HOST            "+host)
-	fmt.Fprintln(out, "  Secret    FORJ_PRODUCTION_ENV  Contents of deploy/production/.env")
+	fmt.Fprintln(out, "\nGitHub environment · "+name)
+	if target.Context != "" {
+		fmt.Fprintln(out, "  Commit deploy.yaml with targets."+name+".context")
+		fmt.Fprintln(out, "  Configure Docker context "+target.Context+" on the runner")
+	} else {
+		fmt.Fprintln(out, "  Commit deploy.yaml with targets."+name+".host")
+		fmt.Fprintln(out, "  Optional variable  FORJ_HOST            "+host)
+	}
 	if target.Domain != "" {
-		fmt.Fprintln(out, "  Variable  FORJ_DOMAIN          "+target.Domain)
+		fmt.Fprintln(out, "  Optional variable  FORJ_DOMAIN          "+target.Domain)
 	}
 	if target.Ingress == "external" {
-		fmt.Fprintln(out, "  Variable  FORJ_INGRESS         "+target.Ingress)
+		fmt.Fprintln(out, "  Optional variable  FORJ_INGRESS         "+target.Ingress)
 	}
-	if target.Publish != "" {
-		fmt.Fprintln(out, "  Variable  FORJ_PUBLISH         "+target.Publish)
+	if len(target.Publish) != 0 {
+		fmt.Fprintln(out, "  Optional variable  FORJ_PUBLISH         "+strings.Join(target.Publish, ","))
 	}
 	fmt.Fprintln(out)
 }
@@ -145,8 +158,11 @@ func (c CICmd) checkWorkflow(path string) error {
 		return err
 	}
 	suffix := ""
+	if c.Target != "" {
+		suffix += " --target " + clioutput.ShellQuote(c.Target)
+	}
 	if c.Branch != "main" {
-		suffix = " --branch " + clioutput.ShellQuote(c.Branch)
+		suffix += " --branch " + clioutput.ShellQuote(c.Branch)
 	}
 	hint := "Add a push build workflow with that name first."
 	if example != "" {
@@ -225,11 +241,18 @@ func workflowPush(on any, branch string) bool {
 
 // workflow binds checkout and deployment to the same revision, excluding builds from pull requests.
 func (c *CICmd) workflow(project string) ([]byte, error) {
+	target := c.Target
+	if target == "" {
+		target = "production"
+	}
+	if err := targets.ValidateName(target); err != nil {
+		return nil, err
+	}
 	trigger := map[string]any{}
 	revision := "${{ github.sha }}"
 	condition := ""
 	if c.On != "release" && (strings.TrimSpace(c.Branch) == "" || strings.ContainsAny(c.Branch, "*?[]!+\\\r\n") || strings.Contains(c.Branch, "${{")) {
-		return nil, errors.New("--branch requires one literal production branch")
+		return nil, errors.New("--branch requires one literal branch")
 	}
 	switch c.On {
 	case "push":
@@ -252,23 +275,22 @@ func (c *CICmd) workflow(project string) ([]byte, error) {
 		checkout = revision
 	}
 	deploy := map[string]any{
-		"name": "Deploy production", "shell": "bash", "run": deploymentWorkflowScript,
+		"name": "Deploy " + target, "shell": "bash", "run": strings.Replace(deploymentWorkflowScript, "--target production", "--target "+target, 1),
 		"env": map[string]string{
-			"FORJ_REVISION":       revision,
-			"FORJ_HOST":           "${{ vars.FORJ_HOST }}",
-			"FORJ_DOMAIN":         "${{ vars.FORJ_DOMAIN }}",
-			"FORJ_INGRESS":        "${{ vars.FORJ_INGRESS }}",
-			"FORJ_PUBLISH":        "${{ vars.FORJ_PUBLISH }}",
-			"FORJ_PRODUCTION_ENV": "${{ secrets.FORJ_PRODUCTION_ENV }}",
+			"FORJ_REVISION": revision,
+			"FORJ_HOST":     "${{ vars.FORJ_HOST }}",
+			"FORJ_DOMAIN":   "${{ vars.FORJ_DOMAIN }}",
+			"FORJ_INGRESS":  "${{ vars.FORJ_INGRESS }}",
+			"FORJ_PUBLISH":  "${{ vars.FORJ_PUBLISH }}",
 		},
 	}
 	if project != "" {
 		deploy["working-directory"] = project
 	}
 	job := map[string]any{
-		"environment": "production",
+		"environment": target,
 		"runs-on":     []string{"self-hosted", "forj-deploy"},
-		"concurrency": map[string]any{"group": "forj-production", "queue": "max", "cancel-in-progress": false},
+		"concurrency": map[string]any{"group": "forj-" + target, "queue": "max", "cancel-in-progress": false},
 		"steps": []any{
 			map[string]any{"uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "with": map[string]any{"ref": checkout, "persist-credentials": false}},
 			deploy,
@@ -278,27 +300,17 @@ func (c *CICmd) workflow(project string) ([]byte, error) {
 		job["if"] = condition
 	}
 	return yaml.Marshal(map[string]any{
-		"name": "Deploy production", "on": trigger, "permissions": map[string]string{"contents": "read"},
+		"name": "Deploy " + target, "on": trigger, "permissions": map[string]string{"contents": "read"},
 		"jobs": map[string]any{"deploy": job},
 	})
 }
 
 const deploymentWorkflowScript = `set -eu
-: "${FORJ_HOST:?Set the production FORJ_HOST variable}"
 : "${FORJ_REVISION:?Missing revision}"
-: "${FORJ_PRODUCTION_ENV:?Set the production FORJ_PRODUCTION_ENV secret}"
-umask 077
-test ! -L deploy
-test ! -L deploy/production
-mkdir -p deploy/production
-test ! -L deploy/production/.env
-test ! -e deploy/production/.env
-trap 'unlink deploy/production/.env' EXIT
-printf '%s\n' "$FORJ_PRODUCTION_ENV" > deploy/production/.env
-unset FORJ_PRODUCTION_ENV
-args=(--host "$FORJ_HOST" --revision "$FORJ_REVISION" --json)
+args=(--target production --revision "$FORJ_REVISION" --no-interaction --json)
+if [ -n "${FORJ_HOST:-}" ]; then args+=(--host "$FORJ_HOST"); fi
 if [ -n "${FORJ_DOMAIN:-}" ]; then args+=(--domain "$FORJ_DOMAIN"); fi
 if [ -n "${FORJ_INGRESS:-}" ]; then args+=("--ingress=$FORJ_INGRESS"); fi
 if [ -n "${FORJ_PUBLISH:-}" ]; then args+=("--publish=$FORJ_PUBLISH"); fi
-_FORJ_DEPLOY_EPHEMERAL_ENV=1 forj deploy "${args[@]}"
+forj deploy "${args[@]}"
 `

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"goforj.dev/internal/compose"
+	"goforj.dev/internal/deploy/targets"
 	"goforj.dev/internal/descriptor"
 	"goforj.dev/internal/envfile"
 	"goforj.dev/project"
@@ -146,25 +147,21 @@ func TestDeploymentBundle(t *testing.T) {
 	if !strings.Contains(string(read("forj.deploy.yml")), "compose.override.yaml") {
 		t.Fatal("missing owner override")
 	}
-	if err := stack.bindSource("user@host"); err != nil {
+	var binding struct{ Migrations []string }
+	if err := yaml.Unmarshal(read("forj.deploy.yml"), &binding); err != nil || strings.Join(binding.Migrations, ",") != "migrate_app" {
+		t.Fatalf("incorrect portable migration ownership: %+v %v", binding, err)
+	}
+	if err := (targets.Config{}).Save("production", targets.Target{Host: "user@host"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{deploymentDir + ".yml", filepath.Join(dir, "forj.deploy.yml")} {
-		data, err := os.ReadFile(name)
-		var binding struct{ Migrations []string }
-		if err != nil || yaml.Unmarshal(data, &binding) != nil || strings.Join(binding.Migrations, ",") != "migrate_app" {
-			t.Fatalf("incorrect migration ownership in %s", name)
-		}
+	saved, err := targets.Load()
+	if err != nil || saved.Targets["production"].Host != "user@host" {
+		t.Fatalf("shared destination: %+v %v", saved, err)
 	}
-	if host, err := deploymentDestination(); err != nil || host.Host != "user@host" {
-		t.Fatalf("destination %q: %v", host.Host, err)
+	if _, err := os.Stat(deploymentDir + ".yml"); !os.IsNotExist(err) {
+		t.Fatalf("portable rendering wrote a legacy checkout binding: %v", err)
 	}
-	if err := os.WriteFile(deploymentDir+".yml", []byte("host: owner"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := deploymentDestination(); err == nil {
-		t.Fatal("accepted an owner-managed binding")
-	}
+
 }
 
 // TestDeploymentDatabase verifies that credentials, internal endpoints and volumes agree.
@@ -256,13 +253,15 @@ func TestDeploymentDockerUnavailable(t *testing.T) {
 // TestDeploymentProvisionRequiresExplicitHost prevents a saved destination from authorizing host changes.
 func TestDeploymentProvisionRequiresExplicitHost(t *testing.T) {
 	t.Chdir(t.TempDir())
-	if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+	if err := os.WriteFile(".goforj.yml", []byte("project_name: shop\nrender:\n  components: [cli, web_api]\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := newDeploymentStack("test-production").bindSource("user@saved"); err != nil {
+	if err := (targets.Config{}).Save("production", targets.Target{Host: "user@saved"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -271,7 +270,7 @@ func TestDeploymentProvisionRequiresExplicitHost(t *testing.T) {
 	}{
 		{Cmd{Provision: true}, "specify --host"},
 		{Cmd{GrantDockerAccess: true}, "requires --provision"},
-		{Cmd{Provision: true, Host: "-invalid"}, "expected an SSH host"},
+		{Cmd{Provision: true, Host: "-invalid"}, "--host conflicts"},
 	} {
 		if err := tc.cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("want %q, got %v", tc.want, err)

@@ -11,6 +11,7 @@ import (
 	"goforj.dev/command"
 	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/deploy"
+	"goforj.dev/internal/deploy/targets"
 	"goforj.dev/project"
 )
 
@@ -63,7 +64,11 @@ func completions(root *command.Help, words []string, generated bool) []string {
 	for i := range root.Commands {
 		nodes = append(nodes, &root.Commands[i])
 	}
-	if generated && isConventionalSourceApp(app) && (len(args) == 0 || !isNativeCommandName(args[0])) {
+	appRuntime := scoped && scopedComposeCommand(args)
+	if appRuntime {
+		nodes = nil
+	}
+	if generated && isConventionalSourceApp(app) && (len(args) == 0 || !isNativeCommandName(args[0]) || appRuntime) {
 		nodes = append(nodes, discoverCommands(app).nodes...)
 	}
 	if len(args) == 0 {
@@ -76,6 +81,9 @@ func completions(root *command.Help, words []string, generated bool) []string {
 				}
 			}
 			candidates = append(candidates, "help")
+			if selection, err := targets.Active(); err == nil && selection.Name != "" {
+				candidates = append(candidates, "up", "down", "ps", "logs", "start", "stop", "restart", "about")
+			}
 		}
 		for _, node := range nodes {
 			if !node.Hidden {
@@ -148,7 +156,7 @@ func printSourceHelp(args []string) bool {
 		}
 		return true
 	}
-	if len(rest) != 2 || (rest[1] != "--help" && rest[1] != "-h") || isNativeCommandName(rest[0]) {
+	if len(rest) != 2 || (rest[1] != "--help" && rest[1] != "-h") || isNativeCommandName(rest[0]) && !(scoped && scopedComposeCommand(rest)) {
 		return false
 	}
 	c := discoverCommands(app)

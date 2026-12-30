@@ -63,7 +63,20 @@ func (inputs Inputs) CheckEnvironment() error {
 
 // ResolveInputs protects generated database settings, including optional connections added after rendering.
 func ResolveInputs(manifest []byte, envPath string, remote bool) (Inputs, error) {
+	return resolveInputs(manifest, envPath, remote, false)
+}
+
+// ReleaseInputs resolves host-backed settings independently of the operator's shell.
+func ReleaseInputs(manifest []byte, envPath string, remote bool) (Inputs, error) {
+	return resolveInputs(manifest, envPath, remote, true)
+}
+
+// resolveInputs keeps generated values pinned across startup, handoff and recovery.
+func resolveInputs(manifest []byte, envPath string, remote, release bool) (Inputs, error) {
 	inputs := Inputs{Env: Environment(remote)}
+	if release {
+		inputs.Env = ReleaseEnvironment(inputs.Env)
+	}
 	if !bytes.HasPrefix(manifest, []byte(GeneratedHeader)) {
 		return inputs, nil
 	}
@@ -90,6 +103,9 @@ func ResolveInputs(manifest []byte, envPath string, remote bool) (Inputs, error)
 	for _, reference := range strings.Split(string(manifest), "${")[1:] {
 		key, suffix, found := strings.Cut(reference, ":?missing ")
 		if found && envfile.IsValidKey(key) && strings.HasPrefix(suffix, key+"}") {
+			if release && !strings.Contains("_"+key, "_DB_") {
+				return Inputs{}, fmt.Errorf("unexpected release setting %s outside the generated database configuration", key)
+			}
 			keys[key] = true
 		}
 	}

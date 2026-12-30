@@ -12,6 +12,9 @@ import (
 	"strings"
 )
 
+// BuildEnv marks the child CLI compiling a release without initializing local secrets.
+const BuildEnv = "FORJ_INTERNAL_DEPLOY_BUILD"
+
 // transferFiles excludes historical binaries and lists shared migration builds only once.
 func (p deploymentPlan) transferFiles() []string {
 	files := []string{".env", "compose.yaml", "forj.deploy.yml"}
@@ -28,13 +31,8 @@ func (p deploymentPlan) transferFiles() []string {
 	return append(files, slices.Compact(builds)...)
 }
 
-// unreferencedBuilds only reports generated directories outside the transfer and both saved releases.
-// Never recommend cleanup when the checkout's history is unreadable.
+// unreferencedBuilds identifies unused portable directories independently of remote state.
 func unreferencedBuilds(files []string) []string {
-	history, err := readDeploymentHistory()
-	if err != nil {
-		return nil
-	}
 	entries, err := os.ReadDir(deploymentDir)
 	if err != nil {
 		return nil
@@ -46,9 +44,7 @@ func unreferencedBuilds(files []string) []string {
 		if !entry.IsDir() || !ok || !validDockerID(id) || slices.Contains(files, name) {
 			continue
 		}
-		if !strings.Contains(history.Active.Manifest, name) && !strings.Contains(history.Previous.Manifest, name) {
-			unused = append(unused, name)
-		}
+		unused = append(unused, name)
 	}
 	return unused
 }
@@ -75,7 +71,7 @@ func packageDeploymentApp(ctx context.Context, dir, name, arch, source, buildPat
 	// Explicit selection also works for Apps named after CLI commands such as deploy.
 	cmd := exec.CommandContext(ctx, executable, "--", name, "build", "-o", binary, "-trimpath", "-buildvcs=false", "-tags=timetzdata")
 	cmd.Dir = source
-	cmd.Env = append(cmd.Environ(), "PATH="+buildPath, "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0")
+	cmd.Env = append(cmd.Environ(), BuildEnv+"=1", "PATH="+buildPath, "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0")
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("build %s: %w", name, err)

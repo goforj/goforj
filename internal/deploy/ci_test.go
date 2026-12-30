@@ -9,46 +9,29 @@ import (
 	"testing"
 
 	"goforj.dev/internal/commandtest"
+	"goforj.dev/internal/deploy/targets"
+	"goforj.dev/internal/testkit"
 	"gopkg.in/yaml.v3"
 )
 
-// TestWorkflowSettings distinguishes required GitHub settings from optional saved routes.
+// TestWorkflowSettings keeps host overrides optional and production secrets off runners.
 func TestWorkflowSettings(t *testing.T) {
 	var out strings.Builder
-	for _, host := range []string{"", "invalid host"} {
-		out.Reset()
-		deploymentTarget{Host: host, Ingress: "loopback"}.printWorkflowSettings(&out)
-		got := out.String()
-		for _, hint := range []string{"production", "Variable  FORJ_HOST", "user@host", "Secret    FORJ_PRODUCTION_ENV", "deploy/production/.env"} {
-			if !strings.Contains(got, hint) {
-				t.Errorf("missing %q in %s", hint, got)
-			}
+	target := targets.Target{Host: "ops@host:2222", Domain: "shop.example.com", Ingress: "external", Publish: []string{"9000:app:3000/tcp"}}
+	printWorkflowSettings(&out, "production", target)
+	for _, want := range []string{"targets.production.host", "Optional variable", "FORJ_HOST", target.Host, "FORJ_DOMAIN", target.Domain, "FORJ_INGRESS", "FORJ_PUBLISH"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in %s", want, out.String())
 		}
-		if strings.Count(got, "FORJ_") != 2 || strings.Contains(got, "invalid host") {
-			t.Fatalf("unexpected settings: %s", got)
-		}
+	}
+	if strings.Contains(out.String(), "FORJ_PRODUCTION_ENV") {
+		t.Fatal("workflow requires production secrets on runner")
 	}
 	out.Reset()
-	target := deploymentTarget{Host: "ops@host:2222", Domain: "shop.example.com", Ingress: "loopback", Publish: "9000:app:3000/tcp"}
-	target.printWorkflowSettings(&out)
-	for key, value := range map[string]string{"FORJ_HOST": target.Host, "FORJ_DOMAIN": target.Domain, "FORJ_PUBLISH": target.Publish} {
-		if !strings.Contains(strings.Join(strings.Fields(out.String()), " "), "Variable "+key+" "+value) {
-			t.Errorf("missing %s in %s", key, out.String())
-		}
-	}
-	for _, mode := range []string{"native", "pooled", "loopback"} {
-		out.Reset()
-		deploymentTarget{Domain: "shop.example.com", Ingress: mode}.printWorkflowSettings(&out)
-		if strings.Contains(out.String(), "FORJ_INGRESS") {
-			t.Fatalf("obsolete routing choice in workflow settings: %s", out.String())
-		}
-	}
-	out.Reset()
-	deploymentTarget{Ingress: "external"}.printWorkflowSettings(&out)
-	if !strings.Contains(out.String(), "FORJ_INGRESS         external") {
+	printWorkflowSettings(&out, "production", targets.Target{Host: "invalid host"})
+	if strings.Contains(out.String(), "invalid host") {
 		t.Fatal(out.String())
 	}
-
 }
 
 // TestDeploymentWorkflow checks that every trigger releases exactly the checkout selected by the event.
@@ -87,6 +70,9 @@ func TestDeploymentWorkflow(t *testing.T) {
 			if workflow.Concurrency != nil || job.Concurrency["group"] != "forj-production" || job.Concurrency["queue"] != "max" || job.Concurrency["cancel-in-progress"] != false {
 				t.Fatal("deployment jobs must queue without evicting pending or running deployments")
 			}
+			if strings.Contains(string(data), "FORJ_PRODUCTION_ENV") || strings.Contains(job.Steps[1].Run, "deploy/production/.env") {
+				t.Fatal("workflow transfers production secrets to the runner")
+			}
 			if workflow.On[tc.event] == nil || len(job.Steps) != 2 {
 				t.Fatal("missing event or steps")
 			}
@@ -123,8 +109,8 @@ func TestDeploymentWorkflowArguments(t *testing.T) {
 	const fixture = `#!/bin/bash
 set -eu
 test -z "${FORJ_PRODUCTION_ENV+x}"
-test "${_FORJ_DEPLOY_EPHEMERAL_ENV:-}" = "1"
-test "$(cat deploy/production/.env)" = "APP_ENV=production"
+test -z "${_FORJ_DEPLOY_EPHEMERAL_ENV+x}"
+test ! -e deploy/production/.env
 printf '%s\n' "$@"
 exit "$RESULT"`
 	for _, tc := range []struct{ name, domain, ingress, ports, result, extra string }{
@@ -142,10 +128,10 @@ exit "$RESULT"`
 			cmd := exec.CommandContext(t.Context(), "bash", "-c", deploymentWorkflowScript)
 			cmd.Dir = dir
 			cmd.Env = []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"),
-				"FORJ_HOST=deploy@host", "FORJ_REVISION=revision", "FORJ_PRODUCTION_ENV=APP_ENV=production",
+				"FORJ_HOST=deploy@host", "FORJ_REVISION=revision",
 				"FORJ_DOMAIN=" + tc.domain, "FORJ_INGRESS=" + tc.ingress, "FORJ_PUBLISH=" + tc.ports, "RESULT=" + tc.result}
 			output, err := cmd.CombinedOutput()
-			if (err != nil) != (tc.result == "1") || string(output) != "deploy\n--host\ndeploy@host\n--revision\nrevision\n--json\n"+tc.extra {
+			if (err != nil) != (tc.result == "1") || string(output) != "deploy\n--target\nproduction\n--revision\nrevision\n--no-interaction\n--json\n--host\ndeploy@host\n"+tc.extra {
 				t.Fatalf("unexpected deployment arguments: %s %v", output, err)
 			}
 			if _, err := os.Stat(filepath.Join(dir, deploymentDir, ".env")); !os.IsNotExist(err) {
@@ -219,7 +205,7 @@ func TestDeploymentWorkflowSetup(t *testing.T) {
 		}
 	}
 	cmd.Branch = "stable"
-	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "--workflow 'Project tests' --branch 'stable'") {
+	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "--workflow 'Project tests' --target 'production' --branch 'stable'") {
 		t.Fatalf("missing build name and production branch: %v", err)
 	}
 	cmd.Workflow = "Project tests"
@@ -239,7 +225,7 @@ func TestDeploymentWorkflowOwnership(t *testing.T) {
 	if err := cmd.Run(t.Context()); err == nil {
 		t.Fatal("wrote outside a Project")
 	}
-	if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
+	if err := os.WriteFile(".goforj.yml", []byte("project_name: shop\nmodule_name: example.com/shop\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := cmd.Run(t.Context()); err != nil {
@@ -253,7 +239,7 @@ func TestDeploymentWorkflowOwnership(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), "push:") {
 		t.Fatal("workflow changed")
 	}
-	for _, invalid := range []CICmd{{On: "push", Branch: "*"}, {On: "success", Branch: "main"}, {On: "unsupported", Branch: "main"}} {
+	for _, invalid := range []CICmd{{On: "push", Branch: "*"}, {On: "success", Branch: "main"}, {On: "unsupported", Branch: "main"}, {On: "push", Branch: "main", Target: "invalid target"}} {
 		if _, err := invalid.workflow(""); err == nil {
 			t.Fatalf("accepted %+v", invalid)
 		}
@@ -274,7 +260,7 @@ func TestDeploymentWorkflowGitLocation(t *testing.T) {
 					t.Fatal(err)
 				}
 				t.Chdir(filepath.Join(root, project))
-				if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
+				if err := os.WriteFile(".goforj.yml", []byte("project_name: shop\nmodule_name: example.com/shop\n"), 0600); err != nil {
 					t.Fatal(err)
 				}
 				workflowPath := filepath.Join(root, deploymentWorkflowPath)
@@ -362,7 +348,7 @@ func TestDeploymentWorkflowUnsafeProject(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Chdir(filepath.Join(root, project))
-			if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
+			if err := os.WriteFile(".goforj.yml", []byte("project_name: shop\nmodule_name: example.com/shop\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
 			cmd := CICmd{On: "push", Branch: "main"}
@@ -373,5 +359,206 @@ func TestDeploymentWorkflowUnsafeProject(t *testing.T) {
 				t.Fatalf("created a workflow: %v", err)
 			}
 		})
+	}
+}
+
+// TestDeploymentWorkflowSharedTarget deploys from a clean runner without host settings or secret files.
+func TestDeploymentWorkflowSharedTarget(t *testing.T) {
+	dir := t.TempDir()
+	const fixture = `#!/bin/bash
+set -eu
+test ! -e deploy/production/.env
+test -z "${FORJ_PRODUCTION_ENV+x}"
+printf '%s\n' "$@"
+`
+	if err := os.WriteFile(filepath.Join(dir, "forj"), []byte(fixture), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "deploy.yaml"), []byte("targets:\n  production:\n    host: ops@host\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "bash", "-c", deploymentWorkflowScript)
+	cmd.Dir = dir
+	cmd.Env = []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"), "FORJ_REVISION=tested-revision"}
+	output, err := cmd.CombinedOutput()
+	if err != nil || string(output) != "deploy\n--target\nproduction\n--revision\ntested-revision\n--no-interaction\n--json\n" {
+		t.Fatalf("shared target arguments: %s: %v", output, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "deploy")); !os.IsNotExist(err) {
+		t.Fatalf("runner created deployment state: %v", err)
+	}
+	cmd = exec.CommandContext(t.Context(), "bash", "-c", deploymentWorkflowScript)
+	cmd.Dir = dir
+	cmd.Env = []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH")}
+	if output, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(output), "Missing revision") {
+		t.Fatalf("missing revision reached deploy: %s: %v", output, err)
+	}
+}
+
+// TestDeploymentWorkflowInvalidTarget leaves the workflow absent when shared destinations are invalid.
+func TestDeploymentWorkflowInvalidTarget(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile(".goforj.yml", []byte("project_name: shop\nmodule_name: example.com/shop\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("deploy.yaml", []byte("targets: [invalid]\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	c := CICmd{On: "push", Branch: "main"}
+	if err := c.Run(t.Context()); err == nil {
+		t.Fatal("invalid targets accepted")
+	}
+	if _, err := os.Stat(deploymentWorkflowPath); !os.IsNotExist(err) {
+		t.Fatalf("created workflow before validating targets: %v", err)
+	}
+}
+
+// TestDeploymentCITargetSelection keeps generation aligned with deployment defaults without contacting Docker.
+func TestDeploymentCITargetSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name, requested, active, selectionHost, ci, config, want, failure string
+	}{
+		{name: "new project", want: "production"},
+		{name: "new staging", requested: "staging", want: "staging"},
+		{name: "only shared target", config: "staging: {host: ops@staging}", want: "staging"},
+		{name: "selected", active: "staging", config: "production: {host: ops@production}\n  staging: {host: ops@staging}", want: "staging"},
+		{name: "explicit", requested: "production", active: "staging", config: "production: {host: ops@production}\n  staging: {host: ops@staging}", want: "production"},
+		{name: "ambiguous", config: "production: {host: ops@production}\n  staging: {host: ops@staging}", failure: "choose a deployment target"},
+		{name: "unknown", requested: "missing", config: "production: {host: ops@production}", failure: "no target"},
+		{name: "invalid name", requested: "${{ vars.TARGET }}", failure: "target name"},
+		{name: "local", requested: "local", failure: "local is reserved"},
+		{name: "missing selection", active: "staging", failure: "no target"},
+		{name: "changed selection", active: "staging", selectionHost: "ops@old", config: "staging: {host: ops@staging}", failure: "destination for staging changed"},
+		{name: "CI ignores selection", active: "staging", ci: "true", config: "production: {host: ops@production}", want: "production"},
+		{name: "context", config: "staging: {context: staging-engine}", want: "staging"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writePreviewFixture(t, "cli, web_api")
+			if tc.config != "" {
+				if err := os.WriteFile("deploy.yaml", []byte("targets:\n  "+tc.config+"\n"), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.active != "" {
+				host := tc.selectionHost
+				if host == "" {
+					host = "ops@" + tc.active
+				}
+				if err := targets.Select(targets.Selection{Name: tc.active, Project: "app-24-hours-" + tc.active, Host: host, Daemon: "fixture-daemon"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("CI", tc.ci)
+			// Invalid local environments must not be loaded or copied into the workflow.
+			if err := os.WriteFile(".env", []byte("PRIVATE_TOKEN=do-not-copy\ninvalid [\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := CICmd{}
+			args := []string{"deploy:ci", "--on", "push"}
+			if tc.requested != "" {
+				args = append(args, "--target", tc.requested)
+			}
+			if _, err := commandtest.Parse(t.Context(), args, &cmd); err != nil {
+				t.Fatal(err)
+			}
+			var runErr error
+			output := testkit.CaptureStdout(t, func() { runErr = cmd.Run(t.Context()) })
+			if tc.failure != "" {
+				if runErr == nil || !strings.Contains(runErr.Error(), tc.failure) {
+					t.Fatalf("expected %q: %v", tc.failure, runErr)
+				}
+				if _, err := os.Stat(deploymentWorkflowPath); !os.IsNotExist(err) {
+					t.Fatalf("created workflow after rejecting target: %v", err)
+				}
+				return
+			}
+			if runErr != nil {
+				t.Fatal(runErr)
+			}
+			data, err := os.ReadFile(deploymentWorkflowPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var workflow struct {
+				Name string
+				Jobs map[string]struct {
+					Environment string
+					Concurrency map[string]any
+					Steps       []struct{ Name, Run string }
+				}
+			}
+			if err := yaml.Unmarshal(data, &workflow); err != nil {
+				t.Fatal(err)
+			}
+			job := workflow.Jobs["deploy"]
+			if workflow.Name != "Deploy "+tc.want || job.Environment != tc.want || job.Concurrency["group"] != "forj-"+tc.want || len(job.Steps) != 2 || job.Steps[1].Name != workflow.Name || !strings.Contains(job.Steps[1].Run, "args=(--target "+tc.want+" --revision") {
+				t.Fatalf("workflow does not pin %s: %s", tc.want, data)
+			}
+			for _, want := range []string{"GitHub environment · " + tc.want, "targets." + tc.want} {
+				if !strings.Contains(output, want) {
+					t.Errorf("missing %q in %s", want, output)
+				}
+			}
+			if strings.Contains(string(data)+output, "do-not-copy") {
+				t.Fatal("local secret copied into workflow or output")
+			}
+			if tc.name == "context" && (!strings.Contains(output, "staging-engine") || strings.Contains(output, "FORJ_HOST")) {
+				t.Fatalf("Docker context settings are misleading: %s", output)
+			}
+			if tc.config == "" {
+				if _, err := os.Stat("deploy.yaml"); !os.IsNotExist(err) {
+					t.Fatalf("generation wrote shared destinations: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// TestDeploymentWorkflowNamedTargetArguments verifies the generated script pins staging on a fresh runner.
+func TestDeploymentWorkflowNamedTargetArguments(t *testing.T) {
+	cmd := CICmd{Target: "staging", On: "push", Branch: "staging"}
+	data, err := cmd.workflow("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workflow struct {
+		Jobs map[string]struct{ Steps []struct{ Run string } }
+	}
+	if err := yaml.Unmarshal(data, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	fixture := "#!/bin/bash\nset -eu\ntest ! -e deploy/staging/.env\nprintf '%s\\n' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "forj"), []byte(fixture), 0700); err != nil {
+		t.Fatal(err)
+	}
+	run := exec.CommandContext(t.Context(), "bash", "-c", workflow.Jobs["deploy"].Steps[1].Run)
+	run.Dir = dir
+	run.Env = []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"), "FORJ_REVISION=tested-revision"}
+	output, err := run.CombinedOutput()
+	if err != nil || string(output) != "deploy\n--target\nstaging\n--revision\ntested-revision\n--no-interaction\n--json\n" {
+		t.Fatalf("staging runner arguments: %s: %v", output, err)
+	}
+}
+
+// TestDeploymentCITargetGateHints keeps the chosen destination in build-gate recovery commands.
+func TestDeploymentCITargetGateHints(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api")
+	if err := os.WriteFile("deploy.yaml", []byte("targets:\n  staging: {host: ops@staging}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(deploymentWorkflowPath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "checks.yml"), []byte("name: Checks\non: push\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := CICmd{On: "success", Branch: "stable", Workflow: "CI", Target: "staging"}
+	err := cmd.Run(t.Context())
+	for _, want := range []string{"forj deploy:ci --workflow 'Checks' --target 'staging' --branch 'stable'", "forj deploy:ci --on push --target 'staging' --branch 'stable'"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("missing recovery command %q: %v", want, err)
+		}
 	}
 }

@@ -90,7 +90,7 @@ func TestDeploymentCompletions(t *testing.T) {
 		want  []string
 	}{
 		{[]string{"use", "pr"}, []string{"preview", "production"}},
-		{[]string{"use", ""}, []string{"--help", "preview", "production"}},
+		{[]string{"use", ""}, []string{"--help", "local", "preview", "production"}},
 		{[]string{"use", "production", "a"}, []string{"about", "admin", "app"}},
 		{[]string{"use", "production", "--", ""}, []string{"admin", "app"}},
 		{[]string{"use", "production", "--", "admin", ""}, []string{"--help", "about"}},
@@ -126,25 +126,28 @@ func TestDeploymentCompletions(t *testing.T) {
 	}
 }
 
-// TestDeploymentOfflineCompletions keeps generated source and portable bundle suggestions distinct.
+// TestDeploymentOfflineCompletions keeps shared target and portable bundle suggestions distinct.
 func TestDeploymentOfflineCompletions(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("PATH", t.TempDir())
-	if err := os.Mkdir("deploy", 0700); err != nil {
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+	t.Setenv("CI", "")
+	if err := os.WriteFile("deploy.yaml", []byte("targets:\n  qa-eu:\n    context: fixture\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"forj.deploy.yml", "deploy/production.yml"} {
-		if err := os.WriteFile(file, []byte(compose.GeneratedHeader+deploymentCompletionFixture+"host: ops@host\nmigrations: [migrate_app]\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile("forj.deploy.yml", []byte(compose.GeneratedHeader+deploymentCompletionFixture+"host: ops@host\nmigrations: [migrate_app]\n"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	for _, words := range [][]string{{"use", "production", "d"}, {"use", "production", "help", "d"}} {
+	for _, words := range [][]string{{"use", "qa-eu", "d"}, {"use", "qa-eu", "help", "d"}} {
 		if got := completions(nil, words, false); !slices.Equal(got, []string{"down"}) {
-			t.Errorf("source completion %v: %v", words, got)
+			t.Errorf("shared target completion %v: %v", words, got)
 		}
 	}
 	if got := completions(nil, []string{"d"}, false); !slices.Equal(got, []string{"deploy", "down"}) {
 		t.Errorf("bundle completion: %v", got)
+	}
+	if got := completions(nil, []string{"use", "qa-eu", "--no-interaction", "r"}, false); !slices.Equal(got, []string{"restart"}) {
+		t.Errorf("unattended target completion: %v", got)
 	}
 }
 

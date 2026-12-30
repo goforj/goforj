@@ -27,7 +27,33 @@ func Environment(remote bool) []string {
 	return result
 }
 
-// dockerContextKey scopes the Docker CLI selection to one deployment or console.
+// ReleaseEnvironment keeps the Docker and SSH client usable without letting a
+// saved Compose override interpolate a teammate's development or CI secrets.
+func ReleaseEnvironment(env []string) []string {
+	filtered := make([]string, 0, 16)
+	for _, entry := range env {
+		key, _, _ := strings.Cut(entry, "=")
+		if transportVariable(key) {
+			filtered = append(filtered, entry)
+		}
+	}
+	return filtered
+}
+
+// transportVariable limits inheritance to client discovery, authentication and TLS.
+func transportVariable(key string) bool {
+	switch strings.ToUpper(key) {
+	case "PATH", "HOME", "USER", "LOGNAME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "PATHEXT",
+		"TEMP", "TMP", "TMPDIR", "APPDATA", "LOCALAPPDATA", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME",
+		"DOCKER_CONFIG", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CERT_PATH", "DOCKER_TLS",
+		"DOCKER_TLS_VERIFY", "DOCKER_API_VERSION", "SSH_AUTH_SOCK", "SSH_AGENT_PID",
+		"SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "DISPLAY", "SSL_CERT_FILE", "SSL_CERT_DIR":
+		return true
+	}
+	return false
+}
+
+// dockerContextKey scopes the Docker CLI selection to one deployment.
 type dockerContextKey struct{}
 
 // WithDockerContext keeps a concurrent docker context use from redirecting later subprocesses.

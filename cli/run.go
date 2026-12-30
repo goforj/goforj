@@ -106,7 +106,19 @@ func Run() {
 	}
 	appContext := ""
 	if appName, remaining, ok := resolveAppPrefix(args, inGeneratedApp); ok {
-		if shouldRunFrameworkCommandWithAppEnv(remaining) {
+		if scopedComposeCommand(remaining) {
+			if !isConventionalSourceApp(appName) && runAppBinary(appName, remaining) {
+				return
+			}
+			applySourceAppEnv(appName)
+			if err := runAppCommandThroughSource(app.RootCmd(), remaining); err != nil {
+				if code, ok := build.ChildExitCode(err); ok {
+					os.Exit(code)
+				}
+				console.Fatalf("%v", err)
+			}
+			return
+		} else if shouldRunFrameworkCommandWithAppEnv(remaining) {
 			applySourceAppEnv(appName)
 			if err := loadAppScopedEnv(); err != nil {
 				console.Fatalf("loading app environment: %v", err)
@@ -143,9 +155,12 @@ func Run() {
 				apps = conventionalAppHelpApps(inGeneratedApp)
 			}
 			help.FrameworkFormatter(os.Stdout, model)
+			selectedTarget := printTargetHelp(os.Stdout)
 			if inGeneratedApp {
 				printAppUsageHelp(apps)
-				if len(args) == 0 {
+				if selectedTarget {
+					printSourceAppCatalogs(apps)
+				} else if len(args) == 0 {
 					printCurrentAppHelp(apps, app.RootCmd().RootCmd.RunCmd)
 				} else if err := printGeneratedAppHelp(apps, appHelpTimeout); err != nil {
 					if code, ok := build.ChildExitCode(err); ok {
@@ -222,6 +237,9 @@ func initializeParsedEnvironment(args []string, root *cmd.RootCmd, inGeneratedAp
 	projectRoot := "."
 	switch command {
 	case "build":
+		if os.Getenv(deploy.BuildEnv) == "1" {
+			return nil
+		}
 		projectRoot = root.RootCmd.BuildCmd.Root
 	case "run":
 		projectRoot = root.RootCmd.RunCmd.Root

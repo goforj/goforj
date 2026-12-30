@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -19,7 +20,7 @@ const deploymentBuildLabel = "dev.goforj.build"
 func (s *deploymentStack) stampBuilds(active deploymentRelease) error {
 	s.generation = rand.Text()
 	if active.Generation != "" {
-		inputs, err := releaseInputs()
+		inputs, err := s.work.inputs()
 		if err != nil {
 			return err
 		}
@@ -72,7 +73,7 @@ func (s serviceStatus) activeApp() bool {
 }
 
 // checkRetiredApps prevents a renamed worker or scheduler from running twice.
-// Only an App label or matching local history establishes ownership. Overrides,
+// Only an App label or matching host history establishes ownership. Overrides,
 // migrations and independent Compose services must stay under operator control.
 func checkRetiredApps(services []serviceStatus, planned, previous []string) error {
 	var names, ids []string
@@ -124,13 +125,9 @@ func liveRelease(services []serviceStatus, expected []string) (string, string) {
 	return buildSetID(builds), ""
 }
 
-// identifyRelease allows the original checkout to recognize its own pre-label containers.
+// identifyRelease compares the App and transport services with a single live snapshot.
 func (r deploymentRelease) identifyRelease(services []serviceStatus) (string, string) {
-	id, state := liveRelease(services, r.runtimeServices())
-	if r.ID == "" && state == "unverified" && !slices.ContainsFunc(services, func(s serviceStatus) bool { return s.build != "" }) {
-		state = "legacy"
-	}
-	return id, state
+	return liveRelease(services, r.runtimeServices())
 }
 
 // verifyLive prevents a stale checkout from changing a release owned by another deployment.
@@ -149,7 +146,7 @@ func (r deploymentRelease) verifyLive(ctx context.Context, args []string) error 
 // verifyServices checks the same snapshot used to select the container for a mutating App command.
 func (r deploymentRelease) verifyServices(services []serviceStatus) error {
 	id, state := r.identifyRelease(services)
-	if state == "missing" || state == "legacy" {
+	if state == "missing" {
 		return nil
 	}
 	// A partial down may have removed some services. Check every surviving replica
@@ -184,7 +181,7 @@ func checkServiceBuilds(raw []byte, services []serviceStatus) error {
 			continue
 		}
 		if service.build != spec.Labels[deploymentBuildLabel] {
-			return fmt.Errorf("the live %s service differs from this deployment. Use the checkout or bundle that deployed the current release", service.Service)
+			return fmt.Errorf("the live %s service differs from this deployment. Check forj deploy:status from the Project root or use the bundle matching the live release", service.Service)
 		}
 	}
 	return nil
@@ -193,19 +190,20 @@ func checkServiceBuilds(raw []byte, services []serviceStatus) error {
 // releaseMismatch names the safe recovery path without recommending a stale restore.
 func (r deploymentRelease) releaseMismatch(id, state string) error {
 	if state != "" || r.ID == "" {
-		return fmt.Errorf("cannot verify the live release of %s. Check forj deploy:status and deploy the intended revision with forj deploy", r.Project)
+		return fmt.Errorf("cannot verify the live release of %s. Check forj deploy:status and restore any missing services with forj up", r.Project)
 	}
 	if id != r.ID {
-		return fmt.Errorf("the host is running %.12s. This checkout last deployed %.12s. Use the checkout that deployed the live release or run forj deploy with the intended revision", id, r.ID)
+		return fmt.Errorf("the host is running %.12s but the recorded release is %.12s. Inspect forj deploy:status and verify the deployment state volume before retrying", id, r.ID)
 	}
 	return nil
 }
 
-// forUpdate prevents a stale checkout from using its own history for automatic
-// recovery or offering an older build as the predecessor of the next deployment.
-func (h deploymentHistory) forUpdate(ctx context.Context, engine deploymentEngine, project string, planned []string) (deploymentHistory, error) {
-	if h.Active.Project != project || h.Active.Daemon != engine.id {
-		h = deploymentHistory{}
+// forUpdate preserves recovery across a deliberate down, but refuses to
+// displace a release whose host record no longer matches its containers.
+func (s hostRecord) forUpdate(ctx context.Context, engine deploymentEngine, project string, planned []string) (deploymentHistory, error) {
+	h := s.History
+	if h.Active.Project != "" && (h.Active.Project != project || h.Active.Daemon != engine.id) {
+		return deploymentHistory{}, errors.New("the release history belongs to another Project or Docker daemon")
 	}
 	services, err := inspectDeploymentServices(ctx, engine.args, project, h.Active.runtimeServices())
 	if err != nil {
@@ -214,16 +212,22 @@ func (h deploymentHistory) forUpdate(ctx context.Context, engine deploymentEngin
 	if err := checkRetiredApps(services, planned, h.Active.Apps); err != nil {
 		return deploymentHistory{}, err
 	}
+	if p := s.Pending; p != nil && !p.Rollback && p.Release.Project == project && p.Release.Daemon == engine.id && matchesReleases(services, h.Active, p.Release) {
+		return h, nil
+	}
 	if h.Active.ID == "" {
-		if slices.ContainsFunc(services, func(s serviceStatus) bool { return s.activeApp() && s.build != "" }) {
-			deploymentProgress.Infof("No local release history for %s. This deployment can restart unchanged Apps and cannot automatically restore the previous build.", project)
+		if slices.ContainsFunc(services, func(s serviceStatus) bool {
+			return s.State != "missing" && (s.build != "" || slices.Contains(planned, s.Service))
+		}) {
+			return deploymentHistory{}, fmt.Errorf("cannot verify the managed services of %s without their host release history. Restore the deployment state volume before deploying", project)
 		}
 		return deploymentHistory{}, nil
 	}
 	id, state := h.Active.identifyRelease(services)
-	if h.Active.releaseMismatch(id, state) != nil {
-		deploymentProgress.Infof("The host no longer matches this checkout. Starting a new release history without automatic rollback.")
-		return deploymentHistory{}, nil
+	if state != "missing" {
+		if err := h.Active.releaseMismatch(id, state); err != nil {
+			return deploymentHistory{}, err
+		}
 	}
 	return h, nil
 }
@@ -235,29 +239,28 @@ func (h deploymentHistory) verifyLiveRollback(id, state string, pending bool, se
 		if state == "missing" || id != "" && id == h.Previous.ID {
 			return nil
 		}
-		if id != h.Active.ID && h.matchesRollbackServices(services) {
+		if id != h.Active.ID && matchesReleases(services, h.Active, h.Previous) {
 			return nil
 		}
 	}
 	return h.Active.releaseMismatch(id, state)
 }
 
-// matchesRollbackServices handles an interruption between Compose replacements
-// while ingress still serves the verified rollback candidate. Every surviving
-// replica must belong to the same service in one of the two saved releases.
-func (h deploymentHistory) matchesRollbackServices(services []serviceStatus) bool {
+// matchesReleases recognizes interrupted activation in either direction.
+// Each surviving service must belong to the same App in a recorded release.
+func matchesReleases(services []serviceStatus, first, second deploymentRelease) bool {
 	var active, previous releaseManifest
-	if yaml.Unmarshal([]byte(h.Active.Manifest), &active) != nil || yaml.Unmarshal([]byte(h.Previous.Manifest), &previous) != nil {
+	if yaml.Unmarshal([]byte(first.Manifest), &active) != nil || yaml.Unmarshal([]byte(second.Manifest), &previous) != nil {
 		return false
 	}
-	expected := h.Active.runtimeServices()
+	expected := append(slices.Clone(first.runtimeServices()), second.runtimeServices()...)
 	matched := false
 	for _, svc := range services {
 		if svc.State == "missing" {
 			continue
 		}
 		if !slices.Contains(expected, svc.Service) {
-			if svc.activeApp() && svc.build != "" {
+			if svc.build != "" && (svc.activeApp() || svc.portProxy) {
 				return false
 			}
 			continue

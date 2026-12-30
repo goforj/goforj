@@ -1,220 +1,454 @@
 package deploy
 
 import (
-	"errors"
+	"bytes"
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
+	"reflect"
 	"strings"
 	"testing"
 
 	"goforj.dev/internal/compose"
+	"goforj.dev/internal/deploy/targets"
 )
 
-// TestUseTargets lists bindings without loading App settings or reaching any host.
-func TestUseTargets(t *testing.T) {
-	t.Chdir(t.TempDir())
-	t.Setenv("PATH", "")
-	t.Setenv("APP_ENV", "staging")
-	var out strings.Builder
-	if err := listTargets(&out); err != nil || !strings.Contains(out.String(), "forj deploy") {
-		t.Fatalf("empty checkout: %s (%v)", out.String(), err)
-	}
-	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture), 0600); err != nil {
+// captureUseOutput isolates the process streams while checking operator feedback.
+func captureUseOutput(t *testing.T, run func() error) (string, string, error) {
+	t.Helper()
+	stdout, err := os.CreateTemp(t.TempDir(), "stdout")
+	if err != nil {
 		t.Fatal(err)
 	}
-	out.Reset()
-	if err := listTargets(&out); err != nil || !strings.Contains(out.String(), "forj ps") || strings.Contains(out.String(), "forj deploy") {
-		t.Fatalf("bundle: %s (%v)", out.String(), err)
+	defer stdout.Close()
+	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stderr.Close()
+	oldOut, oldErr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = stdout, stderr
+	defer func() { os.Stdout, os.Stderr = oldOut, oldErr }()
+	runErr := run()
+	read := func(file *os.File) string {
+		t.Helper()
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	return read(stdout), read(stderr), runErr
+}
+
+// requireUseSelection checks the exact private pin observed by a later invocation.
+func requireUseSelection(t *testing.T, want targets.Selection) {
+	t.Helper()
+	got, err := targets.Active()
+	if err != nil || got != want {
+		t.Fatalf("selection = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+// TestUsePersistsVerifiedContext checks selection, visible routing and user isolation.
+func TestUsePersistsVerifiedContext(t *testing.T) {
+	fakeHost(t, "")
+	shared, err := os.ReadFile("deploy.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, _, err := captureUseOutput(t, func() error { return (&UseCmd{Target: "production"}).Run(t.Context()) })
+	if err != nil || !strings.Contains(stdout, `production · Docker context "fixture"`) {
+		t.Fatalf("select: %q, %v", stdout, err)
+	}
+	want := targets.Selection{Name: "production", Project: "shop-production", Context: "fixture", Daemon: "prod"}
+	requireUseSelection(t, want)
+	t.Setenv("DOCKER_CONTEXT", "development")
+	t.Setenv("DOCKER_HOST", "unix:///development.sock")
+	_, stderr, err := captureUseOutput(t, func() error {
+		cmd, handled, err := Dispatch([]string{"ps"}, io.Discard)
+		if err != nil || !handled || cmd == nil {
+			t.Fatalf("persistent inspection: %v, %v, %v", cmd, handled, err)
+		}
+		if !reflect.DeepEqual(cmd.Args[1:3], []string{"--context", "fixture"}) || !strings.Contains(strings.Join(cmd.Args, " "), "--project-name shop-production") {
+			t.Fatalf("inspection lost selected destination: %q", cmd.Args)
+		}
+		return nil
+	})
+	if err != nil || !strings.Contains(stderr, `[production] shop · Docker context "fixture"`) {
+		t.Fatalf("inspection banner: %q, %v", stderr, err)
+	}
+	got, err := os.ReadFile("deploy.yaml")
+	if err != nil || !bytes.Equal(got, shared) {
+		t.Fatalf("personal selection changed shared configuration: %q, %v", got, err)
+	}
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+	requireUseSelection(t, targets.Selection{})
+	if cmd, handled, err := Dispatch([]string{"ps"}, io.Discard); cmd != nil || handled || err != nil {
+		t.Fatalf("another user inherited selection: %v, %v, %v", cmd, handled, err)
+	}
+}
+
+// TestUseListsTargetsOffline keeps selection discovery available with an unreachable daemon.
+func TestUseListsTargetsOffline(t *testing.T) {
+	fakeHost(t, "")
+	if err := targets.Select(targets.Selection{Name: "production", Project: "shop-production", Context: "fixture", Daemon: "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	stdout, _, err := captureUseOutput(t, func() error { return (&UseCmd{}).Run(t.Context()) })
+	if err != nil || !strings.Contains(stdout, "* production") || !strings.Contains(stdout, `Docker context "fixture"`) || !strings.Contains(stdout, "local") {
+		t.Fatalf("offline targets: %q, %v", stdout, err)
+	}
+	if _, err := os.Stat("docker.log"); !os.IsNotExist(err) {
+		t.Fatalf("listing contacted Docker: %v", err)
+	}
+}
+
+// TestUseOneOffPreservesSelection allows explicit inspection without recording a personal choice.
+func TestUseOneOffPreservesSelection(t *testing.T) {
+	fakeHost(t, "")
+	previous := targets.Selection{Name: "staging", Project: "shop-staging", Host: "ops@staging", Daemon: "staging-daemon"}
+	if err := targets.Select(previous); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := captureUseOutput(t, func() error {
+		cmd, handled, err := Dispatch([]string{"use", "production", "ps"}, io.Discard)
+		if err != nil || !handled || cmd == nil {
+			t.Fatalf("one-off inspection: %v, %v, %v", cmd, handled, err)
+		}
+		return nil
+	})
+	if err != nil || !strings.Contains(stderr, "[production]") {
+		t.Fatalf("one-off banner: %q, %v", stderr, err)
+	}
+	requireUseSelection(t, previous)
+}
+
+// TestUseUnsafeCommandsRequireConsent rejects redirected input for explicit and implicit writes.
+func TestUseUnsafeCommandsRequireConsent(t *testing.T) {
+	for _, args := range [][]string{
+		{"restart"}, {"down"}, {"migrate"}, {"custom:write", "--dry-run"},
+		{"use", "production", "restart"}, {"use", "production", "down"},
+		{"use", "production", "custom:write", "--help"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			fakeHost(t, "")
+			selection := targets.Selection{Name: "production", Project: "shop-production", Context: "fixture", Daemon: "prod"}
+			if err := targets.Select(selection); err != nil {
+				t.Fatal(err)
+			}
+			_, stderr, err := captureUseOutput(t, func() error {
+				cmd, handled, err := Dispatch(args, io.Discard)
+				if cmd != nil || !handled {
+					t.Fatalf("unsafe command escaped: %v, %v", cmd, handled)
+				}
+				return err
+			})
+			if err == nil || !strings.Contains(err.Error(), "Confirmation required") || !strings.Contains(stderr, "[production]") {
+				t.Fatalf("unsafe command: stderr=%q, error=%v", stderr, err)
+			}
+			if _, err := os.Stat("changes"); !os.IsNotExist(err) {
+				t.Fatalf("unapproved command reached Compose: %v", err)
+			}
+			requireUseSelection(t, selection)
+		})
+	}
+}
+
+// TestUseUnattendedExplicitChange verifies the automation opt-in reaches the selected stack.
+func TestUseUnattendedExplicitChange(t *testing.T) {
+	fakeHost(t, "")
+	t.Setenv("CI", "true")
+	_, stderr, err := captureUseOutput(t, func() error {
+		cmd, handled, err := Dispatch([]string{"use", "production", "--no-interaction", "restart"}, io.Discard)
+		if cmd != nil || !handled {
+			t.Fatalf("mutation escaped host lock: %v, %v", cmd, handled)
+		}
+		return err
+	})
+	if err != nil || !strings.Contains(stderr, "[production]") {
+		t.Fatalf("explicit unattended mutation: %q, %v", stderr, err)
+	}
+	changes, err := os.ReadFile("changes")
+	if err != nil || !strings.Contains(string(changes), "--project-name shop-production") || !strings.Contains(string(changes), "restart") {
+		t.Fatalf("mutation destination: %q, %v", changes, err)
+	}
+	if _, err := os.Stat("owner"); !os.IsNotExist(err) {
+		t.Fatalf("mutation left host lock: %v", err)
+	}
+	requireUseSelection(t, targets.Selection{})
+}
+
+// TestUseCIRequiresExplicitTarget prevents a personal selection from becoming local execution.
+func TestUseCIRequiresExplicitTarget(t *testing.T) {
+	fakeHost(t, "")
+	selection := targets.Selection{Name: "production", Project: "shop-production", Context: "fixture", Daemon: "prod"}
+	if err := targets.Select(selection); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CI", "true")
+	if cmd, handled, err := Dispatch([]string{"ps"}, io.Discard); cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "CI") {
+		t.Fatalf("CI inherited personal target or fell through: %v, %v, %v", cmd, handled, err)
+	}
+	if err := (&UseCmd{Target: "production"}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "CI") {
+		t.Fatalf("CI persisted selection: %v", err)
+	}
+	if cmd, handled, err := Dispatch([]string{"use", "production", "ps"}, io.Discard); cmd == nil || !handled || err != nil {
+		t.Fatalf("CI explicit inspection: %v, %v, %v", cmd, handled, err)
+	}
+	requireUseSelection(t, selection)
+}
+
+// TestUseStaleSelectionFailsClosed checks destination changes before local commands can run.
+func TestUseStaleSelectionFailsClosed(t *testing.T) {
+	for _, problem := range []string{"transport", "daemon", "missing config", "broken config", "offline"} {
+		t.Run(problem, func(t *testing.T) {
+			fakeHost(t, "")
+			selection := targets.Selection{Name: "production", Project: "shop-production", Context: "fixture", Daemon: "prod"}
+			if err := targets.Select(selection); err != nil {
+				t.Fatal(err)
+			}
+			want := ""
+			switch problem {
+			case "transport":
+				if err := os.WriteFile("deploy.yaml", []byte("targets:\n  production:\n    host: ops@another\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				want = "destination"
+			case "daemon":
+				t.Setenv("FORJ_FAKE_DAEMON", "replacement")
+				want = "Docker daemon changed"
+			case "missing config":
+				if err := os.Remove("deploy.yaml"); err != nil {
+					t.Fatal(err)
+				}
+				want = "deployment"
+			case "broken config":
+				if err := os.WriteFile("deploy.yaml", []byte("targets: ["), 0600); err != nil {
+					t.Fatal(err)
+				}
+				want = "deploy.yaml"
+			case "offline":
+				t.Setenv("PATH", t.TempDir())
+				want = "Docker"
+			}
+			cmd, handled, err := Dispatch([]string{"ps"}, io.Discard)
+			if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("stale selection fell through: %v, %v, %v; want %q", cmd, handled, err, want)
+			}
+			requireUseSelection(t, selection)
+			if _, _, err := captureUseOutput(t, func() error { return (&UseCmd{Target: "local"}).Run(t.Context()) }); err != nil {
+				t.Fatalf("could not clear stale selection: %v", err)
+			}
+			requireUseSelection(t, targets.Selection{})
+		})
+	}
+}
+
+// TestUseFailedSelectionPreservesPreviousPin keeps a failed connection from replacing a working choice.
+func TestUseFailedSelectionPreservesPreviousPin(t *testing.T) {
+	fakeHost(t, "")
+	previous := targets.Selection{Name: "staging", Project: "shop-staging", Host: "ops@staging", Daemon: "staging-daemon"}
+	if err := targets.Select(previous); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	if err := (&UseCmd{Target: "production"}).Run(t.Context()); err == nil {
+		t.Fatal("unreachable target selected")
+	}
+	requireUseSelection(t, previous)
+}
+
+// TestUseCustomBindingPinsDaemon preserves hand-written Compose destinations.
+func TestUseCustomBindingPinsDaemon(t *testing.T) {
+	fakeHost(t, "")
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("deploy/staging.yml", []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := captureUseOutput(t, func() error { return (&UseCmd{Target: "staging"}).Run(t.Context()) }); err != nil {
+		t.Fatal(err)
+	}
+	requireUseSelection(t, targets.Selection{Name: "staging", Project: "shop-prod", Binding: "staging.yml", Context: "fixture", Daemon: "prod"})
+	cmd, handled, err := Dispatch([]string{"ps"}, io.Discard)
+	if cmd == nil || !handled || err != nil || !strings.Contains(strings.Join(cmd.Args, " "), "--project-name shop-prod") {
+		t.Fatalf("custom binding inspection: %v, %v, %v", cmd, handled, err)
+	}
+	t.Setenv("FORJ_FAKE_DAEMON", "other")
+	if cmd, handled, err := Dispatch([]string{"ps"}, io.Discard); cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "daemon") {
+		t.Fatalf("custom daemon pin bypassed: %v, %v, %v", cmd, handled, err)
+	}
+}
+
+// TestUsePortableBundleKeepsItsBinding checks a bundle uses its own deployment in a selected checkout.
+func TestUsePortableBundleKeepsItsBinding(t *testing.T) {
+	fakeHost(t, "")
+	if err := targets.Select(targets.Selection{Name: "missing", Project: "shop-missing", Context: "fixture", Daemon: "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("forj.deploy.yml", []byte(compose.GeneratedHeader+deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd, handled, err := Dispatch([]string{"ps"}, io.Discard)
+	if cmd == nil || !handled || err != nil || !strings.Contains(strings.Join(cmd.Args, " "), "--project-name shop-prod") {
+		t.Fatalf("bundle lost its deployment: %v, %v, %v", cmd, handled, err)
+	}
+}
+
+// TestUseSelectionIsCheckoutScoped keeps another working copy local for the same user.
+func TestUseSelectionIsCheckoutScoped(t *testing.T) {
+	fakeHost(t, "")
+	if err := targets.Select(targets.Selection{Name: "production", Project: "shop-production", Context: "fixture", Daemon: "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, ".goforj.yml"), []byte("project_name: shop\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(other)
+	requireUseSelection(t, targets.Selection{})
+	if cmd, handled, err := Dispatch([]string{"ps"}, io.Discard); cmd != nil || handled || err != nil {
+		t.Fatalf("another checkout inherited selection: %v, %v, %v", cmd, handled, err)
+	}
+}
+
+// TestConfirmProjectRequiresCompleteLine rejects EOF and incomplete confirmation.
+func TestConfirmProjectRequiresCompleteLine(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  bool
+	}{
+		{"shop-production\n", true}, {" shop-production \r\n", true},
+		{"", false}, {"shop-production", false}, {"yes\n", false},
+		{"shop\n", false}, {"SHOP-PRODUCTION\n", false},
+		{"\nshop-production\n", false}, {"shop-production other\n", false},
+	} {
+		t.Run(strings.ReplaceAll(tc.input, "\n", "\\n"), func(t *testing.T) {
+			err := confirmProject(strings.NewReader(tc.input), "shop-production")
+			if (err == nil) != tc.want {
+				t.Fatalf("confirmation %q: %v", tc.input, err)
+			}
+		})
+	}
+}
+
+// TestUseImplicitUnattendedApprovalRequiresTarget checks automation cannot approve an inherited selection.
+func TestUseImplicitUnattendedApprovalRequiresTarget(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		_, stderr, err := captureUseOutput(t, func() error {
+			return approveOperation("production", "shop", `Docker context "fixture"`, explicit, true, "Running restart can interrupt service")
+		})
+		if (err == nil) != explicit || !strings.Contains(stderr, `[production] shop · Docker context "fixture"`) {
+			t.Fatalf("explicit=%v: stderr=%q, error=%v", explicit, stderr, err)
+		}
+	}
+}
+
+// TestUseListingMissingSelectionOffersRecovery gives an actionable error without contacting Docker.
+func TestUseListingMissingSelectionOffersRecovery(t *testing.T) {
+	fakeHost(t, "")
+	if err := targets.Select(targets.Selection{Name: "removed", Project: "shop-removed", Context: "fixture", Daemon: "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	stdout, _, err := captureUseOutput(t, func() error { return (&UseCmd{}).Run(t.Context()) })
+	if err == nil || !strings.Contains(err.Error(), "forj use local") || !strings.Contains(stdout, "production") {
+		t.Fatalf("missing-selection listing: %q, %v", stdout, err)
+	}
+	if _, err := os.Stat("docker.log"); !os.IsNotExist(err) {
+		t.Fatalf("missing-selection listing contacted Docker: %v", err)
+	}
+}
+
+// TestSelectedCommandScope keeps help and root flags on the same verified
+// destination as a normal invocation, without inheriting that choice in authoring tools.
+func TestSelectedCommandScope(t *testing.T) {
+	h := fakeHost(t, "")
+	if err := targets.Select(targets.Selection{Name: h.name, Project: h.project, Context: h.shared.Context, Daemon: h.engine.id}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"help", "about"}, " /app help about"},
+		{[]string{"about", "--help"}, " /app about --help"},
+		{[]string{"-x", "ps"}, " --file - ps"},
+		{[]string{"--x=true", "ps"}, " --file - ps"},
+		{[]string{"--dev", "logs", "-f"}, " --file - logs -f"},
+		{[]string{"--dev=false", "use", "production", "ps"}, " --file - ps"},
+	} {
+		cmd, handled, err := Dispatch(tc.args, io.Discard)
+		if !handled || err != nil || cmd == nil || !strings.HasSuffix(strings.Join(cmd.Args, " "), tc.want) {
+			t.Fatalf("%v: %v handled=%t error=%v", tc.args, cmd, handled, err)
+		}
+	}
+	t.Setenv("FORJ_FAKE_DAEMON", "different")
+	for _, args := range [][]string{{"resources:migrate", "--apply"}, {"help", "resources:migrate"}, {"help", "build"}, {"make:controller", "Shop"}, {"dev"}} {
+		if cmd, handled, err := Dispatch(args, io.Discard); cmd != nil || handled || err != nil {
+			t.Fatalf("local %v reached deployment: %v %v %v", args, cmd, handled, err)
+		}
+	}
+}
+
+// TestSelectionPinsComposeProject prevents checkout edits from silently
+// redirecting an already selected runtime command to a different App.
+func TestSelectionPinsComposeProject(t *testing.T) {
+	h := fakeHost(t, "")
+	if err := targets.Select(targets.Selection{Name: h.name, Project: h.project, Context: h.shared.Context, Daemon: h.engine.id}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(".goforj.yml", []byte("project_name: ledger\nmodule_name: example.com/ledger\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, handled, err := Dispatch([]string{"ps"}, io.Discard); !handled || err == nil || !strings.Contains(err.Error(), "Compose project") {
+		t.Fatalf("reached a renamed project: %v", err)
+	}
+	if err := os.Remove("deploy.yaml"); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Mkdir("deploy", 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"qa-us", "qa-eu", "broken", "ignored_name"} {
-		body := strings.Replace(deploymentFixture, "shop-prod", "shop-"+name, 1) + "host: ops@" + name + "\n"
-		if name == "broken" {
-			body = "apps: ["
+	if err := os.WriteFile("deploy/production.yml", []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, handled, err := Dispatch([]string{"ps"}, io.Discard); !handled || err == nil || !strings.Contains(err.Error(), "Compose project") {
+		t.Fatalf("reached a substituted binding: %v", err)
+	}
+	if _, err := os.Stat("docker.log"); !os.IsNotExist(err) {
+		t.Fatal("unexpected host access")
+	}
+}
+
+// TestImplicitDeployConsent checks that unattended deployment cannot turn a
+// developer's saved choice into approval, even if it is the only shared target.
+func TestImplicitDeployConsent(t *testing.T) {
+	h := fakeHost(t, "")
+	for _, active := range []bool{false, true} {
+		if active {
+			if err := targets.Select(targets.Selection{Name: h.name, Project: h.project, Context: h.shared.Context, Daemon: h.engine.id}); err != nil {
+				t.Fatal(err)
+			}
 		}
-		if err := os.WriteFile("deploy/"+name+".yml", []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if name == "qa-us" {
-			out.Reset()
-			if err := listTargets(&out); err != nil || !strings.Contains(out.String(), "Open a console with forj use qa-us") {
-				t.Fatalf("single target needs a runnable command: %s (%v)", out.String(), err)
+		for _, cmd := range []*Cmd{{}, {NoInteraction: true}, {JSON: true}, {Target: h.name}} {
+			_, stderr, err := captureUseOutput(t, func() error { return cmd.Run(t.Context()) })
+			if err == nil || !strings.Contains(err.Error(), "Confirmation required") || !strings.Contains(stderr, "[production] shop") {
+				t.Fatalf("implicit consent, selected=%t: %q %v", active, stderr, err)
 			}
 		}
 	}
-	out.Reset()
-	if err := listTargets(&out); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat("docker.log"); !os.IsNotExist(err) {
+		t.Fatal("unapproved deployment contacted Docker")
 	}
-	for _, want := range []string{"Check deploy/broken.yml", "shop-qa-eu", "ops@qa-eu", "shop-qa-us", "ops@qa-us", "forj use TARGET"} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("missing %q in %s", want, out.String())
-		}
-	}
-	if strings.Contains(out.String(), "ignored_name") || strings.Index(out.String(), "qa-eu") > strings.Index(out.String(), "qa-us") {
-		t.Fatalf("unexpected targets: %s", out.String())
-	}
-	t.Setenv("CI", "true")
-	if err := (&UseCmd{Target: "qa-eu"}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj use qa-eu ps") {
-		t.Fatalf("expected noninteractive guidance: %v", err)
-	}
-	if os.Getenv("APP_ENV") != "staging" {
-		t.Fatal("selecting a target changed the App environment")
-	}
-	if _, err := selectTarget("../qa-us", nil); err == nil {
-		t.Fatal("accepted a path outside the target directory")
-	}
-}
-
-// TestUsePinsDocker refuses a renamed SSH destination or a changed daemon before running Compose.
-func TestUsePinsDocker(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX Docker fixture")
-	}
-	dir := t.TempDir()
-	t.Chdir(dir)
-	t.Setenv("PATH", dir)
-	if err := os.WriteFile("docker", []byte("#!/bin/sh\ntest \"$1\" = info || exit 42\necho \"$DAEMON\"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	d := selectedDeployment{composeDeployment: composeDeployment{Binding: compose.Binding{Project: "shop", Files: []string{"compose.yml"}}}, prefix: "forj use qa-eu", args: []string{"ps"}}
-	t.Setenv("DAEMON", "")
-	if _, err := d.pinTarget(t.Context()); err == nil || !strings.Contains(err.Error(), "cannot verify") {
-		t.Fatalf("accepted an empty Docker ID: %v", err)
-	}
-	t.Setenv("DAEMON", "first")
-	pinned, err := d.pinTarget(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("DAEMON", "second")
-	if cmd, err := d.dispatch(t.Context(), io.Discard, pinned, nil); cmd != nil || err == nil || !strings.Contains(err.Error(), "daemon differs") {
-		t.Fatalf("changed daemon: %v, %v", cmd, err)
-	}
-}
-
-// TestUsePinsRelease prevents the console from adopting a new release during confirmation.
-func TestUsePinsRelease(t *testing.T) {
-	t.Chdir(t.TempDir())
-	t.Setenv("PATH", "")
-	if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
-		t.Fatal(err)
-	}
-	binding, err := compose.ParseBinding([]byte(deploymentFixture))
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := selectedDeployment{composeDeployment: composeDeployment{Binding: binding, generated: true}, saved: true, prefix: "forj use production"}
-	if _, err := d.pinTarget(t.Context()); err == nil || !strings.Contains(err.Error(), "forj deploy first") {
-		t.Fatalf("console accepted missing history: %v", err)
-	}
-	release := deploymentRelease{Project: binding.Project, Daemon: "same", Revision: "new"}
-	if err := (deploymentHistory{}).record(release); err != nil {
-		t.Fatal(err)
-	}
-	release.Revision = "old"
-	for _, op := range []string{"ps", "restart", "down", "about"} {
-		d.args = []string{op}
-		if cmd, err := d.dispatch(t.Context(), io.Discard, &release, nil); cmd != nil || err == nil || !strings.Contains(err.Error(), "saved release changed") {
-			t.Errorf("%s ignored changed history: %v, %v", op, cmd, err)
-		}
-	}
-	d.args = []string{"deploy"}
-	if cmd, err := d.dispatch(t.Context(), io.Discard, nil, nil); cmd != nil || err == nil || !strings.Contains(err.Error(), "Run forj deploy from the Project root") {
-		t.Errorf("rebuilding from a generated source target should be rejected: %v, %v", cmd, err)
-	}
-}
-
-// TestConsoleCommands limits prompt-free App calls to explicit inspection forms.
-func TestConsoleCommands(t *testing.T) {
-	binding, err := compose.ParseBinding([]byte(deploymentFixture + "  down: {service: reports, binary: /reports}\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := consoleSession{selectedDeployment: selectedDeployment{composeDeployment: composeDeployment{Binding: binding}, saved: true}, target: "production", host: "ops@host"}
-	for _, tc := range []struct {
-		line string
-		safe bool
-	}{
-		{"about", true}, {"app about --json", true}, {"admin about", true}, {"admin --help", true},
-		{"help admin about", true}, {"app route:list -h", true}, {"migrate --help", true},
-		{"-- down route:list", true}, {"migrate --dry-run", true}, {"admin migrate", false}, {"migrate --dry-run --force", false},
-		{"app about --change", false}, {"purge --help", false}, {"-- down destroy", false}, {"admin ps", false},
-	} {
-		app, args, err := s.invocation(strings.Fields(tc.line))
-		if err != nil || app == "" || appInspection(args) != tc.safe {
-			t.Errorf("unexpected inspection policy for %q: %s %v (%v)", tc.line, app, args, err)
-		}
-	}
-	for _, line := range []string{"use qa-us", "forj deploy", "deploy:rollback", "-- missing about", "down && ps", "app"} {
-		if err := s.execute(t.Context(), line); err == nil || errors.Is(err, errConsoleExit) {
-			t.Errorf("accepted %q: %v", line, err)
-		}
-	}
-	if err := s.execute(t.Context(), "exit"); !errors.Is(err, errConsoleExit) {
-		t.Fatalf("exit: %v", err)
-	}
-}
-
-// TestConsolePromptAndCompletion keeps the target visible and completion independent of Docker.
-func TestConsolePromptAndCompletion(t *testing.T) {
-	t.Setenv("PATH", "")
-	t.Setenv("NO_COLOR", "1")
-	binding, err := compose.ParseBinding([]byte(deploymentFixture))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := consoleSession{selectedDeployment: selectedDeployment{composeDeployment: composeDeployment{Binding: binding}, saved: true}, target: "production", host: "ops@host"}
-	if got := s.prompt(); got != "[production] shop-prod · ops@host > " {
-		t.Fatal(got)
-	}
-	s.Project = "shop-production"
-	if got := s.prompt(); got != "[production] shop · ops@host > " || s.Project != "shop-production" {
-		t.Fatalf("generated prompt %q, Compose project %q", got, s.Project)
-	}
-	s.saved = false
-	if got := s.prompt(); got != "[production] shop-production · ops@host > " {
-		t.Fatalf("custom Compose project was shortened: %q", got)
-	}
-	s.saved = true
-	t.Setenv("TERM", "xterm")
-	t.Setenv("NO_COLOR", "")
-	if !strings.Contains(s.prompt(), "\x1b[1;31m[production]\x1b[0m") {
-		t.Fatal(s.prompt())
-	}
-	s.target = "qa-eu"
-	if !strings.Contains(s.prompt(), "\x1b[1;33m[qa-eu]\x1b[0m") {
-		t.Fatal(s.prompt())
-	}
-	for input, want := range map[string]string{
-		"ex":                "exit ",
-		"forj ab":           "forj about ",
-		"admin ab":          "admin about ",
-		"logs st":           "logs staff ",
-		"deploy":            "deploy",
-		"logs --fo":         "logs --follow ",
-		"logs -f st":        "logs -f staff ",
-		"forj logs -f st":   "forj logs -f staff ",
-		"logs api st":       "logs api staff ",
-		"logs --tail 10 st": "logs --tail 10 staff ",
-		"logs --tail=10 st": "logs --tail=10 staff ",
-		"logs --tail st":    "logs --tail st",
-		"logs --since st":   "logs --since st",
-		"up --scale st":     "up --scale st",
-		"logs staff st":     "logs staff st",
-		"logs --invalid st": "logs --invalid st",
-		"unknown st":        "unknown st",
-	} {
-		got, pos, ok := s.complete(input, len(input), '\t')
-		if !ok || got != want || pos != len(want) {
-			t.Errorf("%q completed to %q, position %d, handled %t", input, got, pos, ok)
-		}
-	}
-	if _, _, ok := s.complete("about", 1, '\t'); ok {
-		t.Fatal("completed in the middle of a word")
+	err := (&Cmd{Target: h.name, NoInteraction: true}).Run(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "docker compose version") {
+		t.Fatalf("explicit request must reach the Docker preflight: %v", err)
 	}
 }

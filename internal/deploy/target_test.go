@@ -9,6 +9,7 @@ import (
 
 	"goforj.dev/console"
 	"goforj.dev/internal/compose"
+	"goforj.dev/internal/deploy/targets"
 )
 
 // TestDeploymentDestinationProgress covers the local, explicit and SSH setup paths.
@@ -24,9 +25,9 @@ func TestDeploymentDestinationProgress(t *testing.T) {
 		want          string
 	}{
 		{Cmd{}, false, true, `Checking Docker context "studio"`},
-		{Cmd{}, true, false, `Checking Docker context "studio" from deploy/production.yml`},
+		{Cmd{Target: "production"}, true, false, `Checking production · Docker context "studio"`},
 		{Cmd{Host: "ops@lab"}, false, false, "Checking ops@lab"},
-		{Cmd{Host: "ops@lab"}, true, false, "Checking ops@lab from deploy/production.yml"},
+		{Cmd{Target: "production", Host: "ops@lab"}, true, false, "Checking production · ops@lab"},
 		{Cmd{Host: "ops@lab"}, false, true, ""},
 		{Cmd{Host: "ops@lab", Provision: true}, false, false, ""},
 	} {
@@ -38,117 +39,83 @@ func TestDeploymentDestinationProgress(t *testing.T) {
 	}
 }
 
-// TestDeploymentListenerTarget requires a successful deployment and verifies live identity on every check.
+// TestDeploymentListenerTarget reads the running release from the host in a fresh checkout.
 func TestDeploymentListenerTarget(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX Docker fixture")
+	h := fakeHost(t, "")
+	h.record.History.Active.Domain = "shop.example.com"
+	h.record.History.Active.Publish = "9000:app:3000/tcp"
+	for image := range h.record.Artifacts {
+		h.record.History.Active.Manifest += "  forj-ports:\n    build: ./" + image + "\n"
 	}
-	dir := t.TempDir()
-	t.Chdir(dir)
-	t.Setenv("PATH", dir)
-	for _, path := range []string{deploymentDir, "_data/forj"} {
-		if err := os.MkdirAll(path, 0700); err != nil {
+	writeFakeHost(t, h)
+	fresh := t.TempDir()
+	for _, name := range []string{".goforj.yml", "deploy.yaml"} {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(fresh, name), data, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	write := func(path, data string) {
-		t.Helper()
-		if err := os.WriteFile(path, []byte(data), 0700); err != nil {
-			t.Fatal(err)
+	t.Chdir(fresh)
+	_, loaded, err := openDeployment(t.Context(), "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := loaded.pinnedTarget()
+	if target.Project != "shop-production" || target.Domain != "shop.example.com" || target.Publish != "9000:app:3000/tcp" || loaded.record.History.Active.ID != h.record.History.Active.ID {
+		t.Fatalf("fresh checkout lost host release: %+v", loaded.record)
+	}
+	for _, path := range []string{"deploy", "_data"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("host inspection created checkout state at %s: %v", path, err)
 		}
-	}
-	check := func(want string) {
-		t.Helper()
-		err := verifyListenerTarget(t.Context())
-		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
-			t.Fatalf("expected %q, got %v", want, err)
-		}
-	}
-	write("docker", `#!/bin/sh
-test "$*" = "--host ssh://deploy@host info --format {{.ID}}" || exit 2
-echo "Docker warning" >&2
-if test "$DAEMON" = fail; then echo "host offline" >&2; exit 1; fi
-echo "$DAEMON"
-`)
-	write(deploymentDir+"/.env", "")
-	check("no matching release")
-	write(deploymentDir+".yml", "custom")
-	write(".goforj.yml", "project_name: shop\n")
-	check("user-owned")
-	if err := (&StatusCmd{}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj use production ps") || strings.Contains(err.Error(), "use production deploy") {
-		t.Fatalf("expected read-only status advice, got %v", err)
-	}
-	if err := (&Cmd{DryRun: true}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj use production deploy") {
-		t.Fatalf("missing custom binding advice: %v", err)
-	}
-	stack := newDeploymentStack("shop")
-	bind := func(host string) {
-		t.Helper()
-		if err := stack.bindSource(host); err != nil {
-			t.Fatal(err)
-		}
-	}
-	bind("bad host")
-	write(releaseHistoryPath, "{")
-	check("read " + releaseHistoryPath)
-	write(releaseHistoryPath, `{"Active":{"Project":"shop","Daemon":"prod"}}`)
-	check("SSH host")
-	bind("deploy@host")
-	for daemon, want := range map[string]string{"prod": "", "other": "differs", "": "differs", "fail": "host offline"} {
-		t.Setenv("DAEMON", daemon)
-		check(want)
 	}
 }
 
-// TestVerifyDeploymentTarget keeps history-free bundles usable and detects changed source targets.
+// TestVerifyDeploymentTarget refuses to reinterpret a custom Compose binding as host-managed state.
 func TestVerifyDeploymentTarget(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX Docker fixture")
-	}
-	dir := t.TempDir()
-	t.Chdir(dir)
-	t.Setenv("PATH", dir)
-	if err := os.MkdirAll("_data/forj", 0700); err != nil {
+	writePreviewFixture(t, "cli, web_api")
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+	t.Setenv("CI", "true")
+	if err := os.MkdirAll("deploy", 0700); err != nil {
 		t.Fatal(err)
 	}
-	check := func(want string) {
-		t.Helper()
-		_, err := verifyTarget(t.Context(), compose.Binding{Project: "shop", Host: "deploy@host"}, "ps")
-		if (want != "") != (err != nil) || err != nil && !strings.Contains(err.Error(), want) {
-			t.Fatalf("expected %q, got %v", want, err)
-		}
+	if err := os.WriteFile("deploy/production.yml", []byte("project: custom\nfiles: [compose.yaml]\n"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	check("")
-	managed := compose.Binding{Project: "shop", Domain: "shop.example.com"}
-	if _, err := verifyTarget(t.Context(), managed, "up"); err == nil || !strings.Contains(err.Error(), "no matching release") {
-		t.Fatalf("missing managed history for up: %v", err)
+	if _, _, err := openDeployment(t.Context(), "production"); err == nil || !strings.Contains(err.Error(), "custom Compose binding") {
+		t.Fatalf("custom binding was accepted as a managed target: %v", err)
 	}
-	for data, want := range map[string]string{
-		"{": "read " + releaseHistoryPath,
-		`{"Active":{"Project":"elsewhere","Daemon":"prod"}}`: "no matching release",
+	if err := (&StatusCmd{Target: "production"}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj use production") {
+		t.Fatalf("missing custom binding advice: %v", err)
+	}
+	if err := (&Cmd{Target: "production", DryRun: true}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj use production deploy") {
+		t.Fatalf("missing custom deployment advice: %v", err)
+	}
+}
+
+// TestDeploymentConfiguredProvisionRequiresExplicitHost prevents a shared destination from authorizing installation.
+func TestDeploymentConfiguredProvisionRequiresExplicitHost(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cmd  Cmd
+		want string
+	}{
+		{"saved host", Cmd{Provision: true}, "specify --host"},
+		{"explicit host", Cmd{Provision: true, Host: "ops@lab"}, ""},
+		{"grant without provision", Cmd{Host: "ops@lab", GrantDockerAccess: true}, "requires --provision"},
+		{"another host", Cmd{Provision: true, Host: "ops@another"}, "conflicts"},
 	} {
-		if err := os.WriteFile(releaseHistoryPath, []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-		check(want)
+		t.Run(tc.name, func(t *testing.T) {
+			d := destination{name: "production", configured: true, shared: targets.Target{Host: "ops@lab"}}
+			err := d.configure(&tc.cmd)
+			if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
 	}
-	if err := (deploymentHistory{}).record(deploymentRelease{Project: "shop", Daemon: "prod"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile("docker", []byte("#!/bin/sh\necho \"$DAEMON\"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("DAEMON", "prod")
-	check("")
-	managed.Host = "deploy@host"
-	if _, err := verifyTarget(t.Context(), managed, "up"); err == nil || !strings.Contains(err.Error(), "does not match the managed route") {
-		t.Fatalf("unrelated release accepted for managed up: %v", err)
-	}
-	if _, err := verifyTarget(t.Context(), managed, "logs"); err != nil {
-		t.Fatalf("logs should still be available: %v", err)
-	}
-	t.Setenv("DAEMON", "staging")
-	check("Check the SSH destination deploy@host")
 }
 
 // TestDeploymentResolveTarget shows the recovery action for incompatible saved routing modes.
@@ -167,13 +134,6 @@ func TestDeploymentResolveTarget(t *testing.T) {
 	} {
 		if err := tc.cmd.resolveTarget(tc.saved); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("expected %q, got %v", tc.want, err)
-		}
-	}
-	t.Setenv("FORJ_INGRESS_IMAGE", "local:custom")
-	for _, mode := range []string{"native", "pooled"} {
-		cmd := new(Cmd)
-		if err := cmd.resolveTarget(deploymentTarget{Ingress: mode, Domain: "shop.example.com"}); err != nil || cmd.Ingress != "loopback" || cmd.Domain != "shop.example.com" {
-			t.Fatalf("saved domain lost: %+v %v", cmd, err)
 		}
 	}
 	cmd := Cmd{Host: "explicit@host", Ingress: "loopback", Domain: "New.Example.Com."}
@@ -247,48 +207,52 @@ echo "$INFO"
 	}
 }
 
-// TestDeploymentRejectsChangedDaemon stops before rendering or acquiring a lock on an unrelated server.
+// TestDeploymentRejectsChangedDaemon stops before opening state when an active selection's daemon changes.
 func TestDeploymentRejectsChangedDaemon(t *testing.T) {
-	t.Setenv("DOCKER_CONTEXT", "")
-	t.Setenv("DOCKER_HOST", "")
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX Docker fixture")
-	}
-	writePreviewFixture(t, "cli, web_api")
-	for _, path := range []string{deploymentDir, "_data/forj"} {
-		if err := os.MkdirAll(path, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(deploymentDir+"/.env", []byte("APP_KEY=fixture"), 0600); err != nil {
+	fakeHost(t, "")
+	if err := targets.Select(targets.Selection{Name: "production", Project: "shop-production", Context: "fixture", Daemon: "saved"}); err != nil {
 		t.Fatal(err)
 	}
-	const docker = `#!/bin/sh
-case "$*" in
-  "compose version --short") echo 2.26.0 ;;
-  "context show") echo qa ;;
-  "--context qa info --format {{.Architecture}} {{.ID}}") echo "amd64 other" ;;
-  *) echo unexpected >unexpected; exit 1 ;;
-esac
-`
-	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "docker"), []byte(docker), 0700); err != nil {
+	if _, _, err := openDeployment(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "Docker daemon changed") {
+		t.Fatalf("changed selection destination: %v", err)
+	}
+	calls, err := os.ReadFile("docker.log")
+	if err != nil || strings.Contains(string(calls), "volume") {
+		t.Fatalf("changed selection accessed host state: %s, %v", calls, err)
+	}
+}
+
+// TestDeploymentRejectsChangedSelectionDestination requires reselection before a shared target moves hosts.
+func TestDeploymentRejectsChangedSelectionDestination(t *testing.T) {
+	fakeHost(t, "")
+	if err := targets.Select(targets.Selection{Name: "production", Project: "shop-production", Context: "fixture", Daemon: "prod"}); err != nil {
 		t.Fatal(err)
 	}
-	stack := newDeploymentStack("app-24-hours-production")
-	if err := stack.bindSource(""); err != nil {
+	if err := os.WriteFile("deploy.yaml", []byte("targets:\n  production:\n    context: another\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := (deploymentHistory{}).record(deploymentRelease{Project: stack.Name, Daemon: "saved"}); err != nil {
-		t.Fatal(err)
+	if _, _, err := openDeployment(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "destination for production changed") {
+		t.Fatalf("changed shared transport: %v", err)
 	}
-	cmd := Cmd{NoInteraction: true}
-	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "Docker daemon differs") {
-		t.Fatalf("changed destination: %v", err)
+	if _, err := os.Stat("docker.log"); !os.IsNotExist(err) {
+		t.Fatalf("changed shared transport accessed Docker: %v", err)
 	}
-	for _, path := range []string{deploymentDir + "/compose.yaml", "unexpected"} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Fatalf("unexpected side effect at %s: %v", path, err)
-		}
+}
+
+// TestDeploymentRejectsCopiedHostState refuses a host record copied to another daemon before builds or locks.
+func TestDeploymentRejectsCopiedHostState(t *testing.T) {
+	fakeHost(t, `"compose version") echo 2.26.0 ;;`)
+	t.Setenv("FORJ_FAKE_DAEMON", "other")
+	cmd := Cmd{Target: "production", NoInteraction: true}
+	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "deployment state does not match this Docker daemon") {
+		t.Fatalf("copied host record: %v", err)
+	}
+	calls, err := os.ReadFile("docker.log")
+	if err != nil || strings.Contains(string(calls), "volume create") || strings.Contains(string(calls), "compose --project-name") {
+		t.Fatalf("copied host state caused writes: %s, %v", calls, err)
+	}
+	if _, err := os.Stat("deploy"); !os.IsNotExist(err) {
+		t.Fatalf("copied host state created checkout artifacts: %v", err)
 	}
 }
 

@@ -146,7 +146,7 @@ func TestDatabaseInputsAfterRender(t *testing.T) {
 		}
 	}
 	// The operator's explicit override must remain the final layer, including when the base is on stdin.
-	if err := os.WriteFile(envPath, []byte("DB_DSN=production\n"), 0600); err != nil {
+	if err := os.WriteFile(envPath, []byte("DB_DSN=production\nCUSTOM_SETTING=release-custom\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	override := filepath.Join(deploymentDir, "compose.override.yaml")
@@ -156,6 +156,12 @@ func TestDatabaseInputsAfterRender(t *testing.T) {
 	}
 	d.Files = append(d.Files, override)
 	cmd, err := d.command(t.Context(), []string{"config", "--format", "json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config(cmd, "release-custom", true)
+	d.savedManifest = ""
+	cmd, err = d.command(t.Context(), []string{"config", "--format", "json"})
 	if err != nil {
 		t.Fatal(err)
 	}

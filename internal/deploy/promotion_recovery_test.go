@@ -23,7 +23,7 @@ func fixtureReleaseInputs(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(deploymentDir, ".env"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	inputs, err := releaseInputs()
+	inputs, err := (*releaseWork)(nil).inputs()
 	if err != nil {
 		t.Fatal(err)
 	}

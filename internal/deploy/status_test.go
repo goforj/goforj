@@ -163,14 +163,14 @@ echo "$COUNTS"`
 		{Service: "db", State: "running", ID: "dependency-1"},
 		{Service: "missing", State: "missing"},
 	}}
-	status.inspectRestarts(t.Context(), nil, apps)
+	inspectRestarts(t.Context(), nil, apps, status.Services)
 	if _, err := os.Stat("calls"); !os.IsNotExist(err) {
 		t.Fatal("extra inspection for healthy services")
 	}
 	status.Services = append(status.Services, serviceStatus{Service: "worker", State: "running", ID: "worker-1"}, serviceStatus{Service: "task", State: "restarting", ID: "task-1"})
 	for _, counts := range []string{"failed", "5", "-1 invalid", "3 5"} {
 		t.Setenv("COUNTS", counts)
-		status.inspectRestarts(t.Context(), nil, apps)
+		inspectRestarts(t.Context(), nil, apps, status.Services)
 		if counts != "3 5" {
 			if status.Services[3].RestartCount != nil || status.Services[4].RestartCount != nil {
 				t.Fatal("invented a restart count")
@@ -214,17 +214,13 @@ func TestDeploymentStatusHistory(t *testing.T) {
 // TestDeploymentRecoveryAcrossCheckouts avoids suggesting startup when the live guard will refuse it.
 func TestDeploymentRecoveryAcrossCheckouts(t *testing.T) {
 	for _, tc := range []struct{ state, reason, hint string }{
-		{"different", "a different live release", "checkout that deployed the live release"},
+		{"different", "a different live release", "Repair   forj deploy"},
 		{"incomplete", "all services match one release", "Repair   forj deploy"},
 		{"mixed", "all services match one release", "Repair   forj deploy"},
 		{"missing", "without a live release", "Start    forj use production up"},
 		{"unverified", "could not be verified", "Repair   forj deploy"},
-		{"legacy", "could not be verified", ""},
 	} {
 		status := deploymentStatus{LiveState: tc.state, Previous: &releaseStatus{}, Services: []serviceStatus{{Service: "app", State: "missing"}}}
-		if tc.state == "legacy" {
-			status.Services[0].State = "running"
-		}
 		status.RollbackReason = status.rollbackReason(deploymentHistory{}, deploymentTarget{})
 		var out strings.Builder
 		status.print(&out, []string{"app"})
@@ -242,8 +238,8 @@ func TestDeploymentRecoveryAfterSwitch(t *testing.T) {
 		s := deploymentStatus{Project: "shop", Domain: "shop.test", Ingress: "managed", Upstream: upstream, LiveState: "different"}
 		var out strings.Builder
 		s.printRecovery(&out, []string{"app"})
-		if got := out.String(); !strings.Contains(got, "checkout that deployed the live release") ||
-			!strings.Contains(got, "If forj deploy stopped") || !strings.Contains(got, "after active requests finish") {
+		if got := out.String(); !strings.Contains(got, "reconcile the host release") ||
+			!strings.Contains(got, "switching traffic") || !strings.Contains(got, "active requests to finish") || strings.Contains(got, "checkout") {
 			t.Errorf("%s: %s", upstream, got)
 		}
 		s.rollingBack = true
@@ -252,6 +248,34 @@ func TestDeploymentRecoveryAfterSwitch(t *testing.T) {
 		if out.Len() != 0 {
 			t.Errorf("rollback should keep its own recovery advice: %s", out.String())
 		}
+	}
+}
+
+// TestDeploymentStatusTargetHints keeps every suggested operation on the inspected target.
+func TestDeploymentStatusTargetHints(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status deploymentStatus
+		want   string
+	}{
+		{"rollback", deploymentStatus{RollbackAvailable: true}, "Rollback forj deploy:rollback --target staging"},
+		{"resume rollback", deploymentStatus{RollbackAvailable: true, rollingBack: true}, "forj deploy:rollback --target staging  (finish the interrupted rollback)"},
+		{"different live release", deploymentStatus{LiveState: "different"}, "Repair   forj deploy --target staging"},
+		{"repair", deploymentStatus{LiveState: "mixed"}, "Repair   forj deploy --target staging"},
+		{"stopped", deploymentStatus{Services: []serviceStatus{{Service: "app", State: "exited"}}}, "Start    forj use staging up"},
+		{"restarting", deploymentStatus{Services: []serviceStatus{{Service: "app", State: "restarting"}}}, "Logs     forj use staging logs -f app"},
+		{"logs", deploymentStatus{Services: []serviceStatus{{Service: "app", ID: "one", State: "running"}}}, "Logs     forj deploy:status --target staging --logs"},
+		{"certificate", deploymentStatus{Project: "shop", Domain: "shop.test", Ingress: "managed", Upstream: "shop-web:3000"}, "then retry forj deploy:status --target staging"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.status.Target = "staging"
+			var out strings.Builder
+			tc.status.print(&out, []string{"app"})
+			tc.status.printLogHint(&out)
+			if !strings.Contains(out.String(), tc.want) || strings.Contains(out.String(), "production") || strings.Contains(out.String(), "checkout") {
+				t.Fatalf("expected %q in %s", tc.want, out.String())
+			}
+		})
 	}
 }
 
@@ -369,36 +393,18 @@ esac`
 	}
 }
 
-// TestDeployStatusCommand exercises daemon identity and read-only queries without a Docker installation.
+// TestDeployStatusCommand inspects host-owned state from a checkout with no production bundle.
 func TestDeployStatusCommand(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX Docker fixture")
-	}
-	dir := t.TempDir()
-	t.Chdir(dir)
-	t.Setenv("PATH", dir)
-	const docker = `#!/bin/sh
-if [ "$MODE" = context ]; then
- test "$DOCKER_CONTEXT" = lab-2 || exit 3
-else
- test "$1 $2" = "--host ssh://user@host" || exit 3
- shift 2
-fi
-case "$1" in
-info) echo "$DAEMON";;
-ps)
- if [ "$2" = "-q" ]; then
-  if [ "$MODE" = lookup-failed ]; then exit 1; fi
-  echo "$ROLLBACK_ID"
- else
-  echo '{"service":"app","id":"abc","state":"running","status":"Up (healthy)"}'
- fi;;
-exec)
+	const docker = `"ps -a") echo '{"service":"app","id":"BBBB","state":"running","status":"Up (healthy)","build":"AAAA"}';;
+"ps -q"|"ps -aq")
+ if [ "$MODE" = lookup-failed ]; then exit 1; fi
+ echo "$ROLLBACK_ID";;
+"exec forj-ingress")
  if [ "$MODE" = legacy ]; then exit 1; fi
  case "$4" in
  list) case "$MODE" in
- rollback|lookup-failed) echo '[{"project":"shop","domain":"shop.test","upstream":"shop-handoff:3000"}]';;
- *) echo '[{"project":"shop","domain":"shop.test","upstream":"shop-web:3000"}]';;
+ rollback|lookup-failed) echo '[{"project":"shop-production","domain":"shop.test","upstream":"shop-production-handoff:3000"}]';;
+ *) echo '[{"project":"shop-production","domain":"shop.test","upstream":"shop-production-web:3000"}]';;
  esac;;
  status) case "$MODE" in
  pending) exit 1;;
@@ -407,19 +413,12 @@ exec)
  esac;;
  *) exit 2;;
  esac;;
-inspect) echo v1;;
-logs) test "$*" = 'logs --tail 20 abc' && test "$MODE" != logfailure;;
-*) exit 2;;
-esac`
-	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll("_data/forj", 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
+"inspect -f") echo v1;;
+"logs --tail") test "$*" = 'logs --tail 20 BBBB' && test "$MODE" != logfailure;;
+`
+	host := fakeHost(t, docker)
+	t.Setenv("MODE", "ready")
+	t.Setenv("ROLLBACK_ID", "")
 	check := func(cmd StatusCmd, want string) {
 		t.Helper()
 		err := cmd.Run(t.Context())
@@ -428,19 +427,20 @@ esac`
 		}
 	}
 	check(StatusCmd{JSON: true, Logs: true}, "choose")
-	check(StatusCmd{}, "wait for the first deployment to finish")
-	stack := newDeploymentStack("shop")
-	stack.Domain = "shop.test"
-	if err := stack.bindSource("user@host"); err != nil {
-		t.Fatal(err)
-	}
-	h := deploymentHistory{Active: deploymentRelease{Daemon: "daemon", Project: "shop", Manifest: "old"}}
-	if err := h.record(deploymentRelease{Daemon: "daemon", Project: "shop", Manifest: "new", Apps: []string{"app"}}); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("DAEMON", "other")
-	check(StatusCmd{}, "daemon differs")
-	t.Setenv("DAEMON", "daemon")
+	check(StatusCmd{Target: "missing"}, "no target")
+	active := host.record.History.Active
+	host.record.Pending = &pendingRelease{Release: active, Environment: host.record.Environment}
+	host.record.History = deploymentHistory{}
+	writeFakeHost(t, host)
+	check(StatusCmd{}, "unfinished first deployment")
+	host.record.Pending = nil
+	host.record.History.Active = active
+	host.record.History.Active.Domain = "shop.test"
+	host.record.History.Active.Ingress = "managed"
+	writeFakeHost(t, host)
+	t.Setenv("FORJ_FAKE_DAEMON", "other")
+	check(StatusCmd{}, "does not match this Docker daemon")
+	t.Setenv("FORJ_FAKE_DAEMON", "prod")
 	for _, mode := range []string{"ready", "legacy", "pending"} {
 		t.Setenv("MODE", mode)
 		output := testkit.CaptureStdout(t, func() { check(StatusCmd{Logs: true}, "") })
@@ -453,27 +453,19 @@ esac`
 	check(StatusCmd{}, "read ingress certificate")
 	t.Setenv("MODE", "logfailure")
 	check(StatusCmd{Logs: true}, "logs for app")
-	if err := os.WriteFile(deploymentDir+"/.env", []byte("KEY=value"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	inputs, err := releaseInputs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.Active = deploymentRelease{Daemon: "daemon", Project: stack.Name, Domain: stack.Domain, Inputs: inputs, Binding: deploymentHeader,
-		Manifest: deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}
-	next := h.Active
-	next.Manifest += "\n# newer release"
-	if err := h.record(next); err != nil {
-		t.Fatal(err)
-	}
+	previous := host.record.History.Active
+	previous.Manifest = strings.Replace(previous.Manifest, "build:", "environment: {API_HTTP_PORT: '3000'}\n    build:", 1)
+	host.record.History.Previous = previous
+	host.record.History.Active = previous
+	host.record.History.Active.Manifest += "\n# newer release"
+	writeFakeHost(t, host)
 	t.Setenv("MODE", "lookup-failed")
 	for _, logs := range []bool{false, true} {
 		output := testkit.CaptureStdout(t, func() {
 			check(StatusCmd{Logs: logs}, "check the temporary rollback App")
 		})
 		if !strings.Contains(output, "Up (healthy)") || !strings.Contains(output, "could not verify the temporary rollback App") ||
-			strings.Contains(output, "Repair ") || strings.Contains(output, "app logs · abc") != logs {
+			strings.Contains(output, "Repair ") || strings.Contains(output, "app logs · "+strings.Repeat("b", 64)) != logs {
 			t.Fatalf("lost service diagnostics after rollback lookup failure: %s", output)
 		}
 	}
@@ -487,25 +479,36 @@ esac`
 	for _, id := range []string{"", strings.Repeat("a", 64)} {
 		t.Setenv("ROLLBACK_ID", id)
 		output := testkit.CaptureStdout(t, func() { check(StatusCmd{}, "") })
-		if strings.Contains(output, "Rollback forj deploy:rollback") != (id != "") ||
-			strings.Contains(output, "Repair   forj deploy ") != (id == "") {
+		if strings.Contains(output, "Rollback forj deploy:rollback --target production") != (id != "") ||
+			strings.Contains(output, "Repair   forj deploy --target production") != (id == "") {
 			t.Fatalf("unexpected recovery advice: %s", output)
 		}
 	}
-	t.Setenv("MODE", "context")
-	t.Setenv("DOCKER_HOST", "")
-	t.Setenv("DOCKER_CONTEXT", "lab-2")
-	if err := stack.bindSource(""); err != nil {
+	t.Setenv("MODE", "ready")
+	t.Setenv("DOCKER_CONTEXT", "unrelated-development")
+	stateBefore, err := os.ReadFile("host.state")
+	if err != nil {
 		t.Fatal(err)
 	}
-	text := testkit.CaptureStdout(t, func() { check(StatusCmd{}, "") })
-	if !strings.Contains(text, `Docker context "lab-2"`) {
-		t.Fatalf("missing context in status: %s", text)
-	}
-	raw := testkit.CaptureStdout(t, func() { check(StatusCmd{JSON: true}, "") })
+	raw := testkit.CaptureStdout(t, func() { check(StatusCmd{Target: "production", JSON: true}, "") })
 	var status deploymentStatus
-	if err := json.Unmarshal([]byte(raw), &status); err != nil || status.Host != "active Docker context" {
-		t.Fatalf("unexpected JSON host %q: %v", status.Host, err)
+	if err := json.Unmarshal([]byte(raw), &status); err != nil || status.Host != `Docker context "fixture"` || status.Project != host.project || !status.RollbackAvailable {
+		t.Fatalf("unexpected host status: %s, %v", raw, err)
+	}
+	if strings.Contains(raw, "APP_KEY=fixture") || strings.Contains(raw, host.record.History.Active.Inputs) || strings.Contains(raw, "FROM scratch") {
+		t.Fatalf("status exposed host settings or build inputs: %s", raw)
+	}
+	stateAfter, err := os.ReadFile("host.state")
+	if err != nil || string(stateBefore) != string(stateAfter) {
+		t.Fatalf("status changed host state: %v", err)
+	}
+	for _, path := range []string{deploymentDir, "_data/forj/production-releases.json"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("created checkout deployment state at %s: %v", path, err)
+		}
+	}
+	if _, err := os.Stat("changes"); !os.IsNotExist(err) {
+		t.Fatalf("status changed the deployment: %v", err)
 	}
 }
 
@@ -636,18 +639,17 @@ func TestDeploymentAccess(t *testing.T) {
 
 // TestDeploymentRollbackHint checks that status recommends recovery only for compatible inputs and routes.
 func TestDeploymentRollbackHint(t *testing.T) {
-	t.Chdir(t.TempDir())
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+	host := fakeHost(t, "")
+	host.record.History.Active.Domain = "shop.test"
+	host.record.History.Active.Ingress = "managed"
+	host.record.History.Previous = host.record.History.Active
+	if err := host.workingFiles(); err != nil {
 		t.Fatal(err)
 	}
-	target := deploymentTarget{Project: "shop", Domain: "shop.test"}
-	status := deploymentStatus{Project: target.Project, Domain: target.Domain, Ingress: "managed", Upstream: "shop-web:3000"}
-	release := deploymentRelease{Project: target.Project, Domain: target.Domain, Daemon: "prod", Manifest: deploymentHeader + "services: {app: {image: one}}", Binding: deploymentHeader}
-	h := deploymentHistory{Previous: release, Active: release}
-	h.Active.Manifest = deploymentHeader + "two"
-	h.Active.ID = strings.Repeat("a", 64)
-	status.liveID = h.Active.ID
-	status.Previous = &releaseStatus{}
+	t.Cleanup(func() { _ = host.work.close() })
+	h := host.record.History
+	target := host.pinnedTarget()
+	status := deploymentStatus{Project: target.Project, Domain: target.Domain, Ingress: "managed", Upstream: target.Project + "-web:3000", liveID: h.Active.ID, Previous: &releaseStatus{}}
 	check := func(want string) {
 		t.Helper()
 		status.RollbackReason = status.rollbackReason(h, target)
@@ -658,18 +660,11 @@ func TestDeploymentRollbackHint(t *testing.T) {
 			t.Fatalf("expected %q in %s", want, out.String())
 		}
 	}
-	check(".env")
-	if err := os.WriteFile(deploymentDir+"/.env", []byte("KEY=hidden"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	check("production settings have changed")
-	inputs, err := releaseInputs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.Active.Inputs, h.Previous.Inputs = inputs, inputs
 	check("forj deploy:rollback")
-	status.Upstream = "shop-handoff:3000"
+	h.Active.Inputs = "altered settings"
+	check("no compatible")
+	h.Active.Inputs = h.Previous.Inputs
+	status.Upstream = target.Project + "-handoff:3000"
 	check("reconcile")
 	status.rollingBack = true
 	check("forj deploy:rollback")
@@ -689,4 +684,7 @@ func TestDeploymentRollbackHint(t *testing.T) {
 	h.Previous.Migrates = false
 	h.Previous.Domain = "previous.test"
 	check("no compatible")
+	if _, err := os.Stat(deploymentDir); !os.IsNotExist(err) {
+		t.Fatalf("rollback eligibility required a checkout bundle: %v", err)
+	}
 }

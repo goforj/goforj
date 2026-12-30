@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"goforj.dev/console"
+	"goforj.dev/internal/deploy/targets"
 	"goforj.dev/internal/descriptor"
-	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
 )
 
@@ -56,15 +56,8 @@ func TestDeploymentRoute(t *testing.T) {
 			t.Fatalf("wrong ingress membership for %s", service)
 		}
 	}
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := stack.bindSource("ops@server"); err != nil {
-		t.Fatal(err)
-	}
-	target, err := deploymentDestination()
-	if err != nil || target.Domain != "shop.example.com" {
-		t.Fatalf("missing saved domain: %v", err)
+	if stack.Domain != "shop.example.com" {
+		t.Fatal("missing planned domain")
 	}
 }
 
@@ -170,144 +163,90 @@ func TestLegacyIngressWarning(t *testing.T) {
 	}
 }
 
-// TestUnrouteBinding preserves operator selection when withdrawing a public hostname.
+// TestUnrouteBinding preserves host selection and transport exposure when HTTPS is withdrawn.
 func TestUnrouteBinding(t *testing.T) {
-	t.Chdir(t.TempDir())
-	if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
-		t.Fatal(err)
+	h := &hostDeployment{destination: destination{project: "shop-production", shared: targets.Target{Host: "user@host"}}, record: hostRecord{History: deploymentHistory{Active: deploymentRelease{Project: "shop-production", Domain: "shop.example.com", Ingress: "loopback", Publish: "9000:app:3000/tcp"}}, Withdrawn: true}}
+	target := h.pinnedTarget()
+	if target.Project != "shop-production" || target.Host != "user@host" || target.Domain != "" || target.Publish != "9000:app:3000/tcp" {
+		t.Fatalf("withdrawal changed host selection: %+v", target)
 	}
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	cmd := UnrouteCmd{}
-	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "no managed domain") {
-		t.Fatal(err)
-	}
-	stack := newDeploymentStack("demo-production")
-	stack.Domain = "demo.example.com"
-	for _, mode := range []string{"native", "pooled"} {
-		stack.Ingress = mode
-		if err := stack.bindSource("user@host"); err != nil {
-			t.Fatal(err)
-		}
-		if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "differs") {
-			t.Fatal(err)
-		}
-		if err := forgetDomain(); err != nil {
-			t.Fatal(err)
-		}
-		dest, err := deploymentDestination()
-		if err != nil || dest.Project != stack.Name || dest.Host != "user@host" || dest.Domain != "" || dest.Ingress != "" {
-			t.Fatal(dest, err)
-		}
+	if h.record.History.Active.Domain != "shop.example.com" {
+		t.Fatal("withdrawal lost the domain needed to finish draining")
 	}
 }
 
-// TestUnrouteOwnership keeps a withdrawn domain out of repeat deploys while old requests drain.
+// TestUnrouteOwnership checks withdrawal ownership and recoverable failures using host-backed state.
 func TestUnrouteOwnership(t *testing.T) {
-	t.Setenv("DOCKER_CONTEXT", "fixture")
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}
-	const docker = `#!/bin/sh
-echo "$*" >> calls
-[ "$1" != "$FAIL" ] || exit 9
-case "$1 $2" in
-"info --format") echo "$DAEMON" ;;
-"volume create") echo "${4#*=}" > owner ;;
-"volume inspect") read -r value < owner; echo "$value" ;;
-"volume rm") /bin/rm owner ;;
-"container inspect") echo "$OWNER" ;;
+	const docker = `"ps --no-trunc") ;;
+"container inspect") test "$FAIL" != container || exit 8; echo "$OWNER" ;;
 "ps -a") case "$*" in *name=*) echo "running forj-ingress $OWNER" ;; esac ;;
-"ps --no-trunc") echo "$NETWORK" ;;
 "exec forj-ingress")
-  case "$3 $4" in
-  "ingress list")
-    case "$FAIL" in
-    handoff) echo '[{"project":"demo-production","domain":"demo.example.com","upstream":"demo-production-handoff:3000"}]' ;;
-    changed) echo '[{"project":"demo-production","domain":"another.example.com","upstream":"demo-production-web:3000"}]' ;;
-    retry) echo '[]' ;;
-    *) echo '[{"project":"demo-production","domain":"demo.example.com","upstream":"demo-production-web:3000"}]' ;;
-    esac ;;
-  "ingress remove")
-    if [ "$FAIL" = write ]; then /bin/mv deploy/production.yml saved.yml; fi
-    [ "$FAIL" != remove ] && [ "$*" = "exec forj-ingress ingress remove --project demo-production --domain demo.example.com" ] ;;
-  "ingress drain") [ "$FAIL" != drain ] && [ "$OWNER $5 $6" = "go-v1 --domain demo.example.com" ] ;;
-  "sh -ec") [ "$FAIL" != drain ] && [ "$OWNER" = nginx-v1 ] ;;
-  *) exit 12 ;;
+ test "$FAIL" != exec || exit 9
+ case "$3 $4" in
+ "ingress list")
+  case "$FAIL" in
+  handoff) echo '[{"project":"shop-production","domain":"shop.example.com","upstream":"shop-production-handoff:3000"}]' ;;
+  changed) echo '[{"project":"shop-production","domain":"another.example.com","upstream":"shop-production-web:3000"}]' ;;
+  retry) echo '[]' ;;
+  *) echo '[{"project":"shop-production","domain":"shop.example.com","upstream":"shop-production-web:3000"}]' ;;
   esac ;;
-"inspect -f") echo "$NETWORK" ;;
-"network disconnect") [ "$*" = "network disconnect demo-production-ingress forj-ingress" ] ;;
-*) exit 10 ;;
-esac`
-	for _, tc := range []struct{ fail, daemon, owner, network, want string }{
-		{"info", "host", "nginx-v1", "", "Check docker context show and docker info"},
-		{"", "other", "nginx-v1", "", "daemon differs"},
-		{"", "host", "other", "", "requires a managed"},
-		{"container", "host", "", "", "requires a managed"},
-		{"exec", "host", "nginx-v1", "", "proxy exec"},
-		{"remove", "host", "go-v1", "", "proxy exec"},
-		{"write", "host", "go-v1", "", "Retry forj deploy:unroute before deploying again"},
-		{"handoff", "host", "go-v1", "", "finish any interrupted deployment"},
-		{"changed", "host", "go-v1", "", "differs from the saved main service"},
-		{"drain", "host", "go-v1", "demo-production-ingress", "retry forj deploy:unroute"},
-		{"drain", "host", "nginx-v1", "demo-production-ingress", "retry forj deploy:unroute"},
-		{"retry", "host", "go-v1", "demo-production-ingress", ""},
-		{"inspect", "host", "nginx-v1", "", "proxy inspect"},
-		{"network", "host", "nginx-v1", "demo-production-ingress", "proxy network"},
-		{"", "host", "nginx-v1", "other-ingress", ""},
-		{"", "host", "go-v1", "other-ingress", ""},
-		{"", "host", "nginx-v1", "demo-production-ingress", ""},
+ "ingress remove") test "$FAIL" != remove && test "$*" = "exec forj-ingress ingress remove --project shop-production --domain shop.example.com" ;;
+ "ingress drain") test "$FAIL" != drain && test "$OWNER $5 $6" = "go-v1 --domain shop.example.com" ;;
+ "sh -ec") test "$FAIL" != drain && test "$OWNER" = nginx-v1 ;;
+ *) exit 12 ;;
+ esac ;;
+"inspect -f") test "$FAIL" != inspect || exit 9; echo "$NETWORK" ;;
+"network disconnect") test "$FAIL" != network && test "$*" = "network disconnect shop-production-ingress forj-ingress" ;;
+`
+	for _, tc := range []struct {
+		fail, owner, network, want string
+		withdrawn                  bool
+	}{
+		{"", "other", "", "requires a managed", false},
+		{"container", "go-v1", "", "requires a managed", false},
+		{"exec", "go-v1", "", "proxy exec", false},
+		{"remove", "go-v1", "", "proxy exec", false},
+		{"save", "go-v1", "", "Retry forj deploy:unroute before deploying again", false},
+		{"handoff", "go-v1", "", "finish any interrupted deployment", false},
+		{"changed", "go-v1", "", "differs from the saved main service", false},
+		{"drain", "go-v1", "shop-production-ingress", "retry forj deploy:unroute", true},
+		{"drain", "nginx-v1", "shop-production-ingress", "retry forj deploy:unroute", true},
+		{"inspect", "go-v1", "", "proxy inspect", true},
+		{"network", "go-v1", "shop-production-ingress", "proxy network", true},
+		{"", "go-v1", "other-ingress", "", true},
+		{"", "nginx-v1", "shop-production-ingress", "", true},
 	} {
-		t.Run(tc.fail+tc.want, func(t *testing.T) {
-			dir := t.TempDir()
-			t.Chdir(dir)
-			t.Setenv("PATH", dir)
+		t.Run(tc.fail+tc.owner, func(t *testing.T) {
+			h := fakeHost(t, docker)
+			h.record.History.Active.Domain = "shop.example.com"
+			h.record.History.Active.Ingress = "loopback"
+			writeFakeHost(t, h)
 			t.Setenv("FAIL", tc.fail)
-			t.Setenv("DAEMON", tc.daemon)
 			t.Setenv("OWNER", tc.owner)
 			t.Setenv("NETWORK", tc.network)
-			for path, data := range map[string]string{"docker": docker, ".goforj.yml": ""} {
-				if err := os.WriteFile(path, []byte(data), 0700); err != nil {
-					t.Fatal(err)
-				}
+			if tc.fail == "save" {
+				t.Setenv("FORJ_FAKE_SAVE_FAIL", "1")
 			}
-			for _, path := range []string{deploymentDir, "_data/forj"} {
-				if err := os.MkdirAll(path, 0700); err != nil {
-					t.Fatal(err)
-				}
-			}
-			stack := newDeploymentStack("demo-production")
-			stack.Domain = "demo.example.com"
-			if err := stack.bindSource(""); err != nil {
-				t.Fatal(err)
-			}
-			if err := (deploymentHistory{}).record(deploymentRelease{Project: stack.Name, Domain: stack.Domain, Daemon: "host"}); err != nil {
-				t.Fatal(err)
-			}
-			err := (&UnrouteCmd{}).Run(t.Context())
+			cmd := UnrouteCmd{Target: "production", NoInteraction: true}
+			err := cmd.Run(t.Context())
 			if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %q, got %v", tc.want, err)
 			}
-			if tc.fail == "write" {
-				if err := os.Rename("saved.yml", deploymentDir+".yml"); err != nil {
-					t.Fatal(err)
-				}
+			_, saved, err := openDeployment(t.Context(), "production")
+			if err != nil || saved.record.Withdrawn != tc.withdrawn {
+				t.Fatalf("saved withdrawal=%t: %+v, %v", tc.withdrawn, saved, err)
 			}
-			dest, err := deploymentDestination()
-			withdrawn := tc.want == "" || tc.fail == "drain" || tc.fail == "inspect" || tc.fail == "network"
-			if err != nil || (dest.Domain == "") != withdrawn {
-				t.Fatal(dest, err)
+			calls, err := os.ReadFile("docker.log")
+			if err != nil {
+				t.Fatal(err)
 			}
-			calls, err := os.ReadFile("calls")
 			log := string(calls)
-			disconnect := strings.Index(log, "network disconnect")
-			if err != nil || (disconnect >= 0) != (tc.network == "demo-production-ingress" && tc.fail != "drain") {
-				t.Fatalf("unexpected Docker commands %s, %v", calls, err)
-			}
-			remove := strings.Index(log, "ingress remove")
+			remove, disconnect := strings.Index(log, "ingress remove"), strings.Index(log, "network disconnect")
 			if (tc.fail == "handoff" || tc.fail == "changed") && remove >= 0 {
-				t.Fatalf("removed a different route: %s", log)
+				t.Fatalf("removed another route: %s", log)
 			}
 			if disconnect >= 0 {
 				drain := strings.Index(log, "ingress drain")
@@ -315,38 +254,21 @@ esac`
 					drain = strings.Index(log, "sh -ec")
 				}
 				if remove < 0 || drain <= remove || disconnect <= drain {
-					t.Fatalf("expected route removal and drain before disconnect: %s", log)
+					t.Fatalf("removal and drain must precede disconnect: %s", log)
 				}
-			}
-			if _, err := os.Stat("owner"); !os.IsNotExist(err) {
-				t.Fatal("lock remains")
 			}
 			if tc.fail != "drain" {
 				return
 			}
-			t.Setenv("FAIL", "retry")
-			status := testkit.CaptureStdout(t, func() {
-				if err := (&StatusCmd{}).Run(t.Context()); err != nil {
-					t.Fatal(err)
-				}
-			})
-			if !strings.Contains(status, "forj deploy:unroute") || strings.Contains(status, "Repair   forj deploy") {
-				t.Fatalf("unsafe recovery after withdrawal: %s", status)
-			}
 			t.Setenv("FAIL", "reappeared")
-			active := deploymentRelease{Project: stack.Name, Domain: stack.Domain}
-			live := deploymentStatus{Project: stack.Name, LiveState: "current"}
-			if err := live.inspectUnboundRoute(t.Context(), nil, active); err != nil || live.Domain != stack.Domain || live.routeHint != "" {
-				t.Fatalf("status should show the newly registered route: %+v, %v", live, err)
-			}
-			if err := (&UnrouteCmd{}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "differs") {
-				t.Fatalf("accepted a new route during cleanup: %v", err)
+			if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "differs") {
+				t.Fatalf("accepted a newly registered route during cleanup: %v", err)
 			}
 			t.Setenv("FAIL", "retry")
-			if err := (&UnrouteCmd{}).Run(t.Context()); err != nil {
+			if err := cmd.Run(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			calls, err = os.ReadFile("calls")
+			calls, err = os.ReadFile("docker.log")
 			if err != nil || strings.Count(string(calls), "ingress remove") != 1 || strings.Count(string(calls), "network disconnect") != 1 {
 				t.Fatalf("retry must finish disconnection without another removal: %s, %v", calls, err)
 			}

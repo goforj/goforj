@@ -15,6 +15,7 @@ import (
 	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/cmd"
+	"goforj.dev/internal/deploy"
 	"goforj.dev/internal/forj"
 	"goforj.dev/internal/launcher"
 )
@@ -826,6 +827,14 @@ func TestInitializeParsedEnvironmentUsesSelectedBuildRoot(t *testing.T) {
 	defer func() { _ = os.Chdir(previous) }()
 	root := &cmd.RootCmd{}
 	root.RootCmd.BuildCmd.Root = target
+	t.Setenv(deploy.BuildEnv, "1")
+	if err := initializeParsedEnvironment([]string{"build", "--root", target}, root, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(target, ".env")); !os.IsNotExist(err) {
+		t.Fatal("deployment build initialized the operator's local environment")
+	}
+	t.Setenv(deploy.BuildEnv, "")
 	if err := initializeParsedEnvironment([]string{"build", "--root", target}, root, false); err != nil {
 		t.Fatalf("initializeParsedEnvironment() error: %v", err)
 	}

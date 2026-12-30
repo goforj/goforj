@@ -14,6 +14,7 @@ import (
 
 	"goforj.dev/internal/commandtest"
 	"goforj.dev/internal/compose"
+	"goforj.dev/internal/deploy/targets"
 	"gopkg.in/yaml.v3"
 )
 
@@ -141,138 +142,54 @@ echo binary >"$2"
 	}
 }
 
-// TestDeploymentPortBinding protects the saved public exposure after a portable render or binding edit.
+// TestDeploymentPortBinding keeps runtime exposure pinned to the host record after a checkout changes.
 func TestDeploymentPortBinding(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX Docker fixture")
+	h := &hostDeployment{destination: destination{project: "shop-production", shared: targets.Target{Host: "ops@host"}}, record: hostRecord{History: deploymentHistory{Active: deploymentRelease{Project: "shop-production", Domain: "shop.example.com", Publish: "9000:app:7000/tcp"}}}}
+	target := h.pinnedTarget()
+	if target.Publish != "9000:app:7000/tcp" || target.Domain != "shop.example.com" || target.Host != "ops@host" {
+		t.Fatalf("host routing lost: %+v", target)
 	}
-	dir := t.TempDir()
-	t.Chdir(dir)
-	t.Setenv("PATH", dir)
-	if err := os.WriteFile("docker", []byte("#!/bin/sh\nif test \"$1\" = info; then echo prod; fi\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
-		t.Fatal(err)
-	}
-	release := deploymentRelease{Project: "shop", Daemon: "prod", Publish: "9000:app:7000/tcp", Manifest: deploymentHeader + "services: {}\n"}
-	if err := (deploymentHistory{}).record(release); err != nil {
-		t.Fatal(err)
-	}
-	binding := compose.Binding{Project: "shop"}
-	if _, err := verifyTarget(t.Context(), binding, "up"); err == nil || !strings.Contains(err.Error(), "saved ports") {
-		t.Fatalf("changed ports: %v", err)
-	}
-	binding.Publish = release.Publish
-	if _, err := verifyTarget(t.Context(), binding, "ps"); err != nil {
-		t.Fatal(err)
-	}
-	// Unroute clears only the saved domain. The last deployed Compose file still owns the port proxy.
-	release.Domain = "shop.example.com"
-	if err := (deploymentHistory{}).record(release); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(deploymentDir, "compose.yaml"), []byte(release.Manifest), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := verifyTarget(t.Context(), binding, "up"); err != nil {
-		t.Fatalf("start after removing HTTPS: %v", err)
-	}
-	binding.Domain = "other.example.com"
-	if _, err := verifyTarget(t.Context(), binding, "up"); err == nil {
-		t.Fatal("accepted an unrelated HTTPS route")
+	h.record.Withdrawn = true
+	target = h.pinnedTarget()
+	if target.Domain != "" || target.Publish != "9000:app:7000/tcp" {
+		t.Fatalf("HTTPS withdrawal changed transport listeners: %+v", target)
 	}
 }
 
-// TestDeploymentPrivateBinding prevents a portable render from silently publishing ports on the saved host.
-func TestDeploymentPrivateBinding(t *testing.T) {
-	t.Chdir(t.TempDir())
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	path := deploymentDir + "/compose.yaml"
-	binding := compose.Binding{Project: "shop", Files: []string{path}}
-	if err := os.WriteFile(path, []byte(deploymentHeader+"services:\n  forj-ports:\n    labels:\n      dev.goforj.ports: shop\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := verifyTarget(t.Context(), binding, "up"); err == nil || !strings.Contains(err.Error(), "--publish") {
-		t.Fatalf("unconfirmed public ports on up: %v", err)
-	}
-	if _, err := verifyTarget(t.Context(), binding, "ps"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(path, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := verifyTarget(t.Context(), binding, "up"); err == nil {
-		t.Fatal("unreadable manifest accepted")
-	}
-}
-
-// TestDeploymentPrivateStart checks the live destination even if every local file predates publication.
+// TestDeploymentPrivateStart checks live publication before restoring a private release from host state.
 func TestDeploymentPrivateStart(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}
-	dir := t.TempDir()
-	t.Chdir(dir)
-	t.Setenv("PATH", dir)
-	if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(deploymentDir+"/compose.yaml", []byte(deploymentHeader+"services: {}\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	const docker = `#!/bin/sh
-case "$*" in
-"--host ssh://ops@server info --format {{.ID}}") echo remote ;;
-"--host ssh://ops@server ps -a "*) echo "$ROUTE" ;;
-"--host ssh://ops@server exec forj-ingress ingress list") echo '[{"project":"shop","domain":"shop.test","upstream":"shop-web:3000"}]' ;;
-"--host ssh://ops@server ps -aq "*label=dev.goforj.ports=shop) test "$PROXY" != unavailable || exit 4; echo "$PROXY" ;;
-*) exit 3 ;;
-esac
+	const docker = `"ps --no-trunc") ;;
+"ps -aq") test "$PROXY" != unavailable || exit 4; echo "$PROXY" ;;
+"ps -a") case "$*" in *name=*) echo "$ROUTE" ;; esac ;;
+"exec forj-ingress") echo '[{"project":"shop-production","domain":"shop.test","upstream":"shop-production-web:3000"}]' ;;
 `
-	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
-		t.Fatal(err)
+	h := fakeHost(t, docker)
+	for _, tc := range []struct{ proxy, route, want string }{
+		{"unavailable", "", "proxy ps"},
+		{"running", "", "already publishes ports"},
+		{"", "running forj-ingress go-v1", "shop.test"},
+	} {
+		t.Setenv("PROXY", tc.proxy)
+		t.Setenv("ROUTE", tc.route)
+		_, err := h.runtime(t.Context(), []string{"up"}, &bytes.Buffer{}, true, true)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("private start: want %q, got %v", tc.want, err)
+		}
 	}
-	binding := compose.Binding{Project: "shop", Host: "bad host", Files: []string{deploymentDir + "/compose.yaml"}}
-	if _, err := verifyTarget(t.Context(), binding, "up"); err == nil || !strings.Contains(err.Error(), "SSH host") {
-		t.Fatalf("invalid target: %v", err)
+	raw, err := os.ReadFile("docker.log")
+	if err != nil || strings.Contains(string(raw), "compose --project-name") {
+		t.Fatalf("private start reached Compose: %s, %v", raw, err)
 	}
-	binding.Host = "ops@server"
-	for _, saved := range []bool{false, true} {
-		if saved {
-			release := deploymentRelease{Project: "shop", Daemon: "remote"}
-			if err := (deploymentHistory{}).record(release); err != nil {
-				t.Fatal(err)
-			}
-		}
-		t.Setenv("PROXY", "unavailable")
-		if _, err := verifyTarget(t.Context(), binding, "up"); err == nil || !strings.Contains(err.Error(), "proxy ps") {
-			t.Fatalf("up accepted an inconclusive port check (saved=%t): %v", saved, err)
-		}
-		t.Setenv("PROXY", "running")
-		if _, err := verifyTarget(t.Context(), binding, "up"); err == nil || !strings.Contains(err.Error(), "already publishes ports") {
-			t.Fatalf("up ignored the active proxy (saved=%t): %v", saved, err)
-		}
-		t.Setenv("PROXY", "")
-		t.Setenv("ROUTE", "running forj-ingress go-v1")
-		if _, err := verifyTarget(t.Context(), binding, "up"); err == nil || !strings.Contains(err.Error(), "shop.test") {
-			t.Fatalf("up ignored managed HTTPS (saved=%t): %v", saved, err)
-		}
-		t.Setenv("ROUTE", "")
-		if _, err := verifyTarget(t.Context(), binding, "up"); err != nil {
-			t.Fatal(err)
-		}
+	t.Setenv("PROXY", "")
+	t.Setenv("ROUTE", "")
+	if _, err := h.runtime(t.Context(), []string{"up"}, &bytes.Buffer{}, true, true); err != nil {
+		t.Fatalf("private host without publication cannot restart: %v", err)
+	}
+	if raw, err := os.ReadFile("changes"); err != nil || !strings.Contains(string(raw), " up") {
+		t.Fatalf("private restart did not reach Compose: %s, %v", raw, err)
 	}
 }
 
@@ -348,31 +265,12 @@ func TestDeploymentPortService(t *testing.T) {
 	}
 }
 
-// TestDeploymentSavedPorts keeps repeat deployments convenient without publishing on a different destination.
+// TestDeploymentSavedPorts preserves host listeners for repeat deployments without moving them to another host.
 func TestDeploymentSavedPorts(t *testing.T) {
-	writePreviewFixture(t, "cli, web_api")
-	p, err := planDeployment()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := p.publishPorts([]string{"9000:7000/udp"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.bindSource("ops@host"); err != nil {
-		t.Fatal(err)
-	}
-	target, err := deploymentDestination()
-	if err != nil || target.Publish != "9000:app:7000/udp" {
-		t.Fatalf("%+v %v", target, err)
-	}
-	if out := deploymentPreviewOutput(t); !strings.Contains(out, "9000 -> app:7000") {
-		t.Fatal(out)
-	}
-	if out := deploymentPreviewOutput(t, "--publish", "9001"); strings.Contains(out, "9000 ->") || !strings.Contains(out, "9001 ->") {
-		t.Fatal(out)
+	target := deploymentTarget{Project: "shop-production", Host: "ops@host", Publish: "9000:app:7000/udp"}
+	cmd := Cmd{}
+	if err := cmd.resolveTarget(target); err != nil || !slices.Equal(cmd.Publish, []string{target.Publish}) {
+		t.Fatalf("host listeners: %+v, %v", cmd, err)
 	}
 	if err := (&Cmd{Host: "ops@another"}).resolveTarget(target); err == nil {
 		t.Fatal("reused ports on a different host")
@@ -383,7 +281,7 @@ func TestDeploymentSavedPorts(t *testing.T) {
 	if (&Cmd{Publish: []string{"9000"}}).firstRun(deploymentTarget{}) {
 		t.Fatal("explicit port requested an interactive deployment")
 	}
-	release := deploymentRelease{Daemon: "d", Project: p.Name, Apps: []string{"app"}, Manifest: deploymentHeader + "services: {forj-ports: {build: ./image-transport}}", Binding: deploymentHeader, Publish: target.Publish}
+	release := deploymentRelease{Daemon: "d", Project: target.Project, Apps: []string{"app"}, Manifest: deploymentHeader + "services: {forj-ports: {build: ./image-transport}}", Binding: deploymentHeader, Publish: target.Publish}
 	if !release.compatible(release) || !slices.Equal(release.runtimeServices(), []string{"app", portProxyService}) {
 		t.Fatal("same listeners must permit recovery")
 	}
@@ -405,10 +303,15 @@ func TestDeploymentRejectsBusyPortBeforeBuild(t *testing.T) {
 	}
 	writePreviewFixture(t, "cli, web_api")
 	t.Setenv("ID", strings.Repeat("a", 64))
+	if err := os.WriteFile("deploy.yaml", []byte("targets:\n  production:\n    context: fixture\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	const docker = `#!/bin/sh
+if [ "$1" = --context ]; then shift 2; fi
 case "$1 $2" in
  "compose version") echo '2.26.1';;
  "info --format") echo 'amd64 host';;
+ "volume ls") ;;
  "ps --no-trunc") echo "$ID|||";;
  "container inspect") echo '{"8080/tcp":[{"HostIp":"127.0.0.1","HostPort":"9000"}]}';;
  *) exit 1;;
@@ -416,7 +319,7 @@ esac`
 	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "docker"), []byte(docker), 0700); err != nil {
 		t.Fatal(err)
 	}
-	err := commandtest.Execute(t.Context(), []string{"deploy", "--publish", "9000:3000/tcp", "--no-interaction"}, &Cmd{})
+	err := commandtest.Execute(t.Context(), []string{"deploy", "--target", "production", "--publish", "9000:3000/tcp", "--no-interaction"}, &Cmd{})
 	if err == nil || !strings.Contains(err.Error(), "TCP port 9000 is already published") {
 		t.Fatal(err)
 	}

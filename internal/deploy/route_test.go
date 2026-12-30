@@ -160,7 +160,7 @@ esac`
 
 // TestDeploymentChangingHost makes public exposure a deliberate choice at the new destination.
 func TestDeploymentChangingHost(t *testing.T) {
-	target := deploymentTarget{Host: "old", Domain: "shop.example.com", Ingress: "native"}
+	target := deploymentTarget{Host: "old", Domain: "shop.example.com", Ingress: "loopback"}
 	for _, tc := range []struct {
 		host, domain, ingress, wantDomain, wantMode string
 		refuse                                      bool

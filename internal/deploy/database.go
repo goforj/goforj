@@ -81,19 +81,19 @@ func (s *deploymentStack) externalDatabase(name string, requirement descriptor.S
 		return false, nil
 	}
 	if strings.TrimSpace(host) == "" {
-		return false, fmt.Errorf("set %sDB_HOST in %s/.env for the external %s database", prefix, deploymentDir, requirement.Driver)
+		return false, fmt.Errorf("set %sDB_HOST in the production settings for the external %s database", prefix, requirement.Driver)
 	}
 	env := s.Services[name]["environment"].(map[string]string)
 	env["DB_DRIVER"] = requirement.Driver
 	for _, key := range []string{"DB_HOST", "DB_PORT", "DB_DATABASE", "DB_USERNAME", "DB_PASSWORD"} {
 		value := values[prefix+key]
 		if strings.TrimSpace(value) == "" {
-			return false, fmt.Errorf("set %s%s in %s/.env for App %s", prefix, key, deploymentDir, name)
+			return false, fmt.Errorf("set %s%s in the production settings for App %s", prefix, key, name)
 		}
 		env[key] = compose.FileValue(prefix + key)
 		if key == "DB_PORT" {
 			if port, err := strconv.ParseUint(value, 10, 16); err != nil || port == 0 {
-				return false, fmt.Errorf("expected %sDB_PORT between 1 and 65535 in %s/.env", prefix, deploymentDir)
+				return false, fmt.Errorf("expected %sDB_PORT between 1 and 65535 in the production settings", prefix)
 			}
 		}
 	}
@@ -157,26 +157,18 @@ func (s deploymentStack) missingDatabasePasswords(dir string) (map[string]string
 	return missing, nil
 }
 
-// checkDatabasePasswords checks both the portable bundle and the active release.
-// A render for another host can replace the bundle without changing the running App.
+// checkDatabasePasswords only generates passwords for databases absent from the saved manifest.
 func (p *deploymentPlan) checkDatabasePasswords(manifest string) error {
 	if p.createEnv {
 		return nil
 	}
-	missing, err := p.missingDatabasePasswords(deploymentDir)
+	missing, err := p.missingDatabasePasswords(p.work.directory())
 	if err != nil || len(missing) == 0 {
-		return err
-	}
-	if err := checkEphemeralDatabasePasswords(missing); err != nil {
-		return err
-	}
-	history, err := readDeploymentHistory()
-	if err != nil {
 		return err
 	}
 	for _, key := range slices.Sorted(maps.Values(missing)) {
 		ref := compose.FileValue(key)
-		if strings.Contains(manifest, ref) || history.Active.Project == p.Name && strings.Contains(history.Active.Manifest, ref) {
+		if strings.Contains(manifest, ref) {
 			return restoreDatabasePassword(key)
 		}
 	}
@@ -186,25 +178,13 @@ func (p *deploymentPlan) checkDatabasePasswords(manifest string) error {
 
 // restoreDatabasePassword names the missing input without disclosing its value.
 func restoreDatabasePassword(key string) error {
-	return fmt.Errorf("an existing database requires its original password. Restore %s in %s/.env from backup before retrying", key, deploymentDir)
-}
-
-// checkEphemeralDatabasePasswords keeps runner cleanup from discarding newly generated credentials.
-func checkEphemeralDatabasePasswords(missing map[string]string) error {
-	if len(missing) == 0 || os.Getenv(ephemeralDeploymentEnvironment) != "1" {
-		return nil
-	}
-	keys := strings.Join(slices.Sorted(maps.Values(missing)), ", ")
-	return fmt.Errorf("set %s in the FORJ_PRODUCTION_ENV secret before deploying. Restore the original passwords for existing databases. The runner cannot retain generated passwords", keys)
+	return fmt.Errorf("an existing database requires its original password. Restore %s from backup in the production settings and supply the complete file with --env-file", key)
 }
 
 // ensureCredentials generates a database password only when a new service needs one.
 func (s deploymentStack) ensureCredentials(dir string) error {
 	missing, err := s.missingDatabasePasswords(dir)
 	if err != nil {
-		return err
-	}
-	if err := checkEphemeralDatabasePasswords(missing); err != nil {
 		return err
 	}
 	for _, key := range slices.Sorted(maps.Values(missing)) {

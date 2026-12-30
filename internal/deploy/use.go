@@ -1,123 +1,231 @@
 package deploy
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"text/tabwriter"
-	"time"
 
 	"goforj.dev/command"
-	"golang.org/x/term"
+	"goforj.dev/internal/compose"
+	"goforj.dev/internal/deploy/targets"
 )
 
-// UseCmd opens a target for this terminal without changing the checkout or other shells.
-type UseCmd struct {
-	Target string
-}
+// UseCmd changes the runtime destination for this user and checkout.
+type UseCmd struct{ Target string }
 
-// Define keeps target discovery available before Docker or a remote host is reachable.
+// Define teaches the lifetime of a selection before an operator can make one.
 func (c *UseCmd) Define(cmd *command.Command) {
-	cmd.Name("use").Summary("List deployment targets or open a deployment console")
-	cmd.Arg(&c.Target).Optional().Help("Target from deploy/<target>.yml")
+	cmd.Name("use").Summary("List targets or select where runtime commands run")
+	cmd.Arg(&c.Target).Optional().Help("Target from deploy.yaml, or local")
 	cmd.Description(`Usage
-  forj use                 List this Project's targets without connecting
-  forj use production      Open the production console
-  forj use production ps   Run one command without opening a console
+  forj use                    List targets and show the active selection
+  forj use production         Verify and select production for this checkout
+  forj ps                     Inspect the selected services
+  forj use staging about      Run once without changing the selection
+  forj use local              Return to local development
 
-In the console, run ps, logs -f, about or a named App command such as admin about.
-Type help for commands. Type exit or press Ctrl+D to return to your shell.
-The selection lasts only for this console. It does not change APP_ENV.
-One-off commands and scripts skip the console's confirmation prompts.`)
+The selection persists across terminals for this user and Project checkout.
+Runtime commands such as about, ps, logs and down use that target.
+Development commands such as build, dev and make:controller stay local.
+CI ignores personal selections. For unattended changes, specify the target
+and opt in explicitly, for example forj use staging --no-interaction restart.`)
 }
 
-// Run verifies the destination before presenting any prompt as a live deployment.
+// Run records a choice only after a successful connection. Clearing a stale
+// choice must remain possible when the host or deploy.yaml is unavailable.
 func (c *UseCmd) Run(ctx context.Context) error {
 	if c.Target == "" {
 		return listTargets(os.Stdout)
 	}
-	d, err := selectTarget(c.Target, nil)
+	if err := requireDeploymentProject(); err != nil {
+		return err
+	}
+	if c.Target == "local" {
+		if err := targets.Select(targets.Selection{}); err != nil {
+			return err
+		}
+		fmt.Println("Using local development for this checkout.")
+		return nil
+	}
+	if os.Getenv("CI") != "" {
+		return fmt.Errorf("CI ignores personal selections. Run forj use %s COMMAND or forj deploy --target %s", c.Target, c.Target)
+	}
+	if err := targets.ValidateName(c.Target); err != nil {
+		return err
+	}
+	cfg, err := targets.Load()
 	if err != nil {
 		return err
 	}
-	if !deploymentTerminal() || !term.IsTerminal(int(os.Stdout.Fd())) {
-		return fmt.Errorf("forj use needs an interactive terminal outside CI. Run %s ps for a single command", d.prefix)
+	var choice targets.Selection
+	var label string
+	if _, ok := cfg.Targets[c.Target]; ok {
+		_, h, err := openDeployment(ctx, c.Target)
+		if err != nil {
+			return err
+		}
+		choice = targets.Selection{Name: c.Target, Project: h.project, Host: h.shared.Host, Context: h.shared.Context, Daemon: h.engine.id}
+		label = h.label()
+	} else {
+		d, err := customTarget(c.Target, nil)
+		if err != nil {
+			return err
+		}
+		ctx, err = pinDockerContext(ctx, d.Host)
+		if err != nil {
+			return err
+		}
+		id, _, err := deploymentDockerInfo(ctx, d.Host, "{{.ID}}")
+		if err != nil {
+			return err
+		}
+		choice = targets.Selection{Name: c.Target, Project: d.Project, Binding: c.Target + ".yml", Host: d.Host, Daemon: id}
+		if choice.Host == "" {
+			choice.Context = compose.DockerContext(ctx)
+			if choice.Context == "" {
+				choice.Context = os.Getenv("DOCKER_CONTEXT")
+			}
+			if choice.Context == "" {
+				choice.Host = os.Getenv("DOCKER_HOST")
+			}
+		}
+		label = deploymentDockerChoice(ctx, d.Host)
 	}
-	ctx, err = pinDockerContext(ctx, d.Host)
-	if err != nil {
+	if err := targets.Select(choice); err != nil {
 		return err
 	}
-	release, err := d.pinTarget(ctx)
-	if err != nil {
-		return err
-	}
-	d.prefix = ""
-	session := consoleSession{
-		selectedDeployment: *d, target: c.Target, host: deploymentDockerChoice(ctx, d.Host), release: release,
-		terminal: newConsoleTerminal(os.Stdin, os.Stderr),
-	}
-	return session.run(ctx)
+	fmt.Printf("Using %s · %s for this checkout. Run forj use local to switch back.\n", choice.Name, label)
+	return nil
 }
 
-// listTargets keeps broken bindings visible without hiding the other available targets.
-func listTargets(out io.Writer) error {
+// listTargets needs no daemon or production credentials, even for broken bindings.
+func listTargets(w io.Writer) error {
+	cfg, err := targets.Load()
+	if err != nil {
+		return err
+	}
+	active, err := activeTarget()
+	if err != nil {
+		return err
+	}
 	names, err := targetNames()
 	if err != nil {
 		return err
 	}
-	if len(names) == 0 {
-		bundle, err := selectDeployment(nil)
-		if err != nil {
-			return err
+	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "  TARGET\tDESTINATION\tDOMAIN")
+	mark := func(name string) string {
+		if name == active.Name {
+			return "* "
 		}
-		if bundle != nil {
-			_, err := fmt.Fprintf(out, "This bundle already targets %s on %s. Run forj ps or forj --help here.\n", bundle.Project, targetLabel(bundle.Host))
-			return err
-		}
-		_, err = fmt.Fprintln(out, "No deployment targets here. Run forj deploy from a Project root to create production.")
-		return err
+		return "  "
 	}
-	w := tabwriter.NewWriter(out, 0, 2, 3, ' ', 0)
-	fmt.Fprintln(w, "TARGET\tPROJECT\tHOST")
-	var example string
+	fmt.Fprintf(table, "%slocal\tThis checkout\t\n", mark(""))
 	for _, name := range names {
-		d, err := selectTarget(name, nil)
-		if err != nil {
-			fmt.Fprintf(w, "%s\t-\tCheck deploy/%s.yml\n", name, name)
+		if t, ok := cfg.Targets[name]; ok {
+			fmt.Fprintf(table, "%s%s\t%s\t%s\n", mark(name), name, (destination{shared: t}).label(), t.Domain)
 			continue
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\n", name, d.Project, targetLabel(d.Host))
-		if example == "" {
-			example = name
-		} else {
-			example = "TARGET"
+		d, err := customTarget(name, nil)
+		if err != nil {
+			fmt.Fprintf(table, "%s%s\tCheck deploy/%s.yml\t\n", mark(name), name, name)
+			continue
 		}
+		fmt.Fprintf(table, "%s%s\t%s\t%s\n", mark(name), name, targetLabel(d.Host), d.Domain)
 	}
-	if example != "" {
-		fmt.Fprintln(w, "\nOpen a console with forj use "+example)
+	if err := table.Flush(); err != nil {
+		return err
 	}
-	return w.Flush()
+	if active.Name != "" && !slices.Contains(names, active.Name) {
+		return fmt.Errorf("selected target %q is missing. Run forj use local or choose another target", active.Name)
+	}
+	if len(names) == 0 {
+		fmt.Fprintln(w, "\nRun forj deploy to create the first deployment.")
+	}
+	return nil
 }
 
-// pinTarget records the daemon even for operator-owned bindings without release history.
-func (d selectedDeployment) pinTarget(ctx context.Context) (*deploymentRelease, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	if d.saved {
-		release, err := verifyTarget(ctx, d.Binding, "ps")
-		if err == nil && release == nil {
-			return nil, errors.New("no saved deployment in this checkout. Run forj deploy first")
-		}
-		return release, err
-	}
-	id, _, err := deploymentDockerInfo(ctx, d.Host, "{{.ID}}")
+// namedTargets merges hand-written Compose bindings and shared managed targets
+// without making shell completion connect to Docker.
+func namedTargets() ([]string, error) {
+	cfg, err := targets.Load()
 	if err != nil {
 		return nil, err
 	}
-	if id == "" {
-		return nil, errors.New("cannot verify the Docker daemon for this console")
+	names := slices.Sorted(maps.Keys(cfg.Targets))
+	entries, err := os.ReadDir("deploy")
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
 	}
-	return &deploymentRelease{Project: d.Project, Daemon: id}, nil
+	for _, entry := range entries {
+		name, ok := strings.CutSuffix(entry.Name(), ".yml")
+		if ok && entry.Type().IsRegular() && targets.ValidateName(name) == nil && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+// customTarget keeps operator-owned Compose bindings independent of GoForj releases.
+func customTarget(name string, args []string) (*selectedDeployment, error) {
+	if err := targets.ValidateName(name); err != nil {
+		return nil, err
+	}
+	d, err := loadDeployment(filepath.Join("deploy", name+".yml"), "forj use "+name, args)
+	if err != nil {
+		return nil, err
+	}
+	if d.generated {
+		return nil, fmt.Errorf("deploy/%s.yml is generated. Configure %s in deploy.yaml to use the host release", name, name)
+	}
+	return d, nil
+}
+
+// operationFlagsForTarget requires automation to name the destination of a write.
+func operationFlagsForTarget(cmd *command.Command, name *string, unattended *bool) {
+	cmd.Flag(name).Name("target").Help("Deployment target in deploy.yaml")
+	cmd.Flag(unattended).Name("no-interaction").Help("Confirm the operation for the explicit --target without prompting")
+}
+
+// approve names the destination on stderr, keeping stdout usable by pipelines.
+func (h *hostDeployment) approve(explicit string, unattended bool, reason string) error {
+	return approveOperation(h.name, h.project, h.label(), explicit != "", unattended, reason)
+}
+
+// approveOperation never treats EOF, redirected input or an implicit selection
+// as consent. Scripts must name the target and request unattended operation.
+func approveOperation(name, project, host string, explicit, unattended bool, reason string) error {
+	fmt.Fprintf(os.Stderr, "[%s] %s · %s\n", name, strings.TrimSuffix(project, "-"+name), host)
+	if reason == "" {
+		return nil
+	}
+	if unattended && explicit {
+		return nil
+	}
+	if !deploymentTerminal() || unattended {
+		return fmt.Errorf("%s. Confirmation required for %s. For automation specify the target and --no-interaction", reason, project)
+	}
+	fmt.Fprintf(os.Stderr, "%s.\nType %s to continue: ", reason, project)
+	if err := confirmProject(os.Stdin, project); err != nil {
+		return err
+	}
+	return nil
+}
+
+// confirmProject requires the complete Compose project name on one input line.
+func confirmProject(reader io.Reader, project string) error {
+	line, err := bufio.NewReader(reader).ReadString('\n')
+	if err != nil || strings.TrimSpace(line) != project {
+		return errors.New("canceled. No changes made")
+	}
+	return nil
 }

@@ -39,7 +39,7 @@ func TestDeploymentRejectedCandidate(t *testing.T) {
 		if err := next.writeDescriptors(); err != nil {
 			t.Fatal(err)
 		}
-		err := history.deploy(t.Context(), nil, &stack, next, false, runOnHost("", false))
+		err := history.deploy(t.Context(), nil, &stack, next, false, (*releaseWork)(nil).runOnHost("", false))
 		if err == nil || !strings.Contains(err.Error(), "route unavailable") {
 			t.Fatalf("did not preserve rejection: %v", err)
 		}
@@ -55,7 +55,7 @@ func TestDeploymentRejectedCandidate(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(deploymentDir, "compose.yaml"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	err := (deploymentHistory{Active: active}).deploy(t.Context(), nil, &stack, next, false, runOnHost("", false))
+	err := (deploymentHistory{Active: active}).deploy(t.Context(), nil, &stack, next, false, (*releaseWork)(nil).runOnHost("", false))
 	if err == nil || !strings.Contains(err.Error(), "route unavailable") || !strings.Contains(err.Error(), "compose.yaml") {
 		t.Fatalf("missing restore failure: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestDeploymentRollbackBuilds(t *testing.T) {
 		}
 	}
 	write(".env", "KEY=value")
-	inputs, err := releaseInputs()
+	inputs, err := (*releaseWork)(nil).inputs()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,17 +90,15 @@ func TestDeploymentRollbackBuilds(t *testing.T) {
 	h := deploymentHistory{Active: r, Previous: r}
 	target := deploymentTarget{Project: r.Project}
 	h.Active.ID = strings.Repeat("a", 64)
-	status := deploymentStatus{Project: r.Project, liveID: h.Active.ID}
 	check := func(missing string) {
 		t.Helper()
-		hint := status.rollbackReason(h, target)
 		err := h.checkRollback(target)
 		if missing == "" {
-			if err != nil || hint != "" {
-				t.Fatalf("rollback unavailable: %s, %v", hint, err)
+			if err != nil {
+				t.Fatalf("rollback unavailable: %v", err)
 			}
-		} else if err == nil || hint != err.Error() || !strings.Contains(hint, "admin") || !strings.Contains(filepath.ToSlash(hint), missing) {
-			t.Fatalf("expected recovery step for %s: %s, %v", missing, hint, err)
+		} else if err == nil || !strings.Contains(err.Error(), "admin") || !strings.Contains(filepath.ToSlash(err.Error()), missing) {
+			t.Fatalf("expected recovery step for %s: %v", missing, err)
 		}
 	}
 	check(build + "/Dockerfile")
@@ -117,7 +115,7 @@ func TestDeploymentRollbackBuilds(t *testing.T) {
 	check("has changed")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := r.restore(ctx, runOnHost("", false)); err == nil || !strings.Contains(err.Error(), "has changed") {
+	if err := r.restore(ctx, (*releaseWork)(nil).runOnHost("", false)); err == nil || !strings.Contains(err.Error(), "has changed") {
 		t.Fatalf("automatic recovery accepted a changed build: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(deploymentDir, "compose.yaml")); !os.IsNotExist(err) {
@@ -170,7 +168,7 @@ func TestDeploymentRoutedManifest(t *testing.T) {
 	check("", ".env")
 	write(".env", "APP_KEY=one\n")
 	check("", "production settings have changed")
-	inputs, err := releaseInputs()
+	inputs, err := (*releaseWork)(nil).inputs()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,19 +193,8 @@ func TestDeploymentRoutedManifest(t *testing.T) {
 	check("", "production settings have changed")
 }
 
-// TestDeploymentHistory preserves an actual rollback target when the same revision is redeployed.
-func TestDeploymentHistory(t *testing.T) {
-	t.Chdir(t.TempDir())
-	if err := os.MkdirAll("_data/forj", 0700); err != nil {
-		t.Fatal(err)
-	}
-	cmd := RollbackCmd{}
-	if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "Run forj deploy first") {
-		t.Fatalf("empty history: %v", err)
-	}
+// TestHostRecordPromotion preserves a distinct rollback target when the same revision is redeployed.
+func TestHostRecordPromotion(t *testing.T) {
 	first := deploymentRelease{Project: "shop", Daemon: "daemon", Manifest: deploymentHeader + "first", Binding: deploymentHeader + "binding", Apps: []string{"app"}}
 	initial := deploymentHistory{Active: first}
 	if err := initial.checkRollback(deploymentTarget{Project: "shop"}); err == nil || !strings.Contains(err.Error(), "only one release") || !strings.Contains(err.Error(), "forj deploy:status") {
@@ -215,18 +202,17 @@ func TestDeploymentHistory(t *testing.T) {
 	}
 	second := first
 	second.Manifest = deploymentHeader + "second"
+	record := hostRecord{Withdrawn: true}
 	for _, next := range []deploymentRelease{first, second, second} {
-		h, err := readDeploymentHistory()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := h.record(next); err != nil {
-			t.Fatal(err)
+		record.Pending = &pendingRelease{Release: next, Environment: []byte("KEY=value"), Override: []byte("services: {}")}
+		record.promote()
+		if record.Pending != nil || record.Withdrawn || string(record.Environment) != "KEY=value" || string(record.Override) != "services: {}" {
+			t.Fatalf("pending state not consumed: %+v", record)
 		}
 	}
-	h, err := readDeploymentHistory()
-	if err != nil || h.Previous.Manifest != first.Manifest || !h.Active.compatible(h.Previous) {
-		t.Fatalf("unexpected history: %v", err)
+	h := record.History
+	if h.Previous.Manifest != first.Manifest || h.Active.Manifest != second.Manifest || !h.Active.compatible(h.Previous) {
+		t.Fatalf("unexpected history: %+v", h)
 	}
 	for _, change := range []func(*deploymentRelease){
 		func(r *deploymentRelease) { r.Daemon = "other" },
@@ -244,11 +230,12 @@ func TestDeploymentHistory(t *testing.T) {
 			t.Fatal("accepted incompatible rollback")
 		}
 	}
-	if err := os.WriteFile(releaseHistoryPath, []byte("{"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readDeploymentHistory(); err == nil {
-		t.Fatal("accepted corrupt release history")
+	third := second
+	third.Inputs = "updated"
+	record.Pending = &pendingRelease{Release: third, Environment: []byte("KEY=updated"), Rollback: true}
+	record.promote()
+	if record.History.Previous.Inputs != second.Inputs || record.History.Active.Inputs != third.Inputs || record.Pending != nil || string(record.Environment) != "KEY=updated" || record.Override != nil {
+		t.Fatalf("changed settings not promoted: %+v", record)
 	}
 }
 
@@ -258,7 +245,7 @@ func TestDeploymentReleaseInputs(t *testing.T) {
 	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := releaseInputs(); err == nil {
+	if _, err := (*releaseWork)(nil).inputs(); err == nil {
 		t.Fatal("accepted missing .env")
 	}
 	stack := newDeploymentStack("shop")
@@ -273,7 +260,7 @@ func TestDeploymentReleaseInputs(t *testing.T) {
 	if err := os.WriteFile(deploymentDir+"/compose.override.yaml", []byte("services: {}"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if value, err := releaseInputs(); err != nil || value == first.Inputs {
+	if value, err := (*releaseWork)(nil).inputs(); err != nil || value == first.Inputs {
 		t.Fatalf("missed updated override: %v", err)
 	}
 }
@@ -342,8 +329,13 @@ esac`
 	active := deploymentRelease{Daemon: "docker", Project: "shop", Domain: "shop.test", Binding: deploymentHeader, Manifest: deploymentHeader + "active"}
 	h := deploymentHistory{Active: active, Previous: active}
 	h.Previous.Manifest = deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"
-	if err := h.rollback(t.Context(), "", nil, rollbackSwitch{}); err == nil || !strings.Contains(err.Error(), "ingress unavailable") {
+	committed := false
+	commit := func(context.Context) error { committed = true; return nil }
+	if err := h.rollback(t.Context(), "", nil, rollbackSwitch{}, commit); err == nil || !strings.Contains(err.Error(), "ingress unavailable") {
 		t.Fatalf("rollback: %v", err)
+	}
+	if committed {
+		t.Fatal("committed an interrupted rollback")
 	}
 	if _, err := os.Stat("removed"); err != nil {
 		t.Fatal("temporary tag was left behind")
@@ -454,9 +446,6 @@ func TestRollbackFinalDrain(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("PATH", dir)
-	if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -480,6 +469,8 @@ esac`
 	h := deploymentHistory{Active: deploymentRelease{ID: strings.Repeat("b", 64)}, Previous: previous}
 	candidate := strings.Repeat("c", 64)
 	t.Setenv("CANDIDATE", candidate)
+	commits := 0
+	commit := func(context.Context) error { commits++; return nil }
 	for _, tc := range []struct {
 		id, label string
 		promoted  bool
@@ -497,15 +488,21 @@ esac`
 		if !tc.promoted {
 			continue
 		}
-		if err := h.rollback(t.Context(), "", nil, pending); err == nil || !strings.Contains(err.Error(), "shop-web") {
+		if err := h.rollback(t.Context(), "", nil, pending, commit); err == nil || !strings.Contains(err.Error(), "shop-web") {
 			t.Fatalf("missing retry: %v", err)
+		}
+		if commits != 0 {
+			t.Fatal("committed before drain completed")
 		}
 		if _, err := os.Stat("retired"); !os.IsNotExist(err) {
 			t.Fatal("retired before drain")
 		}
 		t.Setenv("MODE", "finished")
-		if err := h.rollback(t.Context(), "", nil, pending); err != nil {
+		if err := h.rollback(t.Context(), "", nil, pending, commit); err != nil {
 			t.Fatal(err)
+		}
+		if commits != 1 {
+			t.Fatalf("commit count = %d, want 1", commits)
 		}
 		if got, err := os.ReadFile("retired"); err != nil || string(got) != "stop\nrm\n" {
 			t.Fatal(string(got), err)
@@ -547,15 +544,20 @@ esac`
 	if err := h.Active.writeDescriptors(); err != nil {
 		t.Fatal(err)
 	}
+	committed := false
+	commit := func(context.Context) error { committed = true; return nil }
 	for _, tc := range []struct{ owner, want string }{
 		{"go-v1", "active native requests"},
 		{"nginx-v1", "active nginx requests"},
 		{"unknown", "cannot verify managed ingress"},
 	} {
 		t.Setenv("OWNER", tc.owner)
-		err := h.rollback(t.Context(), "", nil, rollbackSwitch{candidate: strings.Repeat("a", 64)})
+		err := h.rollback(t.Context(), "", nil, rollbackSwitch{candidate: strings.Repeat("a", 64)}, commit)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("owner %q: %v", tc.owner, err)
+		}
+		if committed {
+			t.Fatal("committed before active requests drained")
 		}
 		if got, err := os.ReadFile(deploymentDir + "/compose.yaml"); err != nil || string(got) != h.Active.Manifest {
 			t.Fatalf("active bundle changed: %s (%v)", got, err)
@@ -633,10 +635,8 @@ func TestRollbackRecordsBeforeRemoval(t *testing.T) {
 			t.Chdir(root)
 			t.Setenv("PATH", root)
 			t.Setenv("FAIL", failure)
-			for _, dir := range []string{deploymentDir, filepath.Dir(releaseHistoryPath)} {
-				if err := os.MkdirAll(dir, 0700); err != nil {
-					t.Fatal(err)
-				}
+			if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+				t.Fatal(err)
 			}
 			const docker = `#!/bin/sh
 case "$*" in
@@ -664,7 +664,7 @@ case "$*" in
 "stop $CANDIDATE") : > stopped;;
 "rm $CANDIDATE")
   test -f stopped || exit 3
-  /usr/bin/grep -Fq '"Active":{"ID":"'"$PREVIOUS"'"' _data/forj/production-releases.json || exit 4
+  test "$FAIL" = prior-removal || test -f committed || exit 4
   : > removed
   test "$FAIL" != remove && test "$FAIL" != prior-removal || exit 1
   /bin/rm exists;;
@@ -678,16 +678,28 @@ esac`
 			build := strings.Repeat("a", 64)
 			previous := deploymentRelease{ID: buildSetID(map[string]string{"app": build}), Apps: []string{"app"}, Project: "shop", Domain: "shop.test", Manifest: deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}
 			t.Setenv("BUILD", build)
-			t.Setenv("PREVIOUS", previous.ID)
 			h := deploymentHistory{Active: deploymentRelease{ID: strings.Repeat("b", 64), Project: "shop", Manifest: deploymentHeader + "active"}, Previous: previous}
 			if err := os.WriteFile("exists", nil, 0600); err != nil {
 				t.Fatal(err)
 			}
-			if failure == "prior-removal" {
-				// Reproduce the old ordering before any history write: stop succeeds, rm fails.
-				if err := h.record(h.Active); err != nil {
-					t.Fatal(err)
+			record := hostRecord{History: h, Pending: &pendingRelease{Release: previous, Rollback: true}}
+			commits := 0
+			commit := func(context.Context) error {
+				commits++
+				if os.Getenv("FAIL") == "history" {
+					return fmt.Errorf("host history write failed; retry forj deploy:rollback")
 				}
+				if _, err := os.Stat("stopped"); err != nil {
+					t.Fatalf("committed before stopping the temporary App: %v", err)
+				}
+				if _, err := os.Stat("removed"); err == nil && failure != "prior-removal" {
+					t.Fatal("removed proof before committing")
+				}
+				record.promote()
+				return os.WriteFile("committed", nil, 0600)
+			}
+			if failure == "prior-removal" {
+				// Reproduce an interrupted retirement that stopped the candidate but left its proof.
 				if err := retireHandoff(t.Context(), nil, candidate); err == nil {
 					t.Fatal("expected interrupted retirement")
 				}
@@ -700,12 +712,7 @@ esac`
 					t.Fatal(err)
 				}
 			}
-			if failure == "history" {
-				if err := os.Mkdir(releaseHistoryPath, 0700); err != nil {
-					t.Fatal(err)
-				}
-			}
-			err := h.rollback(t.Context(), "", nil, rollbackSwitch{candidate: candidate, promoted: true})
+			err := h.rollback(t.Context(), "", nil, rollbackSwitch{candidate: candidate, promoted: true}, commit)
 			wantWait := failure == "unhealthy" || failure == "starting" || failure == "exited"
 			if _, waitErr := os.Stat("waited"); (waitErr == nil) != wantWait {
 				t.Fatalf("wait for Compose readiness: %v, rollback: %v", waitErr, err)
@@ -715,10 +722,13 @@ esac`
 			}
 			switch failure {
 			case "inspect", "changed", "unhealthy":
-				for _, path := range []string{"stopped", "removed", releaseHistoryPath} {
+				for _, path := range []string{"stopped", "removed", "committed"} {
 					if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
 						t.Fatalf("premature rollback cleanup at %s: %v", path, statErr)
 					}
+				}
+				if commits != 0 {
+					t.Fatal("committed an unverified rollback")
 				}
 				if failure == "unhealthy" && !strings.Contains(err.Error(), "retry forj deploy:rollback") {
 					t.Fatalf("missing recovery step: %v", err)
@@ -731,8 +741,8 @@ esac`
 				if !strings.Contains(err.Error(), "retry forj deploy:rollback") {
 					t.Fatal(err)
 				}
-				if err := os.Remove(releaseHistoryPath); err != nil {
-					t.Fatal(err)
+				if commits != 1 || record.Pending == nil || record.History.Active.ID != h.Active.ID {
+					t.Fatal("failed host commit consumed recovery state")
 				}
 				t.Setenv("FAIL", "")
 				pending, err := previous.verifyRollbackRoute(t.Context(), nil, previous.ID)
@@ -742,7 +752,7 @@ esac`
 				if err := h.verifyLiveRollback(previous.ID, "", true, nil); err != nil {
 					t.Fatal(err)
 				}
-				if err := h.rollback(t.Context(), "", nil, pending); err != nil {
+				if err := h.rollback(t.Context(), "", nil, pending, commit); err != nil {
 					t.Fatal(err)
 				}
 			case "remove":
@@ -752,9 +762,13 @@ esac`
 					}
 				}
 			}
-			got, err := readDeploymentHistory()
-			if err != nil || got.Active.ID != previous.ID || got.Previous.ID != h.Active.ID {
-				t.Fatalf("incorrect promoted history: %+v, %v", got, err)
+			got := record.History
+			wantCommits := 1
+			if failure == "history" {
+				wantCommits = 2
+			}
+			if commits != wantCommits || record.Pending != nil || got.Active.ID != previous.ID || got.Previous.ID != h.Active.ID {
+				t.Fatalf("incorrect promoted history after %d commits: %+v", commits, got)
 			}
 			if _, err := os.Stat("unexpected"); !os.IsNotExist(err) {
 				t.Fatal("unexpected deployment command")

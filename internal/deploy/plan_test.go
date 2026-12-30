@@ -1,7 +1,6 @@
 package deploy
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 	"goforj.dev/console"
 	"goforj.dev/internal/commandtest"
 	"goforj.dev/internal/compose"
+	"goforj.dev/internal/deploy/targets"
 	"goforj.dev/internal/testkit"
 )
 
@@ -18,6 +18,8 @@ import (
 func writePreviewFixture(t *testing.T, components string) {
 	t.Helper()
 	t.Chdir(t.TempDir())
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+	t.Setenv("CI", "")
 	t.Setenv("PATH", t.TempDir())
 	config := "project_name: 24 Hours\nmodule_name: example.com/shop\nrender:\n  components: [" + components + "]\napps:\n  invoices:\n    components: [cli, jobs, scheduler]\n"
 	if err := os.WriteFile(".goforj.yml", []byte(config), 0600); err != nil {
@@ -86,9 +88,7 @@ func TestDeploymentPreviewCommand(t *testing.T) {
 	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	saved := newDeploymentStack("shop-production")
-	saved.Domain = "shop.example.com"
-	if err := saved.bindSource("ops@host"); err != nil {
+	if err := (targets.Config{}).Save("production", targets.Target{Host: "ops@host", Domain: "shop.example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	check(false, "forj deploy")
@@ -115,7 +115,8 @@ func TestDeploymentExposure(t *testing.T) {
 	if err := plan.publishPorts([]string{"9001:3000", "9000:3000", "9002:3000/udp", "9003:invoices:3000"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := plan.bindSource("ops@host"); err != nil {
+	publish := []string{"9001:3000", "9000:3000", "9002:3000/udp", "9003:invoices:3000"}
+	if err := (targets.Config{}).Save("production", targets.Target{Host: "ops@host", Domain: "shop.example.com", Publish: publish}); err != nil {
 		t.Fatal(err)
 	}
 	const saved = "--ingress loopback keeps https://shop.example.com public"
@@ -133,7 +134,10 @@ func TestDeploymentExposure(t *testing.T) {
 	if !strings.Contains(out.String(), saved) || !strings.Contains(out.String(), plain) {
 		t.Fatal(out.String())
 	}
-	if err := forgetDomain(); err != nil {
+	if err := os.Remove("deploy.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	if err := (targets.Config{}).Save("production", targets.Target{Host: "ops@host", Publish: publish}); err != nil {
 		t.Fatal(err)
 	}
 	for _, mode := range []string{"loopback", "external"} {
@@ -170,33 +174,36 @@ func TestDeploymentAboutGuidance(t *testing.T) {
 	}
 }
 
-// TestDeploymentManagedPreview keeps a managed preview offline and reusable from the next checkout command.
+// TestDeploymentManagedPreview keeps shared routing offline and rejects retired ingress modes.
 func TestDeploymentManagedPreview(t *testing.T) {
-	t.Setenv("FORJ_INGRESS_IMAGE", "")
+	writePreviewFixture(t, "cli, web_api")
+	output := deploymentPreviewOutput(t, "--domain", "shop.example.com")
+	if !strings.Contains(output, "https://shop.example.com (ports 80 and 443)") || strings.Count(output, "GoForj Ingress") != 1 {
+		t.Fatal(output)
+	}
+	if err := (targets.Config{}).Save("production", targets.Target{Host: "deploy@host", Domain: "shop.example.com", Ingress: "loopback"}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile("deploy.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report deploymentPreview
+	raw := deploymentPreviewOutput(t, "--json")
+	if err := json.Unmarshal([]byte(raw), &report); err != nil || !report.SavedTarget || report.Ingress != "loopback" || report.Domain != "shop.example.com" || report.Host != "deploy@host" {
+		t.Fatal(raw, err)
+	}
+	after, err := os.ReadFile("deploy.yaml")
+	if err != nil || string(before) != string(after) {
+		t.Fatalf("preview changed shared destinations: %v", err)
+	}
+	if output := deploymentPreviewOutput(t); !strings.Contains(output, "Saved in   deploy.yaml") {
+		t.Fatal(output)
+	}
 	for _, mode := range []string{"native", "pooled"} {
-		t.Run(mode, func(t *testing.T) {
-			writePreviewFixture(t, "cli, web_api")
-			output := deploymentPreviewOutput(t, "--domain", "shop.example.com")
-			if !strings.Contains(output, "https://shop.example.com (ports 80 and 443)") || strings.Count(output, "GoForj Ingress") != 1 {
-				t.Fatal(output)
-			}
-			if strings.Contains(output, "HTTP/1.1") || strings.Contains(output, "pooled") || strings.Contains(output, "--ingress native") {
-				t.Fatal(output)
-			}
-			if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-				t.Fatal(err)
-			}
-			saved := newDeploymentStack("shop-production")
-			saved.Ingress, saved.Domain = mode, "shop.example.com"
-			if err := saved.bindSource("deploy@host"); err != nil {
-				t.Fatal(err)
-			}
-			raw := deploymentPreviewOutput(t, "--json")
-			var report deploymentPreview
-			if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Ingress != "loopback" || report.Domain != saved.Domain || report.Host != "deploy@host" {
-				t.Fatal(raw, err)
-			}
-		})
+		if err := (&Cmd{DryRun: true, Ingress: mode}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "loopback or external") {
+			t.Fatalf("accepted retired mode %s: %v", mode, err)
+		}
 	}
 }
 
@@ -235,9 +242,7 @@ func TestDeploymentPreviewInputs(t *testing.T) {
 	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	saved := newDeploymentStack("app-24-hours-production")
-	saved.Ingress = "external"
-	if err := saved.bindSource("saved@host"); err != nil {
+	if err := (targets.Config{}).Save("production", targets.Target{Host: "saved@host", Ingress: "external"}); err != nil {
 		t.Fatal(err)
 	}
 	for name, value := range map[string]string{
@@ -332,63 +337,47 @@ func TestDeploymentPreflight(t *testing.T) {
 	}
 }
 
-// TestDeploymentMissingPassword protects a partially restored file before a render can rewrite it.
+// TestDeploymentMissingPassword protects host settings materialized into a temporary workspace.
 func TestDeploymentMissingPassword(t *testing.T) {
 	const key = "FORJ_APP_APP_DB_PASSWORD"
-	for _, source := range []string{"bundle", "history", "invalid history", "new", "restored"} {
+	for _, source := range []string{"bundle", "new", "restored"} {
 		t.Run(source, func(t *testing.T) {
 			writePreviewFixture(t, "cli, web_api, database_postgres, docker")
-			if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-				t.Fatal(err)
-			}
+			work := &releaseWork{dir: t.TempDir()}
 			manifest := deploymentHeader + "password: " + compose.FileValue(key) + "\n"
 			env := "APP_NAME=shop\n"
-			switch source {
-			case "history", "invalid history":
-				if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
-					t.Fatal(err)
-				}
-				env += key + "=\n"
-				if source == "invalid history" {
-					if err := os.WriteFile(releaseHistoryPath, []byte("{"), 0600); err != nil {
-						t.Fatal(err)
-					}
-				} else if err := (deploymentHistory{}).record(deploymentRelease{Project: "app-24-hours-production", Manifest: manifest}); err != nil {
-					t.Fatal(err)
-				}
-			case "restored", "bundle":
-				if source == "restored" {
-					env += key + "=restored\n"
-				}
-				if err := os.WriteFile(deploymentDir+"/compose.yaml", []byte(manifest), 0600); err != nil {
+			if source == "restored" {
+				env += key + "=restored\n"
+			}
+			if source != "new" {
+				if err := os.WriteFile(filepath.Join(work.dir, "compose.yaml"), []byte(manifest), 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
-			path := deploymentDir + "/.env"
+			path := filepath.Join(work.dir, ".env")
 			if err := os.WriteFile(path, []byte(env), 0600); err != nil {
 				t.Fatal(err)
 			}
-			plan, err := planDeployment()
+			plan, err := planTarget("production", work)
 			switch source {
 			case "new":
 				if err != nil || plan.newPasswordKeys["database_app"] != key {
-					t.Fatalf("expected a check for the new database: %v", err)
+					t.Fatalf("expected a new database check: %v", err)
 				}
 			case "restored":
 				if err != nil || len(plan.newPasswordKeys) != 0 {
 					t.Fatalf("unexpected password generation: %v", err)
 				}
-			case "invalid history":
-				if err == nil || !strings.Contains(err.Error(), releaseHistoryPath) {
-					t.Fatalf("ignored invalid history: %v", err)
-				}
 			default:
-				if err == nil || !strings.Contains(err.Error(), "Restore "+key+" in "+path) {
-					t.Fatalf("expected password recovery advice: %v", err)
+				if err == nil || !strings.Contains(err.Error(), "Restore "+key) {
+					t.Fatalf("expected password recovery: %v", err)
 				}
 			}
 			if got, err := os.ReadFile(path); err != nil || string(got) != env {
-				t.Fatalf("planning changed the environment: %v", err)
+				t.Fatalf("planning changed settings: %v", err)
+			}
+			if _, err := os.Stat(deploymentDir); !os.IsNotExist(err) {
+				t.Fatalf("planning wrote checkout state: %v", err)
 			}
 		})
 	}
@@ -397,10 +386,8 @@ func TestDeploymentMissingPassword(t *testing.T) {
 // TestDeploymentPasswordChange keeps a mid-build edit from bypassing the planned volume check.
 func TestDeploymentPasswordChange(t *testing.T) {
 	writePreviewFixture(t, "cli, web_api, database_postgres, docker")
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	const path = deploymentDir + "/.env"
+	work := &releaseWork{dir: t.TempDir()}
+	path := filepath.Join(work.dir, ".env")
 	write := func(content string) {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
@@ -408,11 +395,12 @@ func TestDeploymentPasswordChange(t *testing.T) {
 		}
 	}
 	write("APP_NAME=shop\n")
-	if output := deploymentPreviewOutput(t); !strings.Contains(output, "Add passwords for new databases") {
-		t.Fatal(output)
+	first, err := planTarget("production", work)
+	if err != nil || len(first.newPasswordKeys) != 1 {
+		t.Fatalf("missing new database password check: %v", err)
 	}
 	write("FORJ_APP_APP_DB_PASSWORD=fixture\n")
-	plan, err := planDeployment()
+	plan, err := planTarget("production", work)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +408,7 @@ func TestDeploymentPasswordChange(t *testing.T) {
 	if err := plan.render(); err == nil || !strings.Contains(err.Error(), "changed during the build") {
 		t.Fatalf("expected a changed credential warning: %v", err)
 	}
-	if _, err := os.Stat(deploymentDir + "/compose.yaml"); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(work.dir, "compose.yaml")); !os.IsNotExist(err) {
 		t.Fatalf("published after an unexpected change: %v", err)
 	}
 	if err := os.Remove(path); err != nil {
@@ -429,76 +417,56 @@ func TestDeploymentPasswordChange(t *testing.T) {
 	if err := plan.checkDatabasePasswords(""); !os.IsNotExist(err) {
 		t.Fatalf("ignored missing production file: %v", err)
 	}
-	if err := plan.ensureCredentials(deploymentDir); !os.IsNotExist(err) {
+	if err := plan.ensureCredentials(work.dir); !os.IsNotExist(err) {
 		t.Fatalf("generated a password for a missing file: %v", err)
 	}
 }
 
-// TestDeploymentMissingEnvironment requires recovery before a build or connection to a host.
+// TestDeploymentMissingEnvironment requires recovery for a portable bundle that lost its settings.
 func TestDeploymentMissingEnvironment(t *testing.T) {
-	for _, marker := range []string{releaseHistoryPath, deploymentDir + "/forj.deploy.yml"} {
-		t.Run(marker, func(t *testing.T) {
-			writePreviewFixture(t, "cli, web_api")
-			if err := os.MkdirAll(filepath.Dir(marker), 0700); err != nil {
-				t.Fatal(err)
-			}
-			data := deploymentHeader
-			if marker == releaseHistoryPath {
-				data = `{"Active":{"Project":"app-24-hours-production"}}`
-			}
-			if err := os.WriteFile(marker, []byte(data), 0600); err != nil {
-				t.Fatal(err)
-			}
-			for _, run := range []func(context.Context) error{
-				(&Cmd{DryRun: true}).Run, (&Cmd{Host: "ops@host", Provision: true}).Run, (&RenderCmd{}).Run,
-			} {
-				if err := run(t.Context()); err == nil || !strings.Contains(err.Error(), "Restore "+filepath.Join(deploymentDir, ".env")) {
-					t.Fatalf("missing recovery hint: %v", err)
-				}
-				if _, err := os.Stat(deploymentDir + "/.env"); !os.IsNotExist(err) {
-					t.Fatalf("credentials were regenerated: %v", err)
-				}
-			}
-		})
+	writePreviewFixture(t, "cli, web_api")
+	work := &releaseWork{dir: t.TempDir()}
+	if err := os.WriteFile(filepath.Join(work.dir, "forj.deploy.yml"), []byte(deploymentHeader), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := planTarget("production", work); err == nil || !strings.Contains(err.Error(), "Restore "+filepath.Join(work.dir, ".env")) {
+		t.Fatalf("missing recovery hint: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(work.dir, ".env")); !os.IsNotExist(err) {
+		t.Fatalf("regenerated missing credentials: %v", err)
 	}
 }
 
 // TestDeploymentUnreadableEnvironment prevents filesystem errors from looking like a new deployment.
 func TestDeploymentUnreadableEnvironment(t *testing.T) {
-	for _, path := range []string{"deploy", "_data"} {
-		t.Run(path, func(t *testing.T) {
-			t.Chdir(t.TempDir())
-			if err := os.Symlink(path, path); err != nil {
-				t.Skipf("symlink unavailable: %v", err)
-			}
-			if create, err := needsDeploymentEnvironment(); err == nil || create {
-				t.Fatalf("allowed initialization through an unreadable %s: %v", path, err)
-			}
-		})
+	t.Chdir(t.TempDir())
+	if err := os.Symlink("deploy", "deploy"); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if create, err := needsEnvironment(deploymentDir); err == nil || create {
+		t.Fatalf("initialized through unreadable deploy directory: %v", err)
 	}
 }
 
 // TestDeploymentEnvironmentChanges catches a file appearing or disappearing during a build.
 func TestDeploymentEnvironmentChanges(t *testing.T) {
 	writePreviewFixture(t, "cli, web_api")
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if output := deploymentPreviewOutput(t); !strings.Contains(output, "GoForj creates deploy/production/.env") {
+	work := &releaseWork{dir: t.TempDir()}
+	if output := deploymentPreviewOutput(t); !strings.Contains(output, "keeps settings on the deployment host") {
 		t.Fatal(output)
 	}
-	first, err := planDeployment()
+	first, err := planTarget("production", work)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const path = deploymentDir + "/.env"
+	path := filepath.Join(work.dir, ".env")
 	if err := os.WriteFile(path, []byte("APP_KEY=fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := first.render(); err == nil || !strings.Contains(err.Error(), "changed during the build") {
 		t.Fatal(err)
 	}
-	repeat, err := planDeployment()
+	repeat, err := planTarget("production", work)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,5 +492,182 @@ func TestDeploymentRequiresProject(t *testing.T) {
 		if err := c.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "Project root") {
 			t.Fatalf("dry=%v got %v", dry, err)
 		}
+	}
+}
+
+// TestDeploymentHostDatabasePasswords applies recovery rules to host settings in a fresh checkout.
+func TestDeploymentHostDatabasePasswords(t *testing.T) {
+	for _, restored := range []bool{false, true} {
+		t.Run(map[bool]string{false: "missing", true: "restored"}[restored], func(t *testing.T) {
+			h := fakeHost(t, "")
+			if err := os.WriteFile(".goforj.yml", []byte("project_name: shop\nrender:\n  components: [cli, web_api, database_postgres, docker]\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			h.record.Environment = []byte("APP_KEY=fixture\n")
+			if restored {
+				h.record.Environment = append(h.record.Environment, []byte("FORJ_APP_APP_DB_PASSWORD=original\n")...)
+			}
+			h.record.History.Active.Manifest = deploymentHeader + "password: " + compose.FileValue("FORJ_APP_APP_DB_PASSWORD") + "\n"
+			if err := h.workingFiles(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := h.work.close(); err != nil {
+					t.Error(err)
+				}
+			})
+			plan, err := planTarget("production", h.work)
+			if restored {
+				if err != nil || len(plan.newPasswordKeys) != 0 {
+					t.Fatalf("restored host password replaced: %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "Restore FORJ_APP_APP_DB_PASSWORD") {
+				t.Fatalf("host password recovery skipped: %v", err)
+			}
+			if _, err := os.Stat(deploymentDir); !os.IsNotExist(err) {
+				t.Fatalf("host planning wrote checkout secrets: %v", err)
+			}
+		})
+	}
+}
+
+// TestPreviewTargetEnvironmentFile keeps explicit settings independent of stale bundle credentials.
+func TestPreviewTargetEnvironmentFile(t *testing.T) {
+	for _, external := range []bool{false, true} {
+		t.Run(map[bool]string{false: "compose", true: "external"}[external], func(t *testing.T) {
+			writePreviewFixture(t, "cli, web_api, database_postgres, docker, cache")
+			dir := filepath.Join("deploy", "staging")
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			for name, body := range map[string]string{
+				".env":                  "DB_HOST=stale.private\nFORJ_VOLUME_DATABASE_APP=invalid\n",
+				"compose.yaml":          deploymentHeader + "password: " + compose.FileValue("FORJ_APP_APP_DB_PASSWORD") + "\n",
+				"forj.deploy.yml":       deploymentHeader,
+				"compose.override.yaml": "services: {}\n",
+			} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const input = "settings with spaces.env"
+			contents := "APP_KEY=synthetic-private\n"
+			if external {
+				contents += "DB_HOST=db.private\nDB_PORT=5432\nDB_DATABASE=private\nDB_USERNAME=private-owner\nDB_PASSWORD=private-password\n"
+			}
+			if err := os.WriteFile(input, []byte(contents), 0600); err != nil {
+				t.Fatal(err)
+			}
+			plan, err := previewTarget("staging", input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantOwner := "compose"
+			if external {
+				wantOwner = "external"
+			}
+			if got := plan.previewApp("app").DatabaseOwner; got != wantOwner || len(plan.volumeIDs) != 0 {
+				t.Fatalf("unexpected ownership %q or inherited volume IDs %v", got, plan.volumeIDs)
+			}
+			if (len(plan.newPasswordKeys) != 0) == external {
+				t.Fatalf("unexpected generated database passwords %v", plan.newPasswordKeys)
+			}
+			plan.Domain = "staging.example.com"
+			if hint := plan.savedRouteHint(); !strings.Contains(hint, "deploy:unroute --target staging") {
+				t.Fatal(hint)
+			}
+			var human, machine strings.Builder
+			cmd := Cmd{Target: "staging", EnvFile: input}
+			if err := plan.preview(&human, cmd, cmd.deployCommand(), false); err != nil {
+				t.Fatal(err)
+			}
+			cmd.JSON = true
+			if err := plan.preview(&machine, cmd, cmd.deployCommand(), false); err != nil {
+				t.Fatal(err)
+			}
+			for _, secret := range []string{"db.private", "private-owner", "private-password", "synthetic-private", "stale.private"} {
+				if strings.Contains(human.String()+machine.String(), secret) {
+					t.Errorf("preview disclosed %q", secret)
+				}
+			}
+			for _, want := range []string{"forj use staging about", filepath.Join(dir, "compose.override.yaml"), "--env-file 'settings with spaces.env'", "supplied settings file"} {
+				if !strings.Contains(human.String(), want) {
+					t.Errorf("missing %q in %s", want, human.String())
+				}
+			}
+			if got, err := os.ReadFile(input); err != nil || string(got) != contents {
+				t.Fatalf("changed input settings %v", err)
+			}
+			if err := os.Remove(filepath.Join(dir, ".env")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := previewTarget("staging", input); err != nil {
+				t.Fatalf("explicit settings depended on bundle credentials %v", err)
+			}
+		})
+	}
+}
+
+// TestPreviewTargetInvalidEnvironmentFile rejects missing, empty and nonregular explicit inputs offline.
+func TestPreviewTargetInvalidEnvironmentFile(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api, database_postgres, docker")
+	for _, name := range []string{"missing.env", "empty.env", "directory.env", "linked.env"} {
+		switch name {
+		case "empty.env":
+			if err := os.WriteFile(name, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+		case "directory.env":
+			if err := os.Mkdir(name, 0700); err != nil {
+				t.Fatal(err)
+			}
+		case "linked.env":
+			if err := os.Symlink("empty.env", name); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := previewTarget("production", name); err == nil || !strings.Contains(err.Error(), name) {
+			t.Fatalf("expected an input error for %q, got %v", name, err)
+		}
+	}
+	if err := os.WriteFile("invalid.env", []byte("DB_HOST=synthetic-secret\nDB_PORT=not-a-port\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := previewTarget("production", "invalid.env"); err == nil || !strings.Contains(err.Error(), "DB_PORT") || strings.Contains(err.Error(), "synthetic-secret") {
+		t.Fatalf("expected a redacted database validation error, got %v", err)
+	}
+}
+
+// TestDeploymentPreviewCommandQuoting preserves literal operator paths in a repeatable command.
+func TestDeploymentPreviewCommandQuoting(t *testing.T) {
+	cmd := Cmd{Target: "staging", EnvFile: "ops/it's $(touch unwanted).env", JSON: true, DryRun: true}
+	want := "forj deploy --target staging --env-file 'ops/it'\"'\"'s $(touch unwanted).env' --json"
+	if got := cmd.deployCommand(); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	cmd.EnvFile = "--settings.env"
+	if got := cmd.deployCommand(); !strings.Contains(got, "--env-file=--settings.env") {
+		t.Fatalf("ambiguous leading flag in %q", got)
+	}
+}
+
+// TestDeploymentPreviewExplicitEnvironment exercises settings validation through the offline command path.
+func TestDeploymentPreviewExplicitEnvironment(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api, database_postgres, docker")
+	const path = "operator settings.env"
+	contents := "DB_HOST=secret.host\nDB_PORT=5432\nDB_DATABASE=private\nDB_USERNAME=private\nDB_PASSWORD=synthetic-secret\n"
+	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out := deploymentPreviewOutput(t, "--target", "staging", "--host", "ops@host", "--env-file", path)
+	if !strings.Contains(out, "postgres (external)") || !strings.Contains(out, "--env-file 'operator settings.env'") || strings.Contains(out, "synthetic-secret") || strings.Contains(out, "secret.host") {
+		t.Fatal(out)
+	}
+	if err := (&Cmd{DryRun: true, EnvFile: "missing.env"}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "missing.env") {
+		t.Fatalf("ignored missing explicit settings %v", err)
+	}
+	files, err := os.ReadDir(".")
+	if err != nil || len(files) != 2 {
+		t.Fatalf("offline preview wrote files %v %v", files, err)
 	}
 }

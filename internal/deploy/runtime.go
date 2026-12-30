@@ -1,0 +1,175 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"goforj.dev/internal/compose"
+	"goforj.dev/internal/deploy/hoststate"
+	"gopkg.in/yaml.v3"
+)
+
+// operationWarning treats unfamiliar App commands as writes, including any
+// application-defined flags that happen to look like dry-run options.
+func operationWarning(app string, argv []string) string {
+	if app != "" {
+		if appInspection(argv) {
+			return ""
+		}
+		return fmt.Sprintf("This command can change data in %q", app)
+	}
+	switch argv[0] {
+	case "down":
+		return "This removes containers and networks. Named volumes are kept"
+	case "deploy":
+		return "This rebuilds services and may run migrations"
+	}
+	if changesStack(argv[0]) {
+		return fmt.Sprintf("Running %s can interrupt service", argv[0])
+	}
+	return ""
+}
+
+// runtime executes the operator's command against the verified release, even
+// if another checkout shipped it. Only changes need the Project's host lock.
+func (h *hostDeployment) runtime(ctx context.Context, args []string, out io.Writer, explicit, unattended bool) (*exec.Cmd, error) {
+	r := h.record.History.Active
+	if r.Project == "" {
+		return nil, errors.New("no completed release on this host. Retry forj deploy")
+	}
+	binding, err := compose.ParseBinding([]byte(r.Binding))
+	if err != nil {
+		return nil, err
+	}
+	target := h.pinnedTarget()
+	binding.Host, binding.Domain, binding.Ingress, binding.Publish = target.Host, target.Domain, target.Ingress, target.Publish
+	d := selectedDeployment{composeDeployment: composeDeployment{Binding: binding, generated: true}, args: args, prefix: "forj", saved: true}
+	if explicit {
+		d.prefix += " use " + h.name
+	}
+	if operation, help := deploymentHelpRequest(args); help {
+		return nil, d.help(out, operation)
+	}
+	app, argv, err := d.invocation(args)
+	if err != nil {
+		return nil, err
+	}
+	reason := operationWarning(app, argv)
+	if err := approveOperation(h.name, h.project, h.label(), explicit, unattended, reason); err != nil {
+		return nil, err
+	}
+	if reason != "" {
+		return nil, h.mutate(ctx, d, app, argv, out)
+	}
+	if app != "" {
+		return d.execApp(ctx, app, argv, &r)
+	}
+	return d.inspectCommand(ctx, argv, r.Manifest, h.record.Override)
+}
+
+// inspectCommand gives Compose the service names needed by ps and logs filters
+// without resolving build paths, private env files or the development Compose file.
+func (d composeDeployment) inspectCommand(ctx context.Context, argv []string, manifest string, override []byte) (*exec.Cmd, error) {
+	services := make(map[string]map[string]string)
+	for _, body := range [][]byte{[]byte(manifest), override} {
+		var doc struct {
+			Services map[string]yaml.Node `yaml:"services"`
+		}
+		if err := yaml.Unmarshal(body, &doc); err != nil {
+			return nil, fmt.Errorf("read release services: %w", err)
+		}
+		for name := range doc.Services {
+			services[name] = map[string]string{"image": "scratch"}
+		}
+	}
+	body, err := yaml.Marshal(map[string]any{"services": services})
+	if err != nil {
+		return nil, err
+	}
+	d.savedManifest = string(body)
+	base := []string{"compose", "--project-name", d.Project, "--env-file", os.DevNull, "--file", "-"}
+	return d.docker(ctx, append(base, argv...)...), nil
+}
+
+// mutate keeps the lock through Docker execution and rechecks after a prompt.
+func (h *hostDeployment) mutate(ctx context.Context, d selectedDeployment, app string, argv []string, out io.Writer) (runErr error) {
+	unlock, err := h.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { runErr = h.unlock(runErr, unlock) }()
+	r := h.record.History.Active
+	if app != "" {
+		cmd, err := d.execApp(ctx, app, argv, &r)
+		if err != nil {
+			return err
+		}
+		return runDeploymentCommand(cmd, out)
+	}
+	if err := r.verifyLive(ctx, h.engine.args); err != nil {
+		return err
+	}
+	if err := h.workingFiles(); err != nil {
+		return err
+	}
+	defer func() { runErr = errors.Join(runErr, h.work.close()) }()
+	r = h.record.History.Active
+	if err := r.checkInputs(); err != nil {
+		return err
+	}
+	for i, path := range d.Files {
+		d.Files[i] = filepath.Join(h.work.dir, path)
+	}
+	d.EnvFile = filepath.Join(h.work.dir, ".env")
+	d.savedManifest = r.Manifest
+	if argv[0] == "up" {
+		if d.Domain == "" {
+			if err := checkPrivateRoute(ctx, h.engine.args, h.project); err != nil {
+				return err
+			}
+		}
+		if d.Publish == "" {
+			if err := checkSavedPorts(ctx, h.engine.args, h.project); err != nil {
+				return err
+			}
+		}
+		if err := checkBundleVolumes(ctx, h.engine.args, h.project, h.work.dir, r.Manifest); err != nil {
+			return err
+		}
+		if err := r.fetchBuilds(ctx); err != nil {
+			return err
+		}
+	}
+	cmd, err := d.command(ctx, argv)
+	if err != nil {
+		return err
+	}
+	return runDeploymentCommand(cmd, out)
+}
+
+// runDeploymentCommand preserves subprocess exit codes inside a critical section.
+func runDeploymentCommand(cmd *exec.Cmd, out io.Writer) error {
+	if cmd.Stdin == nil {
+		cmd.Stdin = os.Stdin
+	}
+	cmd.Stdout = out
+	err := cmd.Run()
+	if exit, ok := err.(*exec.ExitError); ok {
+		return ExitError{exit}
+	}
+	return err
+}
+
+// unlock keeps other clients out if a lost connection leaves an unconfirmed
+// writer that might still replace the saved record.
+func (h *hostDeployment) unlock(runErr error, unlock func() error) error {
+	if errors.Is(runErr, hoststate.ErrCleanupUnconfirmed) {
+		return fmt.Errorf("kept the deployment lock for %s until helper cleanup can be verified: %w", h.project, runErr)
+	}
+	return errors.Join(runErr, unlock())
+}

@@ -65,7 +65,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	if !s.canOverlap() {
 		return regular()
 	}
-	if _, err := os.Stat(filepath.Join(deploymentDir, "compose.override.yaml")); err == nil {
+	if _, err := os.Stat(filepath.Join(s.work.directory(), "compose.override.yaml")); err == nil {
 		return regular()
 	} else if !os.IsNotExist(err) {
 		return err
@@ -105,8 +105,12 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	var images []handoffImage
 	var migrated *exec.Cmd
 	if id == "" {
-		if len(s.Migrations) > 0 {
-			s.handoffInputs, err = compose.ResolveInputs([]byte(next.Manifest), filepath.Join(deploymentDir, ".env"), len(args) > 0)
+		if len(s.Migrations) > 0 || s.work != nil {
+			resolve := compose.ResolveInputs
+			if s.work != nil {
+				resolve = compose.ReleaseInputs
+			}
+			s.handoffInputs, err = resolve([]byte(next.Manifest), filepath.Join(s.work.directory(), ".env"), len(args) > 0)
 			if err != nil {
 				return err
 			}
@@ -380,9 +384,11 @@ func (s deploymentStack) handoffCommand(ctx context.Context, args []string, imag
 		base = append(base, "-f", "-")
 	}
 	cmd := compose.Docker(ctx, args, append(base, options...)...)
-	cmd.Dir = deploymentDir
+	cmd.Dir = s.work.directory()
 	if s.handoffInputs.Env != nil {
 		cmd.Env = s.handoffInputs.Env
+	} else if s.work != nil {
+		cmd.Env = compose.ReleaseEnvironment(cmd.Env)
 	}
 	if len(services) > 0 {
 		override, _ := json.Marshal(map[string]any{"services": services})

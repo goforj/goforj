@@ -72,20 +72,21 @@ echo '{"Project":"shop","Service":"admin","State":"running","Publishers":[{"Prot
 		plan := &deploymentPlan{deploymentStack: &s, apps: s.HTTPApps}
 		report := func(cmd Cmd) string {
 			t.Helper()
+			cmd.Target = "stage-east"
 			return testkit.CaptureStdout(t, func() {
 				if err := cmd.report(t.Context(), plan, deploymentEngine{args: args}); err != nil {
 					t.Fatal(err)
 				}
 			})
 		}
-		const next = "Status   forj deploy:status\nConsole  forj use production\n"
+		const next = "Select   forj use stage-east\nStatus   forj deploy:status\n"
 		if got := report(Cmd{}); !strings.HasSuffix(got, next) || strings.Contains(got, "ssh ") {
 			t.Fatalf("local report: %s", got)
 		}
 		remote := report(Cmd{Host: "remote"})
 		var data deploymentReport
 		raw := report(Cmd{Host: "remote", JSON: true})
-		if err := json.Unmarshal([]byte(raw), &data); err != nil || !strings.Contains(data.Tunnel, "ExitOnForwardFailure=yes") {
+		if err := json.Unmarshal([]byte(raw), &data); err != nil || data.Target != "stage-east" || !strings.Contains(data.Tunnel, "ExitOnForwardFailure=yes") {
 			t.Fatalf("JSON report: %s (%v)", raw, err)
 		}
 		if !strings.HasSuffix(remote, next) || !strings.Contains(remote, "another terminal\n  "+data.Tunnel+"\n") {

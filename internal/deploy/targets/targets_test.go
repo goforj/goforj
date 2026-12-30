@@ -220,7 +220,7 @@ func TestSelectionLifecycle(t *testing.T) {
 	if got, err := Active(); err != nil || got != (Selection{}) {
 		t.Fatalf("absent: %+v %v", got, err)
 	}
-	want := Selection{Name: "prod", Host: "deploy@one", Daemon: "daemon-a"}
+	want := Selection{Name: "prod", Project: "shop-prod", Host: "deploy@one", Daemon: "daemon-a"}
 	if err := Select(want); err != nil {
 		t.Fatal(err)
 	}
@@ -268,11 +268,11 @@ func TestSelectionLifecycle(t *testing.T) {
 func TestSelectionTransport(t *testing.T) {
 	setupProject(t)
 	valid := []Selection{
-		{Name: "prod", Context: "default", Daemon: "id"},
-		{Name: "prod", Context: "desktop-linux", Daemon: "id"},
+		{Name: "prod", Project: "shop-prod", Context: "default", Daemon: "id"},
+		{Name: "prod", Project: "shop-prod", Context: "desktop-linux", Daemon: "id"},
 	}
 	for _, host := range []string{"deploy@host:2222", "ssh://deploy@host:2222", "tcp://host:2375", "tcp://[::1]:2376", "unix:///var/run/docker.sock", "npipe:////./pipe/docker_engine"} {
-		valid = append(valid, Selection{Name: "prod", Host: host, Daemon: "id"})
+		valid = append(valid, Selection{Name: "prod", Project: "shop-prod", Host: host, Daemon: "id"})
 	}
 	for _, want := range valid {
 		if err := Select(want); err != nil {
@@ -284,11 +284,11 @@ func TestSelectionTransport(t *testing.T) {
 		}
 	}
 	for _, host := range []string{"ssh://user:secret@host", "tcp://user@host:2375", "tcp://host:2375?token=secret", "tcp://host:2375#secret", "tcp://host", "tcp://host:0", "tcp://:2375", "tcp://host:2375/path", "tcp://host:2375\n", "ssh://host/path", "ssh://-option", "unix://host/path", "unix:///", "unix:relative", "https://host:2376", "://%"} {
-		if err := Select(Selection{Name: "prod", Host: host, Daemon: "id"}); err == nil {
+		if err := Select(Selection{Name: "prod", Project: "shop-prod", Host: host, Daemon: "id"}); err == nil {
 			t.Errorf("accepted unsafe endpoint %q", host)
 		}
 	}
-	for _, selection := range []Selection{{Name: "prod", Host: "host"}, {Name: "prod", Host: "host", Daemon: " \n"}, {Name: "prod", Daemon: "id"}, {Name: "prod", Host: "host", Context: "default", Daemon: "id"}, {Name: "../prod", Host: "host", Daemon: "id"}} {
+	for _, selection := range []Selection{{Name: "prod", Project: "shop-prod", Binding: "../shop.yml", Host: "host", Daemon: "id"}, {Name: "prod", Host: "host", Daemon: "id"}, {Name: "prod", Project: "shop-prod", Host: "host"}, {Name: "prod", Project: "shop-prod", Host: "host", Daemon: " \n"}, {Name: "prod", Project: "shop-prod", Daemon: "id"}, {Name: "prod", Project: "shop-prod", Host: "host", Context: "default", Daemon: "id"}, {Name: "../prod", Host: "host", Daemon: "id"}} {
 		if err := Select(selection); err == nil {
 			t.Errorf("accepted invalid selection %+v", selection)
 		}
@@ -298,7 +298,7 @@ func TestSelectionTransport(t *testing.T) {
 // TestActiveRejectsCorruption keeps malformed private state from falling back to local Docker.
 func TestActiveRejectsCorruption(t *testing.T) {
 	setupProject(t)
-	if err := Select(Selection{Name: "prod", Context: "default", Daemon: "id"}); err != nil {
+	if err := Select(Selection{Name: "prod", Project: "shop-prod", Context: "default", Daemon: "id"}); err != nil {
 		t.Fatal(err)
 	}
 	path, err := selectionPath()
@@ -386,7 +386,7 @@ func TestSelectRejectsSymlinkDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	makeSymlink(t, external, filepath.Dir(path))
-	if err := Select(Selection{Name: "prod", Context: "default", Daemon: "id"}); err == nil {
+	if err := Select(Selection{Name: "prod", Project: "shop-prod", Context: "default", Daemon: "id"}); err == nil {
 		t.Fatal("accepted symlink state directory")
 	}
 	if _, err := Active(); err == nil {
@@ -413,7 +413,7 @@ func TestActiveRejectsPublicDirectory(t *testing.T) {
 		t.Skip("Windows does not implement POSIX directory permission bits")
 	}
 	setupProject(t)
-	if err := Select(Selection{Name: "prod", Context: "default", Daemon: "id"}); err != nil {
+	if err := Select(Selection{Name: "prod", Project: "shop-prod", Context: "default", Daemon: "id"}); err != nil {
 		t.Fatal(err)
 	}
 	path, err := selectionPath()
@@ -445,7 +445,7 @@ func TestWindowsSelectionPermissions(t *testing.T) {
 		t.Skip("Windows-specific permission semantics")
 	}
 	setupProject(t)
-	want := Selection{Name: "prod", Context: "default", Daemon: "id"}
+	want := Selection{Name: "prod", Project: "shop-prod", Context: "default", Daemon: "id"}
 	if err := Select(want); err != nil {
 		t.Fatal(err)
 	}

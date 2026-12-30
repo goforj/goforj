@@ -52,9 +52,9 @@ func checkDeploymentChanges(ctx context.Context) error {
 		path, untracked := strings.CutPrefix(change, "?? "+prefix)
 		if untracked {
 			switch path {
-			case "deploy/production.yml", "deploy/production/.gitignore", "deploy/production/.env",
-				"deploy/production/.env.example", "deploy/production/compose.yaml", "deploy/production/forj.deploy.yml",
-				"_data/forj/production.lock", releaseHistoryPath:
+			case "deploy/production/.gitignore", "deploy/production/.env",
+				"deploy/production/compose.yaml", "deploy/production/forj.deploy.yml",
+				"_data/forj/production.lock":
 				continue
 			}
 		}

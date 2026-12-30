@@ -24,8 +24,8 @@ func TestDeploymentHookHelp(t *testing.T) {
 	if err := app.Run(t.Context(), []string{"deploy:listen", "--help"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`forj deploy --host USER@HOST --revision "$(git rev-parse HEAD)"`, "clean dedicated clone", "original deploy/production/.env", "--workflow Tests", "--on push"} {
-		if !strings.Contains(out.String(), want) {
+	for _, want := range []string{`forj deploy --target production --revision "$(git rev-parse HEAD)" --no-interaction`, "clean dedicated clone", "secrets and release", "--workflow Tests", "--on push"} {
+		if !strings.Contains(strings.Join(strings.Fields(out.String()), " "), want) {
 			t.Errorf("missing %q in %s", want, out.String())
 		}
 	}
@@ -166,7 +166,7 @@ func TestDeploymentHookWorkflow(t *testing.T) {
 // TestDeploymentHookStartup requires explicit credentials and a dedicated checkout.
 func TestDeploymentHookStartup(t *testing.T) {
 	t.Chdir(t.TempDir())
-	cmd := ListenCmd{Repository: "owner/repo", Port: 9417, Branch: "main"}
+	cmd := ListenCmd{Repository: "owner/repo", Port: 9417, Branch: "main", Target: "production"}
 	t.Setenv("FORJ_WEBHOOK_SECRET", "")
 	if err := cmd.Run(t.Context()); err == nil {
 		t.Fatal("accepted missing secret")
@@ -188,5 +188,95 @@ func TestDeploymentHookStartup(t *testing.T) {
 	}
 	if err := cmd.checkBranch(t.Context()); err == nil {
 		t.Fatal("accepted a non-Git directory")
+	}
+}
+
+// TestDeploymentHookTarget rejects missing shared targets and destination changes before Docker access.
+func TestDeploymentHookTarget(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile(".goforj.yml", []byte("project_name: shop\nmodule_name: example.com/shop\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := ListenCmd{Target: "production"}
+	if err := c.verifyTarget(t.Context()); err == nil || !strings.Contains(err.Error(), "deploy.yaml") {
+		t.Fatalf("missing target accepted: %v", err)
+	}
+	for _, destination := range []string{"host: other@host", "context: other-context"} {
+		data := "targets:\n  production:\n    " + destination + "\n"
+		if err := os.WriteFile("deploy.yaml", []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+		c.bound, c.host, c.dockerContext = true, "ops@host", "production-context"
+		if err := c.verifyTarget(t.Context()); err == nil || !strings.Contains(err.Error(), "changed host or Docker context") {
+			t.Fatalf("destination change accepted: %v", err)
+		}
+	}
+
+	if err := os.WriteFile("deploy.yaml", []byte("targets: [invalid]\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.verifyTarget(t.Context()); err == nil {
+		t.Fatal("malformed targets accepted")
+	}
+	if err := os.WriteFile("deploy.yaml", []byte("targets:\n  production:\n    host: ops@host\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	c.bound = false
+	t.Setenv("PATH", t.TempDir())
+	if err := c.verifyTarget(t.Context()); err == nil || c.bound {
+		t.Fatalf("unverified target bound: %v", err)
+	}
+	c.Target = ""
+	if err := c.verifyTarget(t.Context()); err == nil || !strings.Contains(err.Error(), "--target") {
+		t.Fatalf("missing selection accepted: %v", err)
+	}
+}
+
+// TestDeploymentHookQueueTarget keeps pending deliveries attached to their original destination.
+func TestDeploymentHookQueueTarget(t *testing.T) {
+	c := ListenCmd{Target: "production", host: "ops@host", dockerContext: "production"}
+	original := c.queueDirectory()
+	for _, change := range []func(*ListenCmd){
+		func(c *ListenCmd) { c.Target = "staging" },
+		func(c *ListenCmd) { c.host = "other@host" },
+		func(c *ListenCmd) { c.dockerContext = "other" },
+	} {
+		changed := c
+		change(&changed)
+		if changed.queueDirectory() == original {
+			t.Fatal("pending deliveries shared across target changes")
+		}
+	}
+}
+
+// TestListenerPinsObservedDestination keeps the trusted receiver on one daemon
+// and Compose project across branch updates and Docker context changes.
+func TestListenerPinsObservedDestination(t *testing.T) {
+	for _, kind := range []string{"daemon", "project"} {
+		t.Run(kind, func(t *testing.T) {
+			h := fakeHost(t, "")
+			c := ListenCmd{Target: h.name}
+			if err := c.verifyTarget(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if !c.bound || c.daemon != h.engine.id || c.project != h.project {
+				t.Fatal("unbound receiver")
+			}
+			if err := os.Remove("docker.log"); err != nil {
+				t.Fatal(err)
+			}
+			if kind == "daemon" {
+				t.Setenv("FORJ_FAKE_DAEMON", "another")
+			} else if err := os.WriteFile(".goforj.yml", []byte("project_name: billing\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.verifyTarget(t.Context()); err == nil || !strings.Contains(err.Error(), "changed") {
+				t.Fatalf("receiver accepted changed %s: %v", kind, err)
+			}
+			calls, _ := os.ReadFile("docker.log")
+			if strings.Contains(string(calls), "volume") || strings.Contains(string(calls), "compose") {
+				t.Fatal("receiver accessed another deployment")
+			}
+		})
 	}
 }

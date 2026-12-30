@@ -141,7 +141,7 @@ func checkProjectRoute(ctx context.Context, args []string, project, domain strin
 	}
 	live := route.Domain
 	if live != "" && live != domain {
-		return fmt.Errorf("%s already serves https://%s. Set FORJ_DOMAIN=%s in CI or run forj deploy --domain %s from the Project root. To remove HTTPS, run forj deploy:unroute in the checkout that deployed it", project, live, live, live)
+		return fmt.Errorf("%s already serves https://%s. Set FORJ_DOMAIN=%s in CI or run forj deploy --domain %s from the Project root. To remove HTTPS, run forj deploy:unroute from a Project checkout targeting this host", project, live, live, live)
 	}
 	return nil
 }

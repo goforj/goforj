@@ -2,19 +2,28 @@ package deploy
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
-	"goforj.dev/console"
 	"goforj.dev/internal/compose"
+	"goforj.dev/internal/deploy/hoststate"
 	"goforj.dev/internal/descriptor"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
 )
+
+// liveStack supplies an HTTP App for service identity and portable lifecycle checks.
+func liveStack() deploymentStack {
+	s := newDeploymentStack("shop")
+	s.Domain = "shop.example.com"
+	s.addApp(descriptor.App{Name: project.DefaultAppName, Runtimes: []descriptor.Runtime{{DefaultPort: 3000}}}, project.Components{WebAPI: true})
+	s.setImage("app", "./image", "amd64")
+	return s
+}
 
 // lifecycleFixture refuses Compose operations outside the Project lock.
 func lifecycleFixture(t *testing.T) {
@@ -29,10 +38,8 @@ func lifecycleFixture(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("PATH", dir)
-	for _, path := range []string{deploymentDir, filepath.Dir(releaseHistoryPath)} {
-		if err := os.MkdirAll(path, 0700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
 	}
 	const docker = `#!/bin/sh
 set -eu
@@ -65,144 +72,46 @@ esac`
 	}
 }
 
-// TestSavedLifecycleChecksLiveRelease keeps an old checkout from stopping a newer release
-// or starting a retired worker after a different checkout replaced it.
-func TestSavedLifecycleChecksLiveRelease(t *testing.T) {
-	lifecycleFixture(t)
-	stack := handoffStack()
-	if err := stack.bindSource(""); err != nil {
-		t.Fatal(err)
-	}
+// TestHostReleaseChecksLiveServices protects the saved host release even when
+// another operator changes containers without updating the host record.
+func TestHostReleaseChecksLiveServices(t *testing.T) {
 	build := strings.Repeat("a", 64)
-	release := deploymentRelease{
-		Project: stack.Name, Domain: stack.Domain, Daemon: "prod",
-		ID: buildSetID(map[string]string{"app": build}), Apps: []string{"app"},
-		Manifest: deploymentHeader + "services: {}\n",
-	}
-	if err := (deploymentHistory{}).record(release); err != nil {
-		t.Fatal(err)
-	}
-	if err := release.writeDescriptors(); err != nil {
-		t.Fatal(err)
-	}
-	run := func(op string) error {
-		t.Helper()
-		if op == "unroute" {
-			return (&UnrouteCmd{}).Run(t.Context())
-		}
-		cmd, handled, err := Dispatch([]string{"use", "production", op}, io.Discard)
-		if cmd != nil || !handled {
-			t.Errorf("%s escaped the deployment lock", op)
-		}
-		return err
-	}
-	for _, op := range []string{"start", "restart", "stop", "down", "unroute"} {
-		for _, worker := range []string{"", strings.Repeat("c", 64)} {
-			t.Setenv("BUILD", strings.Repeat("b", 64))
-			if worker != "" {
-				t.Setenv("BUILD", build)
-			}
-			t.Setenv("WORKER", worker)
-			if err := run(op); err == nil || !strings.Contains(err.Error(), "This checkout last deployed") {
-				t.Errorf("%s accepted a changed release: %v", op, err)
-			}
-			for _, path := range []string{"owner", "changes"} {
-				if _, err := os.Stat(path); !os.IsNotExist(err) {
-					t.Fatalf("unexpected %s after %s: %v", path, op, err)
-				}
-			}
-		}
-	}
-	t.Setenv("WORKER", "")
-	t.Setenv("BUILD", "failed")
-	if err := run("stop"); err == nil || !strings.Contains(err.Error(), "proxy ps") {
-		t.Fatalf("service inspection failed open: %v", err)
-	}
-	t.Setenv("BUILD", build)
-	for _, op := range []string{"start", "restart", "stop", "down"} {
-		if err := run(op); err != nil {
-			t.Fatal(err)
-		}
-		calls, err := os.ReadFile("changes")
-		if err != nil || !strings.HasSuffix(string(calls), " "+op+"\n") {
-			t.Fatalf("missing %s inside lock: %s, %v", op, calls, err)
-		}
-	}
-	release.Apps = append(release.Apps, "worker")
-	release.Manifest = deploymentHeader + "services:\n  app:\n    labels:\n      dev.goforj.build: " + build + "\n"
-	if err := (deploymentHistory{}).record(release); err != nil {
-		t.Fatal(err)
-	}
-	if err := run("down"); err != nil {
-		t.Fatalf("could not finish a partial shutdown: %v", err)
-	}
-	t.Setenv("BUILD", strings.Repeat("d", 64))
-	if err := run("down"); err == nil || !strings.Contains(err.Error(), "live app service differs") {
-		t.Fatalf("removed a different release during partial shutdown: %v", err)
-	}
-	if err := os.Remove(releaseHistoryPath); err != nil {
-		t.Fatal(err)
-	}
-	if err := run("restart"); err == nil || !strings.Contains(err.Error(), "no matching release") {
-		t.Fatalf("missing release history: %v", err)
-	}
-}
-
-// TestPrivateStartWithoutHistory keeps a copied binding from replacing a newer build.
-func TestPrivateStartWithoutHistory(t *testing.T) {
-	lifecycleFixture(t)
-	stack := handoffStack()
-	stack.Domain = ""
-	if err := stack.labelBuilds("old"); err != nil {
-		t.Fatal(err)
-	}
-	if err := stack.publish(deploymentDir); err != nil {
-		t.Fatal(err)
-	}
-	build := stack.Services["app"]["labels"].(map[string]string)[deploymentBuildLabel]
-	binding := compose.Binding{Project: stack.Name, Files: []string{deploymentDir + "/compose.yaml"}}
-	if err := os.Rename(binding.Files[0], "stack.yml"); err != nil {
-		t.Fatal(err)
-	}
-	binding.Files[0] = "stack.yml"
-	binding.EnvFile = deploymentDir + "/.env"
-	if err := os.WriteFile(binding.EnvFile, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct{ live, want string }{
-		{strings.Repeat("f", 64), "live app service differs"},
-		{"failed", "proxy ps"},
-		{build, ""},
+	other := strings.Repeat("b", 64)
+	r := deploymentRelease{Project: "shop-production", ID: buildSetID(map[string]string{"app": build}), Apps: []string{"app"},
+		Manifest: "services: {app: {labels: {dev.goforj.build: " + build + "}}}"}
+	for _, tc := range []struct {
+		name     string
+		services []serviceStatus
+		want     string
+	}{
+		{"current", []serviceStatus{{Service: "app", State: "running", build: build}}, ""},
+		{"stopped current", []serviceStatus{{Service: "app", State: "exited", build: build}}, ""},
+		{"removed stack", []serviceStatus{{Service: "app", State: "missing"}}, ""},
+		{"replaced app", []serviceStatus{{Service: "app", State: "running", build: other}}, "host is running"},
+		{"retired worker", []serviceStatus{{Service: "app", State: "running", build: build}, {Service: "worker", State: "running", build: other}}, "host is running"},
+		{"mixed replicas", []serviceStatus{{Service: "app", State: "running", build: build}, {Service: "app", State: "running", build: other}}, "cannot verify"},
+		{"unlabeled replica", []serviceStatus{{Service: "app", State: "running"}}, "cannot verify"},
 	} {
-		t.Setenv("BUILD", tc.live)
-		started := false
-		err := operateSaved(compose.WithDockerContext(t.Context(), "fixture"), binding, "up", nil, func(string) error {
-			started = true
-			return nil
-		})
-		if tc.want == "" {
-			if err != nil || !started {
-				t.Fatalf("up failed for a matching build: %v", err)
+		t.Run(tc.name, func(t *testing.T) {
+			err := r.verifyServices(tc.services)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("verify host release: %v", err)
 			}
-		} else if started || err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Fatalf("up with build %s: started=%t, err=%v", tc.live, started, err)
-		}
-		if _, err := os.Stat("owner"); !os.IsNotExist(err) {
-			t.Fatalf("up leaked the host lock")
-		}
+		})
 	}
-	if err := os.Remove(binding.Files[0]); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := verifyTarget(t.Context(), binding, "up"); !os.IsNotExist(err) {
-		t.Fatalf("accepted a missing manifest without release history: %v", err)
+	r.Apps = []string{"app", "worker"}
+	for _, label := range []string{build, other} {
+		err := r.verifyServices([]serviceStatus{{Service: "app", State: "exited", build: label}, {Service: "worker", State: "missing"}})
+		if (err != nil) != (label != build) {
+			t.Fatalf("partial shutdown with surviving build %s: %v", label, err)
+		}
 	}
 }
 
 // TestPortableLifecycle checks copied bundles with no checkout history against a newer App set.
 func TestPortableLifecycle(t *testing.T) {
 	lifecycleFixture(t)
-	stack := handoffStack()
+	stack := liveStack()
 	if err := stack.labelBuilds("portable:app"); err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +230,7 @@ func TestDeploymentBuildLabels(t *testing.T) {
 	}
 	prepare := func(active deploymentRelease, build, setting string) (deploymentRelease, map[string]string) {
 		t.Helper()
-		stack := handoffStack()
+		stack := liveStack()
 		stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true})
 		stack.setImage("worker", "./worker", "amd64")
 		stack.setImage("app", build, "amd64")
@@ -381,7 +290,7 @@ func TestDeploymentBuildLabels(t *testing.T) {
 	if err := os.Remove(deploymentDir + "/.env"); err != nil {
 		t.Fatal(err)
 	}
-	stack := handoffStack()
+	stack := liveStack()
 	if err := stack.stampBuilds(b); err == nil {
 		t.Fatal("ignored missing settings")
 	}
@@ -520,288 +429,380 @@ func TestDeploymentPartialRollback(t *testing.T) {
 		})
 	}
 	h.Previous.Manifest = "services: ["
-	if h.matchesRollbackServices([]serviceStatus{app, worker}) {
+	if matchesReleases([]serviceStatus{app, worker}, h.Active, h.Previous) {
 		t.Fatal("accepted unreadable release")
 	}
 }
 
-// TestDeploymentStaleCheckout exercises the actual status and rollback commands after another runner deploys.
-func TestDeploymentStaleCheckout(t *testing.T) {
-	t.Setenv("DOCKER_CONTEXT", "fixture")
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX Docker fixture")
-	}
-	dir := t.TempDir()
-	t.Chdir(dir)
-	t.Setenv("PATH", dir)
-	for _, path := range []string{deploymentDir, filepath.Dir(releaseHistoryPath)} {
-		if err := os.MkdirAll(path, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write := func(path, data string) {
-		t.Helper()
-		if err := os.WriteFile(path, []byte(data), 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(".goforj.yml", "")
-	write(deploymentDir+"/.env", "APP_KEY=fixture")
-	write("docker", `#!/bin/sh
-case "$1 $2" in
-"info --format") echo prod;;
-"volume create") echo "${4#*=}" > owner;;
-"volume inspect") read -r owner <owner; echo "$owner";;
-"volume rm") /bin/rm owner;;
-"ps -aq") exit 0;;
-"exec forj-ingress") case "$4" in
- list) echo "$ROUTES";;
- status) echo '{"issuer":"Lab","expires":"2027-01-01T00:00:00Z"}';;
- *) exit 8;;
- esac;;
-"network inspect") echo '{"proxy":{"Name":"forj-ingress"},"abcdef":{"Name":"shop-app-1"}}';;
-"ps -a") case "$*" in
- *'name=^/forj-'*) echo "$PROXY";;
- *'dev.goforj.build'*) test "$BUILD" != failed || exit 4; printf '{"service":"app","id":"abc","state":"running","status":"Up (healthy)","build":"%s"}\n' "$BUILD";;
- *) exit 5;;
- esac;;
-*) echo "$1" >> unexpected; exit 6;;
-esac`)
-	stack := newDeploymentStack("shop")
-	if err := stack.bindSource(""); err != nil {
-		t.Fatal(err)
-	}
-	inputs, err := releaseInputs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	build := strings.Repeat("c", 64)
-	live := buildSetID(map[string]string{"app": build})
-	b := deploymentRelease{Daemon: "prod", Project: "shop", Apps: []string{"app"}, Binding: deploymentHeader, Manifest: deploymentHeader + "services: {}\n", Inputs: inputs, ID: strings.Repeat("b", 64)}
-	a := b
-	a.ID = strings.Repeat("a", 64)
-	a.Manifest += "\n"
-	h := deploymentHistory{Active: a}
-	if err := h.record(b); err != nil {
-		t.Fatal(err)
-	}
-	h, err = readDeploymentHistory()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("BUILD", build)
-	run := func(machine bool) string {
-		t.Helper()
-		return testkit.CaptureStdout(t, func() {
-			if err := (&StatusCmd{JSON: machine}).Run(t.Context()); err != nil {
+// liveHostFixture permits changing the live snapshot independently of the
+// saved host record, including failed Docker inspections.
+func liveHostFixture(t *testing.T) *hostDeployment {
+	t.Helper()
+	h := fakeHost(t, `"ps -a")
+ case "$4" in name=*) exit 0;; esac
+ test "${FORJ_TEST_INSPECT_FAIL:-}" != yes || exit 8
+ printf '%s' "${FORJ_TEST_SERVICES:-}"
+ ;;
+"compose --project-name")
+ test -f owner
+ echo "$*" >>changes
+ ;;`)
+	t.Setenv("FORJ_TEST_INSPECT_FAIL", "")
+	t.Setenv("FORJ_TEST_SERVICES", `{"project":"shop-production","service":"app","id":"abc","state":"running","status":"Up (healthy)","build":"`+strings.Repeat("a", 64)+`"}`)
+	return h
+}
+
+// TestHostRuntimeRejectsConcurrentUpdates rechecks the host record after an
+// operator has resolved the release but before running a mutating command.
+func TestHostRuntimeRejectsConcurrentUpdates(t *testing.T) {
+	for _, operation := range []string{"start", "restart", "stop", "down"} {
+		t.Run(operation, func(t *testing.T) {
+			h := liveHostFixture(t)
+			stale := *h
+			h.record.Withdrawn = !h.record.Withdrawn
+			writeFakeHost(t, h)
+			ctx := compose.WithDockerContext(t.Context(), "fixture")
+			cmd, err := stale.runtime(ctx, []string{operation}, io.Discard, true, true)
+			if cmd != nil || err == nil || !strings.Contains(err.Error(), "another operator changed") {
+				t.Fatalf("concurrent %s reached runtime: %v", operation, err)
+			}
+			if stale.work != nil {
+				t.Fatal("stale client restored production inputs")
+			}
+			// A fresh reader must acquire the lock after the rejected client exits.
+			unlock, err := h.lock(ctx)
+			if err != nil {
+				t.Fatalf("rejected client stranded its host lock: %v", err)
+			}
+			if err := unlock(); err != nil {
 				t.Fatal(err)
+			}
+			calls, err := os.ReadFile("docker.log")
+			if err != nil || strings.Contains(string(calls), "compose ") {
+				t.Fatalf("stale operation reached Compose: %s, %v", calls, err)
 			}
 		})
 	}
-	output := run(false)
-	if strings.Count(output, live[:12]) != 1 || strings.Count(output, "checkout that deployed") != 1 ||
-		!strings.Contains(output, "Rollback unavailable for a different live release") || strings.Contains(output, "Rollback forj deploy:rollback") {
-		t.Fatal(output)
-	}
-	var status deploymentStatus
-	raw := run(true)
-	if err := json.Unmarshal([]byte(raw), &status); err != nil || status.LiveRelease != live[:12] || status.Current.ID != b.ID[:12] || status.LiveState != "different" || status.RollbackAvailable || status.RollbackReason == "" || strings.Contains(raw, build) {
-		t.Fatal(raw, err)
-	}
-	t.Setenv("PROXY", "running forj-ingress go-v1")
-	t.Setenv("ROUTES", "[]")
-	if raw := run(true); !strings.Contains(raw, `"ingress":"loopback"`) {
-		t.Fatal(raw)
-	}
-	t.Setenv("ROUTES", `[{"project":"shop","domain":"shop.test","upstream":"shop-web:3000"}]`)
-	var public deploymentStatus
-	if raw := run(true); json.Unmarshal([]byte(raw), &public) != nil || public.Domain != "shop.test" || public.Ingress != "managed" || public.RouteState != "connected" || public.RollbackAvailable || !strings.Contains(public.RollbackReason, "domain differs") {
-		t.Fatal(raw)
-	}
-	t.Setenv("PROXY", "")
-	engine := deploymentEngine{id: "prod"}
-	for _, value := range []string{build, "", "failed"} {
-		t.Setenv("BUILD", value)
-		err := (&RollbackCmd{}).Run(t.Context())
-		if err == nil || value == build && !strings.Contains(err.Error(), live[:12]) {
-			t.Fatalf("stale rollback: %v", err)
-		}
-		for _, path := range []string{"owner", "unexpected", deploymentDir + "/compose.yaml"} {
-			if _, err := os.Stat(path); !os.IsNotExist(err) {
-				t.Fatalf("unexpected mutation %s: %v", path, err)
-			}
-		}
-		current, err := h.forUpdate(t.Context(), engine, "shop", []string{"app"})
-		if (err != nil) != (value == "failed") || current.Active.Project != "" || current.Previous.Project != "" {
-			t.Fatalf("stale automatic recovery %v: %v", current, err)
-		}
-	}
-	t.Setenv("BUILD", build)
-	if _, err := (deploymentHistory{}).forUpdate(t.Context(), engine, "shop", []string{"admin"}); err == nil || !strings.Contains(err.Error(), "docker stop abc") {
-		t.Fatalf("fresh checkout left the old App running: %v", err)
-	}
-	t.Run("FreshCheckout", func(t *testing.T) {
-		var out strings.Builder
-		original := deploymentProgress
-		t.Cleanup(func() { deploymentProgress = original })
-		deploymentProgress = console.New(console.Config{Stdout: &out, Stderr: &out})
-		for _, value := range []string{"", build} {
-			out.Reset()
-			t.Setenv("BUILD", value)
-			if _, err := (deploymentHistory{}).forUpdate(t.Context(), engine, "shop", []string{"app"}); err != nil {
-				t.Fatal(err)
-			}
-			if strings.Contains(out.String(), "cannot automatically restore") != (value != "") {
-				t.Fatalf("unexpected recovery guidance for build %q: %s", value, out.String())
-			}
-		}
-	})
-	legacy := h
-	legacy.Active.ID = ""
-	if err := legacy.record(legacy.Active); err != nil {
-		t.Fatal(err)
-	}
-	if err := legacy.Active.writeDescriptors(); err != nil {
-		t.Fatal(err)
-	}
-	binding := compose.Binding{Project: "shop", Files: []string{deploymentDir + "/compose.yaml"}, EnvFile: deploymentDir + "/.env"}
-	started := false
-	activate := func(string) error { started = true; return nil }
-	if err := operateSaved(t.Context(), binding, "up", nil, activate); err == nil || !strings.Contains(err.Error(), "cannot verify") || started {
-		t.Fatalf("old history replaced a labeled release: %v", err)
-	}
-	t.Setenv("BUILD", "")
-	if err := operateSaved(t.Context(), binding, "up", nil, activate); err != nil || !started {
-		t.Fatalf("old bundle failed to start: %v", err)
-	}
-	t.Setenv("BUILD", build)
-	h.Active.ID = live
-	current, err := h.forUpdate(t.Context(), engine, "shop", []string{"app"})
-	if err != nil || current.Active.ID != live || current.Previous.ID != a.ID {
-		t.Fatalf("lost matching history: %v", err)
-	}
-	if err := h.record(h.Active); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal([]byte(run(true)), &status); err != nil || status.LiveState != "current" || !status.RollbackAvailable {
-		t.Fatal("matching rollback unavailable", err)
-	}
-	if text := run(false); strings.Count(text, live[:12]) != 1 || !strings.Contains(text, "Previous") {
-		t.Fatalf("expected one live release and its predecessor: %s", text)
-	}
-
-	t.Run("history failure after a standalone rollback", func(t *testing.T) {
-		testRollbackAfterHistoryFailure(t, h)
-	})
 }
 
-// TestRestoredLocally requires healthy replicas and both generated files from the restored release.
-func TestRestoredLocally(t *testing.T) {
-	t.Chdir(t.TempDir())
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-		t.Fatal(err)
+// TestHostLockRejectsDaemonSwap refuses the mutation before creating a lock
+// volume on a daemon that changed after the destination was resolved.
+func TestHostLockRejectsDaemonSwap(t *testing.T) {
+	h := liveHostFixture(t)
+	t.Setenv("FORJ_FAKE_DAEMON", "other")
+	ctx := compose.WithDockerContext(t.Context(), "fixture")
+	unlock, err := h.lock(ctx)
+	if unlock != nil || err == nil || !strings.Contains(err.Error(), "daemon") {
+		t.Fatalf("accepted changed daemon: %v", err)
 	}
-	previous := deploymentRelease{ID: strings.Repeat("a", 64), Apps: []string{"app"}, Binding: "old binding", Manifest: "old manifest"}
-	h := deploymentHistory{Active: deploymentRelease{ID: strings.Repeat("b", 64), Manifest: "new manifest"}, Previous: previous}
-	services := []serviceStatus{{Service: "app", State: "running", Health: "healthy"}}
-	if h.restoredLocally(previous.ID, services) {
-		t.Fatal("missing descriptors accepted")
-	}
-	if err := previous.writeDescriptors(); err != nil {
-		t.Fatal(err)
-	}
-	if !h.restoredLocally(previous.ID, services) || h.restoredLocally(previous.ID, nil) || h.restoredLocally(h.Active.ID, services) {
-		t.Fatal("expected a complete live predecessor")
-	}
-	for _, replica := range []serviceStatus{
-		{Service: "app", State: "running", Health: "unhealthy"},
-		{Service: "app", State: "running", Health: "starting"},
-		{Service: "app", State: "exited"},
-		{Service: "app", State: "missing"},
-	} {
-		if h.restoredLocally(previous.ID, append(services, replica)) {
-			t.Fatalf("accepted an unready replica: %+v", replica)
-		}
-	}
-	for _, change := range []func(*deploymentHistory){
-		func(h *deploymentHistory) { h.Active.ID = "" },
-		func(h *deploymentHistory) { h.Previous.ID = "" },
-		func(h *deploymentHistory) { h.Previous.ID = h.Active.ID },
-		func(h *deploymentHistory) { h.Active.Manifest = previous.Manifest },
-		func(h *deploymentHistory) { h.Previous.Binding = "other binding" },
-		func(h *deploymentHistory) { h.Previous.Manifest = "other manifest" },
-	} {
-		changed := h
-		change(&changed)
-		if changed.restoredLocally(changed.Previous.ID, services) {
-			t.Fatalf("accepted an unverified release: %+v", changed)
-		}
+	calls, err := os.ReadFile("docker.log")
+	if err != nil || strings.Contains(string(calls), "volume create") {
+		t.Fatalf("created a lock on an unverified daemon: %s, %v", calls, err)
 	}
 }
 
-// testRollbackAfterHistoryFailure reuses the live checkout and its fake Docker host.
-func testRollbackAfterHistoryFailure(t *testing.T, h deploymentHistory) {
-	t.Helper()
-	live := h.Active.ID
-	// The daemon still reports the original release. Simulate its replacement
-	// and restoration, with only the final history write interrupted.
-	next := h.Active
-	next.Manifest += "# second build\n"
-	next.ID = strings.Repeat("e", 64)
-	if err := h.record(next); err != nil {
+// TestHostUnlockRetainsUnconfirmedWriter prevents another operator from
+// racing a helper whose cancellation has not been confirmed by the daemon.
+func TestHostUnlockRetainsUnconfirmedWriter(t *testing.T) {
+	h := &hostDeployment{destination: destination{project: "shop-production"}}
+	for _, tc := range []struct {
+		name         string
+		runErr       error
+		shouldUnlock bool
+	}{
+		{"success", nil, true},
+		{"ordinary failure", errors.New("failed activation"), true},
+		{"unconfirmed helper", hoststate.ErrCleanupUnconfirmed, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			unlocked := false
+			err := h.unlock(tc.runErr, func() error { unlocked = true; return nil })
+			if unlocked != tc.shouldUnlock || !errors.Is(err, tc.runErr) {
+				t.Fatalf("unlocked=%t, err=%v", unlocked, err)
+			}
+		})
+	}
+}
+
+// TestHostHistoryForUpdate refuses stale or unverifiable host snapshots and
+// retains the predecessor only when the live services identify the saved release.
+func TestHostHistoryForUpdate(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, want string
+		retain          bool
+	}{
+		{"matching release", `{"service":"app","state":"running","build":"` + strings.Repeat("a", 64) + `"}`, "", true},
+		{"changed release", `{"service":"app","state":"running","build":"` + strings.Repeat("c", 64) + `"}`, "host is running", false},
+		{"unlabeled service", `{"service":"app","state":"running"}`, "cannot verify", false},
+		{"mixed replicas", `{"service":"app","state":"running","build":"` + strings.Repeat("a", 64) + `"}
+{"service":"app","state":"running","build":"` + strings.Repeat("c", 64) + `"}`, "cannot verify", false},
+		{"removed stack", "", "", true},
+		{"retired worker", `{"service":"app","state":"running","build":"` + strings.Repeat("a", 64) + `"}
+{"service":"worker","id":"retired","state":"running","build":"` + strings.Repeat("c", 64) + `"}`, "docker stop retired", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := liveHostFixture(t)
+			history := h.record.History
+			history.Previous = history.Active
+			history.Previous.ID = strings.Repeat("d", 64)
+			t.Setenv("FORJ_TEST_SERVICES", tc.raw)
+			ctx := compose.WithDockerContext(t.Context(), "fixture")
+			current, err := (hostRecord{History: history}).forUpdate(ctx, h.engine, h.project, []string{"app"})
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("unsafe history accepted: %+v, %v", current, err)
+				}
+				return
+			}
+			if err != nil || (current.Active.ID != "") != tc.retain || tc.retain && current.Previous.ID != history.Previous.ID {
+				t.Fatalf("unexpected recovery history: %+v, %v", current, err)
+			}
+		})
+	}
+	for _, ownership := range []string{"project", "daemon", "absent"} {
+		t.Run("invalid history "+ownership, func(t *testing.T) {
+			h := liveHostFixture(t)
+			history := h.record.History
+			switch ownership {
+			case "project":
+				history.Active.Project = "other-production"
+			case "daemon":
+				history.Active.Daemon = "other"
+			case "absent":
+				history = deploymentHistory{}
+			}
+			ctx := compose.WithDockerContext(t.Context(), "fixture")
+			if _, err := (hostRecord{History: history}).forUpdate(ctx, h.engine, h.project, []string{"app"}); err == nil {
+				t.Fatalf("accepted %s history for managed live services", ownership)
+			}
+		})
+	}
+	t.Run("first deployment", func(t *testing.T) {
+		h := liveHostFixture(t)
+		t.Setenv("FORJ_TEST_SERVICES", "")
+		ctx := compose.WithDockerContext(t.Context(), "fixture")
+		current, err := (hostRecord{}).forUpdate(ctx, h.engine, h.project, []string{"app"})
+		if err != nil || current.Active.Project != "" || current.Previous.Project != "" {
+			t.Fatalf("empty host cannot accept first deployment: %+v, %v", current, err)
+		}
+	})
+	t.Run("inspection failure", func(t *testing.T) {
+		h := liveHostFixture(t)
+		t.Setenv("FORJ_TEST_INSPECT_FAIL", "yes")
+		ctx := compose.WithDockerContext(t.Context(), "fixture")
+		if _, err := h.record.forUpdate(ctx, h.engine, h.project, []string{"app"}); err == nil || !strings.Contains(err.Error(), "verify the release") {
+			t.Fatalf("failed Docker inspection accepted: %v", err)
+		}
+	})
+}
+
+// TestHostStatusUsesAuthoritativeRelease reports the host record from a
+// checkout with no generated descriptors and never exposes full build labels.
+func TestHostStatusUsesAuthoritativeRelease(t *testing.T) {
+	for _, mismatch := range []bool{false, true} {
+		name := "current"
+		if mismatch {
+			name = "different"
+		}
+		t.Run(name, func(t *testing.T) {
+			h := liveHostFixture(t)
+			previous := h.record.History.Active
+			priorBuild := strings.Repeat("d", 64)
+			previous.Manifest = strings.ReplaceAll(previous.Manifest, strings.Repeat("a", 64), priorBuild)
+			previous.ID = buildSetID(map[string]string{"app": priorBuild})
+			h.record.History.Previous = previous
+			writeFakeHost(t, h)
+			build := strings.Repeat("a", 64)
+			if mismatch {
+				build = strings.Repeat("c", 64)
+				t.Setenv("FORJ_TEST_SERVICES", `{"service":"app","state":"running","status":"Up (healthy)","build":"`+build+`"}`)
+			}
+			raw := testkit.CaptureStdout(t, func() {
+				if err := (&StatusCmd{Target: h.name, JSON: true}).Run(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			})
+			var status deploymentStatus
+			live := buildSetID(map[string]string{"app": build})
+			if err := json.Unmarshal([]byte(raw), &status); err != nil || status.LiveState != name || status.LiveRelease != live[:12] || status.Current.ID != h.record.History.Active.ID[:12] || strings.Contains(raw, build) {
+				t.Fatalf("unexpected host status: %s, %v", raw, err)
+			}
+			if status.RollbackAvailable == mismatch {
+				t.Fatalf("rollback availability does not match the live host: %s", raw)
+			}
+			output := testkit.CaptureStdout(t, func() {
+				if err := (&StatusCmd{Target: h.name}).Run(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if strings.Count(output, live[:12]) != 1 || !strings.Contains(output, "Previous") {
+				t.Fatalf("missing host release summary: %s", output)
+			}
+		})
+	}
+	t.Run("inspection failure", func(t *testing.T) {
+		h := liveHostFixture(t)
+		t.Setenv("FORJ_TEST_INSPECT_FAIL", "yes")
+		if err := (&StatusCmd{Target: h.name, JSON: true}).Run(t.Context()); err == nil {
+			t.Fatal("status ignored failed service inspection")
+		}
+	})
+}
+
+// TestHostRuntimeUsesVerifiedRelease keeps lifecycle commands inside the host
+// lock and restores production descriptors only from the authoritative record.
+func TestHostRuntimeUsesVerifiedRelease(t *testing.T) {
+	for _, operation := range []string{"start", "restart", "stop", "down"} {
+		t.Run(operation, func(t *testing.T) {
+			h := liveHostFixture(t)
+			ctx := compose.WithDockerContext(t.Context(), "fixture")
+			cmd, err := h.runtime(ctx, []string{operation}, io.Discard, true, true)
+			if cmd != nil || err != nil {
+				t.Fatalf("run host %s: %v", operation, err)
+			}
+			calls, err := os.ReadFile("changes")
+			if err != nil || !strings.HasSuffix(string(calls), " "+operation+"\n") {
+				t.Fatalf("missing Compose %s inside lock: %s, %v", operation, calls, err)
+			}
+			if h.work == nil {
+				t.Fatal("host descriptors were not materialized")
+			}
+			if _, err := os.Stat(h.work.dir); !os.IsNotExist(err) {
+				t.Fatalf("production inputs survived the command: %v", err)
+			}
+			if _, err := os.Stat("owner"); !os.IsNotExist(err) {
+				t.Fatalf("successful operation stranded host lock: %v", err)
+			}
+		})
+	}
+}
+
+// TestHostRuntimeRefusesUnrecordedServices blocks lifecycle writes when the
+// daemon's service labels no longer agree with its saved release record.
+func TestHostRuntimeRefusesUnrecordedServices(t *testing.T) {
+	for _, operation := range []string{"start", "restart", "stop", "down"} {
+		t.Run(operation, func(t *testing.T) {
+			h := liveHostFixture(t)
+			t.Setenv("FORJ_TEST_SERVICES", `{"service":"app","state":"running","build":"`+strings.Repeat("c", 64)+`"}`)
+			ctx := compose.WithDockerContext(t.Context(), "fixture")
+			cmd, err := h.runtime(ctx, []string{operation}, io.Discard, true, true)
+			if cmd != nil || err == nil || !strings.Contains(err.Error(), "host is running") {
+				t.Fatalf("unrecorded %s reached runtime: %v", operation, err)
+			}
+			if h.work != nil {
+				t.Fatal("unverified live state restored production inputs")
+			}
+			for _, path := range []string{"owner", "changes"} {
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Fatalf("failed operation left %s: %v", path, err)
+				}
+			}
+		})
+	}
+	t.Run("inspection failure", func(t *testing.T) {
+		h := liveHostFixture(t)
+		t.Setenv("FORJ_TEST_INSPECT_FAIL", "yes")
+		ctx := compose.WithDockerContext(t.Context(), "fixture")
+		if _, err := h.runtime(ctx, []string{"stop"}, io.Discard, true, true); err == nil || !strings.Contains(err.Error(), "proxy ps") {
+			t.Fatalf("failed service inspection accepted: %v", err)
+		}
+		if _, err := os.Stat("owner"); !os.IsNotExist(err) {
+			t.Fatalf("inspection failure stranded host lock: %v", err)
+		}
+	})
+}
+
+// TestHostLockReleasesAfterUnreadableRecord preserves serialization when the
+// host record cannot be read and permits retry after its integrity is restored.
+func TestHostLockReleasesAfterUnreadableRecord(t *testing.T) {
+	h := liveHostFixture(t)
+	if err := os.WriteFile("host.state", []byte("damaged record"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	recorded, err := readDeploymentHistory()
+	ctx := compose.WithDockerContext(t.Context(), "fixture")
+	unlock, err := h.lock(ctx)
+	if unlock != nil || err == nil {
+		t.Fatalf("accepted unreadable record: %v", err)
+	}
+	if _, err := os.Stat("owner"); !os.IsNotExist(err) {
+		t.Fatalf("unreadable record stranded host lock: %v", err)
+	}
+	writeFakeHost(t, h)
+	unlock, err = h.lock(ctx)
 	if err != nil {
+		t.Fatalf("could not retry after restoring host record: %v", err)
+	}
+	if err := unlock(); err != nil {
 		t.Fatal(err)
 	}
-	if err := next.writeDescriptors(); err != nil {
-		t.Fatal(err)
+}
+
+// TestHostRuntimeInspectionKeepsSecretsOnHost avoids restoring credentials or
+// loading development Compose files for read-only lifecycle inspections.
+func TestHostRuntimeInspectionKeepsSecretsOnHost(t *testing.T) {
+	for _, operation := range []string{"ps", "logs"} {
+		t.Run(operation, func(t *testing.T) {
+			h := liveHostFixture(t)
+			ctx := compose.WithDockerContext(t.Context(), "fixture")
+			cmd, err := h.runtime(ctx, []string{operation}, io.Discard, true, true)
+			if err != nil || cmd == nil {
+				t.Fatalf("inspect host release: %v", err)
+			}
+			input, err := io.ReadAll(cmd.Stdin)
+			if err != nil || string(input) != "services: {}\n" || h.work != nil {
+				t.Fatalf("inspection restored production inputs: %s, %v", input, err)
+			}
+			args := strings.Join(cmd.Args, " ")
+			if !strings.Contains(args, "--env-file "+os.DevNull+" --file - "+operation) {
+				t.Fatalf("inspection can load development Compose files: %s", args)
+			}
+			if _, err := os.Stat("owner"); !os.IsNotExist(err) {
+				t.Fatalf("read-only command acquired a host lock: %v", err)
+			}
+		})
 	}
-	if err := (&RollbackCmd{}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), live[:12]) {
-		t.Fatalf("adopted a live predecessor without local proof: %v", err)
-	}
-	if err := recorded.Previous.writeDescriptors(); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(releaseHistoryPath, "last-history"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(releaseHistoryPath, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := recorded.recordRollback(); err == nil || !strings.Contains(err.Error(), "retry forj deploy:rollback") {
-		t.Fatalf("expected a resumable history failure: %v", err)
-	}
-	if err := os.Remove(releaseHistoryPath); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename("last-history", releaseHistoryPath); err != nil {
-		t.Fatal(err)
-	}
-	text := testkit.CaptureStdout(t, func() {
-		if err := (&StatusCmd{}).Run(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	})
-	if !strings.Contains(text, "finish the interrupted rollback") || strings.Contains(text, "Manage ") {
-		t.Fatalf("wrong recovery command: %s", text)
-	}
-	previous := console.Default()
-	t.Cleanup(func() { console.SetDefault(previous) })
-	var report strings.Builder
-	console.SetDefault(console.New(console.Config{Stdout: &report}))
-	if err := (&RollbackCmd{}).Run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(report.String(), live[:12]) || strings.Contains(report.String(), next.ID[:12]) {
-		t.Fatalf("expected the restored release ID: %s", report.String())
-	}
-	saved, err := readDeploymentHistory()
-	if err != nil || saved.Active.ID != live || saved.Previous.ID != next.ID {
-		t.Fatalf("unexpected release history: %+v, %v", saved, err)
-	}
-	if _, err := os.Stat("unexpected"); !os.IsNotExist(err) {
-		t.Fatal("recovery tried to change the running service")
+}
+
+// TestPendingDeploymentRetry accepts a partial activation only when the
+// host record identifies every surviving replica by service and build.
+func TestPendingDeploymentRetry(t *testing.T) {
+	build := strings.Repeat("c", 64)
+	for _, tc := range []struct {
+		name                                       string
+		first, rollback, foreign, wrongOwner, want bool
+	}{
+		{name: "first readiness failure", first: true, want: true},
+		{name: "interrupted update", want: true},
+		{name: "rejected unrelated first release", first: true, foreign: true},
+		{name: "rejected unrelated update", foreign: true},
+		{name: "rejected different owner", wrongOwner: true},
+		{name: "rollback must use rollback recovery", rollback: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := liveHostFixture(t)
+			release := h.record.History.Active
+			release.Manifest = strings.ReplaceAll(release.Manifest, strings.Repeat("a", 64), build)
+			release.ID = buildSetID(map[string]string{"app": build})
+			if tc.wrongOwner {
+				release.Daemon = "other"
+			}
+			h.record.Pending = &pendingRelease{Release: release, Rollback: tc.rollback}
+			live := build
+			if tc.foreign {
+				live = strings.Repeat("d", 64)
+			}
+			rows := `{"service":"app","state":"restarting","build":"` + live + `"}`
+			if tc.first {
+				h.record.History = deploymentHistory{}
+			} else {
+				rows += "\n" + os.Getenv("FORJ_TEST_SERVICES")
+			}
+			t.Setenv("FORJ_TEST_SERVICES", rows)
+			ctx := compose.WithDockerContext(t.Context(), "fixture")
+			history, err := h.record.forUpdate(ctx, h.engine, h.project, []string{"app"})
+			if (err == nil) != tc.want || err == nil && history.Active.ID != h.record.History.Active.ID {
+				t.Fatalf("retry=%t, history=%s, error=%v", tc.want, history.Active.ID, err)
+			}
+		})
 	}
 }

@@ -276,3 +276,71 @@ func TestProtectedEnvironmentRejectsEmpty(t *testing.T) {
 		}
 	}
 }
+
+// TestReleaseInputs keeps deployment overrides tied to the host's saved settings
+// while preserving the operator's chosen Docker transport.
+func TestReleaseInputs(t *testing.T) {
+	t.Setenv("API_TOKEN", "developer-only")
+	t.Setenv("GITHUB_TOKEN", "runner-only")
+	t.Setenv("ADMIN_DB_HOST", "workstation")
+	t.Setenv("DOCKER_CONTEXT", "wrong-context")
+	t.Setenv("SSH_AUTH_SOCK", "/tmp/agent-test")
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	t.Setenv("DOCKER_AUTH_CONFIG", "runner-auth")
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".env")
+	if err := os.WriteFile(path, []byte("ADMIN_DB_HOST=host-db\nAPI_TOKEN=host-only\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	manifest := []byte(GeneratedHeader + "services:\n  app:\n    image: alpine\n    environment:\n      DB_HOST: " + FileValue("ADMIN_DB_HOST") + "\n")
+	inputs, err := ReleaseInputs(manifest, path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"API_TOKEN=", "GITHUB_TOKEN=", "DOCKER_CONTEXT=", "DOCKER_AUTH_CONFIG=", "ADMIN_DB_HOST=workstation"} {
+		for _, variable := range inputs.Env {
+			if strings.HasPrefix(variable, forbidden) {
+				t.Fatalf("release inherited %s", forbidden)
+			}
+		}
+	}
+	for _, want := range []string{"SSH_AUTH_SOCK=/tmp/agent-test", "DOCKER_CONFIG=" + os.Getenv("DOCKER_CONFIG"), "ADMIN_DB_HOST=host-db"} {
+		if !slices.Contains(inputs.Env, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	for _, variable := range []string{"PATH", "DOCKER_HOST", "COMPOSE_FILE", "API_TOKEN"} {
+		if _, err := ReleaseInputs([]byte(GeneratedHeader+FileValue(variable)), path, false); err == nil {
+			t.Errorf("accepted a client environment placeholder for %s", variable)
+		}
+	}
+	if err := exec.CommandContext(t.Context(), "docker", "compose", "version").Run(); err != nil {
+		t.Skip("Docker Compose unavailable")
+	}
+	override := []byte(`services:
+  app:
+    environment:
+      - API_TOKEN
+      - FROM_SAVED=${API_TOKEN}
+      - GITHUB_TOKEN
+`)
+	if err := os.WriteFile(filepath.Join(dir, "compose.override.yaml"), override, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "docker", "compose", "--project-name", "release-inputs", "--env-file", path, "-f", "-", "-f", "compose.override.yaml", "config", "--format", "json")
+	cmd.Dir, cmd.Env, cmd.Stdin = dir, inputs.Env, strings.NewReader(string(manifest))
+	output, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("resolve saved release: %v", err)
+	}
+	var config struct {
+		Services map[string]struct{ Environment map[string]string }
+	}
+	if err := json.Unmarshal(output, &config); err != nil {
+		t.Fatal(err)
+	}
+	env := config.Services["app"].Environment
+	if env["FROM_SAVED"] != "host-only" || env["API_TOKEN"] != "host-only" || env["GITHUB_TOKEN"] != "" || env["DB_HOST"] != "host-db" {
+		t.Fatal("Compose imported local variables instead of the host's release settings")
+	}
+}

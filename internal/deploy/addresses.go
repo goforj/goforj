@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"strconv"
 
@@ -17,9 +18,19 @@ func (s deploymentStack) addresses(ctx context.Context, args []string) (map[stri
 		return nil, nil, nil
 	}
 	cmd := compose.Docker(ctx, args, "compose", "--project-name", s.Name, "ps", "--format", "json")
-	cmd.Dir = deploymentDir
-	if len(s.Migrations) > 0 {
-		env, err := compose.FileEnvironment(filepath.Join(deploymentDir, "compose.yaml"), filepath.Join(deploymentDir, ".env"), len(args) > 0)
+	cmd.Dir = s.work.directory()
+	if s.work != nil {
+		manifest, err := os.ReadFile(filepath.Join(s.work.dir, "compose.yaml"))
+		if err != nil {
+			return nil, nil, err
+		}
+		inputs, err := compose.ReleaseInputs(manifest, filepath.Join(s.work.dir, ".env"), len(args) > 0)
+		if err != nil {
+			return nil, nil, err
+		}
+		cmd.Env = inputs.Env
+	} else if len(s.Migrations) > 0 {
+		env, err := compose.FileEnvironment(filepath.Join(s.work.directory(), "compose.yaml"), filepath.Join(s.work.directory(), ".env"), len(args) > 0)
 		if err != nil {
 			return nil, nil, err
 		}

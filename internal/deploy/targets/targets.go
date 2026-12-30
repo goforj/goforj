@@ -42,6 +42,8 @@ type Config struct {
 // these values with current configuration and Docker inspection before execution.
 type Selection struct {
 	Name    string `yaml:"name"`
+	Project string `yaml:"project"`
+	Binding string `yaml:"binding,omitempty"`
 	Host    string `yaml:"host,omitempty"`
 	Context string `yaml:"context,omitempty"`
 	Daemon  string `yaml:"daemon"`
@@ -50,6 +52,11 @@ type Selection struct {
 var targetName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 var contextName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 var domainLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+
+// ValidProject accepts the same project names as Docker Compose and Ingress.
+func ValidProject(name string) bool {
+	return len(name) <= 128 && targetName.MatchString(name)
+}
 
 // ValidateName keeps targets safe for Compose project names and filesystem paths.
 func ValidateName(name string) error {
@@ -411,6 +418,12 @@ func Select(s Selection) error {
 func validateSelection(s Selection) error {
 	if err := ValidateName(s.Name); err != nil {
 		return err
+	}
+	if s.Binding != "" && s.Binding != s.Name+".yml" {
+		return errors.New("active target has an invalid Compose binding")
+	}
+	if !ValidProject(s.Project) {
+		return errors.New("active target requires a valid Compose project")
 	}
 	if strings.TrimSpace(s.Daemon) == "" || strings.ContainsAny(s.Daemon, "\r\n\t ") {
 		return errors.New("active target requires an observed Docker daemon ID")

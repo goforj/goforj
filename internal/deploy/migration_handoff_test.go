@@ -165,7 +165,7 @@ esac`
 			}
 			history := deploymentHistory{Active: previous}
 			args := []string{"--host", "ssh://docker@fixture.test"}
-			err := history.deploy(t.Context(), args, &stack, next, false, runOnHost("docker@fixture.test", false))
+			err := history.deploy(t.Context(), args, &stack, next, false, (*releaseWork)(nil).runOnHost("docker@fixture.test", false))
 			data, readErr := os.ReadFile("steps")
 			if readErr != nil {
 				t.Fatal(readErr)

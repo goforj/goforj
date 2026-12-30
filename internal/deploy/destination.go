@@ -1,0 +1,225 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"goforj.dev/internal/compose"
+	"goforj.dev/internal/deploy/targets"
+	"goforj.dev/project"
+)
+
+// destination links a shared target to a specific Project. Only an operator's
+// selection includes a daemon pin. The repository never stores a personal choice.
+type destination struct {
+	name       string
+	project    string
+	module     string
+	shared     targets.Target
+	selected   targets.Selection
+	configured bool
+}
+
+// composeProject keeps four inputs consistent: the lock, volume, route and Compose stack.
+func composeProject(projectName, target string) (string, error) {
+	if err := targets.ValidateName(target); err != nil {
+		return "", err
+	}
+	name := strings.Trim(deploymentSeparators.ReplaceAllString(strings.ToLower(projectName), "-"), "-")
+	if name == "" {
+		return "", errors.New("use a Project name with at least one letter or digit")
+	}
+	if name[0] < 'a' || name[0] > 'z' {
+		name = "app-" + name
+	}
+	name += "-" + target
+	if len(name) > 128 {
+		return "", fmt.Errorf("deployment name %q exceeds the 128-character limit", name)
+	}
+	return name, nil
+}
+
+// activeTarget ignores developer preferences on CI runners. An invalid selection
+// must stop an interactive command before it could run against local services.
+func activeTarget() (targets.Selection, error) {
+	if os.Getenv("CI") != "" {
+		return targets.Selection{}, nil
+	}
+	return targets.Active()
+}
+
+// resolveDestination decides which target the deploy family means before any
+// host access. A missing explicit name cannot silently choose a different stack.
+func resolveDestination(requested string, bootstrap bool) (destination, error) {
+	if err := requireDeploymentProject(); err != nil {
+		return destination{}, err
+	}
+	config, err := targets.Load()
+	if err != nil {
+		return destination{}, err
+	}
+	var selected targets.Selection
+	if requested == "" {
+		selected, err = activeTarget()
+		if err != nil {
+			return destination{}, err
+		}
+		requested = selected.Name
+	}
+	if requested == "" {
+		switch len(config.Targets) {
+		case 0:
+			requested = "production"
+		case 1:
+			for name := range config.Targets {
+				requested = name
+			}
+		default:
+			return destination{}, errors.New("choose a deployment target with forj use NAME or pass --target NAME")
+		}
+	}
+	if err := targets.ValidateName(requested); err != nil {
+		return destination{}, err
+	}
+	shared, ok := config.Targets[requested]
+	if !ok {
+		if _, err := os.Lstat(filepath.Join("deploy", requested+".yml")); err == nil {
+			return destination{}, fmt.Errorf("deploy/%s.yml is a custom Compose binding. Run forj use %s deploy to apply those files", requested, requested)
+		} else if !os.IsNotExist(err) {
+			return destination{}, err
+		}
+		if !bootstrap || selected.Name != "" {
+			return destination{}, fmt.Errorf("no target %q in deploy.yaml. Run forj use to list targets or forj deploy --target %s --host USER@HOST to create it", requested, requested)
+		}
+	}
+	if selected.Name != "" && (selected.Host != shared.Host || selected.Context != shared.Context) {
+		return destination{}, fmt.Errorf("the destination for %s changed. Review deploy.yaml and run forj use %s again", requested, requested)
+	}
+	cfg, err := project.LoadProjectConfig()
+	if err != nil {
+		return destination{}, err
+	}
+	name, err := composeProject(cfg.ProjectName, requested)
+	if err != nil {
+		return destination{}, err
+	}
+	if selected.Name != "" && (selected.Binding != "" || selected.Project != name) {
+		return destination{}, fmt.Errorf("the Compose project for %s changed. Review the Project and run forj use %s again", requested, requested)
+	}
+	return destination{name: requested, project: name, module: cfg.GoModuleName, shared: shared, configured: ok, selected: selected}, nil
+}
+
+// transport fixes an explicit Docker context for the entire command, even
+// when the operator has DOCKER_HOST pointing at a different development daemon.
+func (d destination) transport(ctx context.Context) (context.Context, error) {
+	if d.shared.Context != "" {
+		return compose.WithDockerContext(ctx, d.shared.Context), nil
+	}
+	return pinDockerContext(ctx, d.shared.Host)
+}
+
+// label keeps remote operations visible without printing Docker credentials.
+func (d destination) label() string {
+	if d.shared.Context != "" {
+		return fmt.Sprintf("Docker context %q", d.shared.Context)
+	}
+	return targetLabel(d.shared.Host)
+}
+
+// inspect checks a saved daemon pin before opening its volume or running commands.
+func (d destination) inspect(ctx context.Context) (deploymentEngine, error) {
+	engine, err := (&Cmd{Host: d.shared.Host}).inspectDocker(ctx)
+	if err != nil {
+		return engine, err
+	}
+	if d.selected.Daemon != "" && d.selected.Daemon != engine.id {
+		return engine, fmt.Errorf("Docker daemon changed for %s on %s. Verify the host and run forj use %s again", d.name, d.label(), d.name)
+	}
+	return engine, nil
+}
+
+// target combines the published routing state with the selected connection.
+// Host-side routing wins for operations on already-running services.
+func (d destination) target(active deploymentRelease, withdrawn bool) deploymentTarget {
+	t := deploymentTarget{Host: d.shared.Host, Project: d.project, Domain: active.Domain, Ingress: active.Ingress, Publish: active.Publish}
+	if withdrawn {
+		t.Domain = ""
+	}
+	return t
+}
+
+// configure makes the shared file the default for a declared target. An
+// explicit host may supply an SSH username, never redirect a configured name.
+func (d *destination) configure(c *Cmd) error {
+	if c.Provision && c.Host == "" {
+		return errors.New("specify --host USER@HOST explicitly when using --provision")
+	}
+	if d.configured {
+		if c.Host != "" {
+			if d.shared.Host == "" || sshAddress(c.Host) != sshAddress(d.shared.Host) {
+				return fmt.Errorf("--host conflicts with target %s in deploy.yaml. Choose a different target or correct the destination", d.name)
+			}
+			d.shared.Host = c.Host
+		}
+		if c.Domain == "" {
+			c.Domain = d.shared.Domain
+		}
+		if c.Ingress == "" {
+			c.Ingress = d.shared.Ingress
+		}
+		if len(c.Publish) == 0 {
+			c.Publish = slices.Clone(d.shared.Publish)
+		}
+		c.Host = d.shared.Host
+	} else {
+		d.shared.Host = c.Host
+	}
+	return c.resolveTarget(deploymentTarget{})
+}
+
+// sshAddress excludes the personal login from a stable SSH destination.
+func sshAddress(host string) string {
+	if _, addr, ok := strings.Cut(host, "@"); ok {
+		return addr
+	}
+	return host
+}
+
+// remember saves a repeatable destination for a new target. A raw DOCKER_HOST
+// can contain private endpoint details, so never write it into a shared file.
+func (d destination) remember(ctx context.Context, c Cmd) error {
+	if d.configured || c.Revision != "" || os.Getenv("CI") != "" {
+		return nil
+	}
+	t := targets.Target{Host: c.Host, Domain: c.Domain, Ingress: c.Ingress, Publish: slices.Clone(c.Publish)}
+	if slices.Equal(t.Publish, []string{"none"}) {
+		t.Publish = nil
+	}
+	if t.Ingress == "loopback" {
+		t.Ingress = ""
+	}
+	if t.Host == "" {
+		t.Context = compose.DockerContext(ctx)
+		if t.Context == "" {
+			t.Context = os.Getenv("DOCKER_CONTEXT")
+		}
+		if t.Context == "" {
+			deploymentProgress.Infof("Using DOCKER_HOST for this deployment. Add a named Docker context or SSH host in deploy.yaml to share it.")
+			return nil
+		}
+	}
+	cfg, err := targets.Load()
+	if err != nil {
+		return err
+	}
+	if err := cfg.Save(d.name, t); err != nil {
+		return fmt.Errorf("save target in deploy.yaml: %w", err)
+	}
+	deploymentProgress.Infof("Saved %s in deploy.yaml. Review it before sharing it with your team.", d.name)
+	return nil
+}

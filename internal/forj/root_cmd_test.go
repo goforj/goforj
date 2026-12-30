@@ -27,13 +27,13 @@ func TestDeploymentCommandHelp(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 	for name, examples := range map[string][]string{
-		"use":             {"forj use production", "forj use production ps", "exit", "APP_ENV"},
+		"use":             {"forj use production", "forj ps", "forj use staging about", "forj use local"},
 		"deploy":          {"forj deploy --dry-run", "forj use --help", "forj use production --help", "--publish 9000:7000/udp", "choices: loopback, external", "forj deploy:unroute"},
 		"deploy:render":   {"forj deploy:render --arch amd64", "deploy/production", ".env", "run forj deploy.", "volume checks"},
 		"deploy:status":   {"forj deploy:status --json", "forj deploy:status --logs"},
 		"deploy:rollback": {"forj deploy:status", "migrations"},
 		"deploy:unroute":  {"FORJ_DOMAIN", "FORJ_INGRESS", "plain HTTP", "--publish none", "retry forj deploy:unroute"},
-		"deploy:ci":       {".github/workflows/forj-deploy.yml", "forj deploy:ci --on push", "FORJ_PRODUCTION_ENV"},
+		"deploy:ci":       {".github/workflows/forj-deploy.yml", "forj deploy:ci --on push", "deploy.yaml", "release history stay on the Docker host"},
 		"deploy:listen":   {"forj deploy:listen owner/shop", "FORJ_WEBHOOK_SECRET", "127.0.0.1:9417/deploy"},
 		"host:provision":  {"forj host:provision deploy@server.example.com --dry-run", "passwordless sudo", "just the Compose plugin", "without changing group membership"},
 	} {

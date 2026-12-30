@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"goforj.dev/internal/compose"
+	"goforj.dev/internal/deploy/targets"
 )
 
 // fixtureContainerID exercises the full Docker ID check before an App receives arguments.
@@ -56,6 +57,7 @@ func TestDeploymentLifecycleAppEscape(t *testing.T) {
 		prefix := "forj"
 		if len(selection) > 0 {
 			prefix += " use production"
+			selection = append(selection, "--no-interaction")
 		}
 		for _, op := range deploymentOperations {
 			if !strings.Contains(help.String(), prefix+" -- "+op.name+" --help") {
@@ -105,148 +107,95 @@ apps:
   admin: {service: staff, binary: /admin}
 `
 
-// TestSavedInspectionAfterRender keeps the deployed App reachable when the
-// next portable bundle drops it. Only Compose may read the saved manifest.
-func TestSavedInspectionAfterRender(t *testing.T) {
-	t.Setenv("DOCKER_CONTEXT", "fixture")
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX Docker fixture")
-	}
-	root := t.TempDir()
-	t.Chdir(root)
-	t.Setenv("PATH", root)
-	for _, dir := range []string{"deploy", filepath.Dir(releaseHistoryPath)} {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const manifest = "services: {staff: {image: admin}}\n"
-	release := deploymentRelease{Project: "shop-prod", Daemon: "prod", Manifest: manifest}
-	if err := (deploymentHistory{}).record(release); err != nil {
+// TestExplicitSourceCommandsStayLocal rejects source workflows before reading target configuration or contacting a host.
+func TestExplicitSourceCommandsStayLocal(t *testing.T) {
+	h := fakeHost(t, "")
+	if err := targets.Select(targets.Selection{Name: h.name, Project: h.project, Context: h.shared.Context, Daemon: h.engine.id}); err != nil {
 		t.Fatal(err)
 	}
-	const docker = `#!/bin/sh
-set -eu
-case "$1" in
-  info) echo prod;;
-  compose)
-    case "$*" in *"--file - --file production.yml "*) ;; *) exit 11;; esac
-    read -r line
-    test "$line" = 'services: {staff: {image: admin}}'
-    ;;
-  ps) echo '{"Project":"shop-prod","Service":"staff","State":"running","ID":"` + fixtureContainerID + `"}';;
-  exec) test "$*" = "exec -i ` + fixtureContainerID + ` /admin about"; read -r input; echo "$input";;
-  *) exit 12;;
-esac`
-	for path, data := range map[string]string{
-		"docker":                docker,
-		"deploy/production.yml": deploymentHeader + deploymentFixture,
-		"compose.yml":           "services: {api: {image: next}}\n",
+	if err := os.WriteFile("deploy.yaml", []byte("invalid: ["), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range [][]string{
+		{"build"}, {"dev"}, {"run"}, {"make:controller", "Reports"},
+		{"help", "build"}, {"build", "--help"}, {"--dev=false", "build"},
+		{"env:set", "NAME", "value"}, {"project:describe"}, {"resources:migrate"},
 	} {
-		if err := os.WriteFile(path, []byte(data), 0700); err != nil {
+		if cmd, handled, err := Dispatch(command, io.Discard); cmd != nil || handled || err != nil {
+			t.Errorf("persisted target captured local %q: cmd=%v, handled=%v, error=%v", command, cmd, handled, err)
+		}
+		for _, flags := range [][]string{nil, {"--no-interaction"}} {
+			args := append(append([]string{"use", "production"}, flags...), command...)
+			cmd, handled, err := Dispatch(args, io.Discard)
+			if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "runs locally") || !strings.Contains(err.Error(), "without use NAME") {
+				t.Errorf("%q: cmd=%v, handled=%v, error=%v", args, cmd, handled, err)
+			}
+		}
+	}
+	if calls, err := os.ReadFile("docker.log"); !os.IsNotExist(err) {
+		t.Fatalf("source commands contacted Docker: %q, %v", calls, err)
+	}
+}
+
+// TestExplicitAppOwnsSourceCommandNames preserves custom runtime commands behind an explicit App selector.
+func TestExplicitAppOwnsSourceCommandNames(t *testing.T) {
+	fakeHost(t, `
+"exec -i") echo selected-app;;
+`)
+	var out bytes.Buffer
+	cmd, handled, err := Dispatch([]string{"use", "production", "--no-interaction", "app", "build"}, &out)
+	if cmd != nil || !handled || err != nil || out.String() != "selected-app\n" {
+		t.Fatalf("explicit App command: cmd=%v, handled=%v, error=%v, output=%q", cmd, handled, err, out.String())
+	}
+	calls, err := os.ReadFile("docker.log")
+	if err != nil || !strings.Contains(string(calls), "exec -i "+strings.Repeat("b", 64)+" /app build") {
+		t.Fatalf("custom build did not reach the selected App: %q, %v", calls, err)
+	}
+}
+
+// TestHostInspectionDuringEdits keeps a deployed App observable while the
+// caller edits unrelated development files or renders a portable bundle.
+func TestHostInspectionDuringEdits(t *testing.T) {
+	h := fakeHost(t, `
+"ps -a") echo '{"project":"shop-production","id":"BBBB","service":"staff","state":"running","build":"AAAA"}';;
+"exec -i") read -r input; echo "$input";;
+`)
+	h.record.History.Active.Binding += "  admin: {service: staff, binary: /admin}\n"
+	h.record.Override = []byte("services:\n  staff:\n    environment: {CUSTOM: saved}\n")
+	writeFakeHost(t, h)
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"compose.yaml", ".env", deploymentDir + "/compose.override.yaml", deploymentDir + "/.env", deploymentDir + "/forj.deploy.yml"} {
+		if err := os.WriteFile(path, []byte("invalid: ["), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, args := range [][]string{{"ps", "staff"}, {"logs", "staff"}, {"admin", "about"}} {
+	t.Setenv("DOCKER_HOST", "ssh://unrelated")
+	for _, args := range [][]string{{"ps", "--all"}, {"logs", "staff"}, {"admin", "about"}} {
 		cmd, handled, err := Dispatch(append([]string{"use", "production"}, args...), io.Discard)
 		if err != nil || !handled || cmd == nil {
 			t.Fatalf("%v: handled=%v, cmd=%v, error=%v", args, handled, cmd, err)
 		}
 		if args[0] == "admin" {
-			if cmd.Stdin != nil {
-				t.Fatal("Compose consumed the App's input")
+			if cmd.Stdin != nil || strings.Join(cmd.Args[1:], " ") != "--context fixture exec -i "+strings.Repeat("b", 64)+" /admin about" {
+				t.Fatalf("App did not receive its own command and stdin: %v", cmd.Args)
 			}
 			cmd.Stdin = strings.NewReader("user input\n")
-		}
-		if out, err := cmd.Output(); err != nil || args[0] == "admin" && string(out) != "user input\n" {
-			t.Errorf("%v: output=%q, error=%v", args, out, err)
-		}
-	}
-}
-
-// TestSavedInspectionDuringEdits keeps a healthy deployment observable while
-// the operator replaces production settings or edits a Compose override.
-func TestSavedInspectionDuringEdits(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX Docker fixture")
-	}
-	root := t.TempDir()
-	t.Chdir(root)
-	t.Setenv("PATH", root)
-	t.Setenv("DOCKER_HOST", "tcp://unrelated")
-	for _, dir := range []string{deploymentDir, filepath.Dir(releaseHistoryPath)} {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const docker = `#!/bin/sh
-set -eu
-test -z "${DOCKER_HOST:-}"
-test "$1 $2" = "--host ssh://deploy@host"
-shift 2
-case "$*" in
-  "info --format {{.ID}}") echo prod;;
-  "ps -a --filter label=com.docker.compose.project=shop "*"--no-trunc --filter label=com.docker.compose.service=app")
-    echo '{"Project":"shop","Service":"app","State":"running","ID":"` + fixtureContainerID + `"}';;
-  *) exit 11;;
-esac`
-	write := func(path, data string) {
-		t.Helper()
-		if err := os.WriteFile(path, []byte(data), 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("docker", docker)
-	write(deploymentDir+"/.env", "DB_HOST=db\n")
-	write(deploymentDir+"/compose.override.yaml", "services: {}\n")
-	stack := newDeploymentStack("shop")
-	stack.Apps["app"] = map[string]string{"service": "app", "binary": "/app"}
-	stack.Migrations = []string{"migrate_app"}
-	if err := stack.bindSource("deploy@host"); err != nil {
-		t.Fatal(err)
-	}
-	inputs, err := releaseInputs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	release := deploymentRelease{Project: "shop", Daemon: "prod", Inputs: inputs, Manifest: deploymentHeader + "DB_HOST: " + compose.FileValue("DB_HOST")}
-	if err := (deploymentHistory{}).record(release); err != nil {
-		t.Fatal(err)
-	}
-	cmd, handled, err := Dispatch([]string{"use", "production", "ps"}, io.Discard)
-	if err != nil || !handled || cmd == nil {
-		t.Fatalf("ps: handled=%v, cmd=%v, error=%v", handled, cmd, err)
-	}
-	if cmd.Stdin == nil || !strings.Contains(strings.Join(cmd.Args, " "), "--file - --file "+deploymentDir+"/compose.override.yaml") {
-		t.Fatalf("matching inputs lost Compose service validation: %v", cmd.Args)
-	}
-	check := func() {
-		t.Helper()
-		for _, args := range [][]string{{"ps", "--all"}, {"logs", "companion"}, {"about"}} {
-			cmd, handled, err := Dispatch(append([]string{"use", "production"}, args...), io.Discard)
-			if err != nil || !handled || cmd == nil {
-				t.Fatalf("%v: handled=%v, cmd=%v, error=%v", args, handled, cmd, err)
+			if out, err := cmd.Output(); err != nil || string(out) != "user input\n" {
+				t.Fatalf("App input %q, %v", out, err)
 			}
-			want := "compose --project-name shop --env-file /dev/null " + strings.Join(args, " ")
-			if args[0] == "about" {
-				want = "exec -i " + fixtureContainerID + " /app about"
-			}
-			if cmd.Stdin != nil || strings.Join(cmd.Args[1:], " ") != "--host ssh://deploy@host "+want {
-				t.Errorf("%v read local configuration: %v", args, cmd.Args)
-			}
+			continue
+		}
+		want := "--context fixture compose --project-name shop-production --env-file " + os.DevNull + " --file - " + strings.Join(args, " ")
+		if cmd.Stdin == nil || strings.Join(cmd.Args[1:], " ") != want {
+			t.Fatalf("read local files: %v", cmd.Args)
+		}
+		manifest, err := io.ReadAll(cmd.Stdin)
+		if err != nil || string(manifest) != "services:\n    app:\n        image: scratch\n    staff:\n        image: scratch\n" {
+			t.Fatalf("unexpected Compose input %q: %v", manifest, err)
 		}
 	}
-	write(deploymentDir+"/compose.override.yaml", "services: [")
-	check()
-	if err := os.Remove(deploymentDir + "/compose.override.yaml"); err != nil {
-		t.Fatal(err)
-	}
-	check()
-	write(deploymentDir+"/compose.override.yaml", "services: {}\n")
-	if err := os.Remove(deploymentDir + "/.env"); err != nil {
-		t.Fatal(err)
-	}
-	check()
 }
 
 // TestDeploymentSelection confines automatic routing to a bound directory.
@@ -262,7 +211,7 @@ func TestDeploymentSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("COMPOSE_PROFILES", "unrelated")
-	cmd, _, err := Dispatch([]string{"use", "prod", "deploy"}, io.Discard)
+	cmd, _, err := Dispatch([]string{"use", "prod", "--no-interaction", "deploy"}, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,60 +294,28 @@ func TestReadyContainer(t *testing.T) {
 	}
 }
 
-// TestSavedAppSnapshot keeps writes on the saved release while allowing inspection of a newer one.
-func TestSavedAppSnapshot(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX Docker fixture")
-	}
-	root := t.TempDir()
-	t.Chdir(root)
-	t.Setenv("PATH", root)
-	t.Setenv("DOCKER_CONTEXT", "fixture")
-	if err := os.Mkdir("deploy", 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile("deploy/production.yml", []byte(deploymentHeader+deploymentFixture), 0600); err != nil {
-		t.Fatal(err)
-	}
-	const docker = `#!/bin/sh
-case "$1" in
-  info) echo lab ;;
-  ps)
-    printf '%s\n' "$*" >>queries
-    printf '{"project":"shop-prod","service":"api","state":"running","id":"` + fixtureContainerID + `","build":"%s"}\n' "$BUILD"
-    printf '{"project":"shop-prod","service":"staff","state":"running","build":"%s"}\n' "$STAFF"
-    ;;
-  *) exit 1 ;;
-esac`
-	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
-		t.Fatal(err)
-	}
-	write := []string{"use", "production", "migrate"}
-	if cmd, _, err := Dispatch(write, io.Discard); cmd != nil || err == nil || !strings.Contains(err.Error(), "no matching release") {
-		t.Fatalf("write without a release: %v, %v", cmd, err)
-	}
-	build := strings.Repeat("b", 64)
-	if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
-		t.Fatal(err)
-	}
-	release := deploymentRelease{Project: "shop-prod", Daemon: "lab", Apps: []string{"api", "staff"}, ID: buildSetID(map[string]string{"api": build, "staff": build})}
-	if err := (deploymentHistory{}).record(release); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("BUILD", build)
-	t.Setenv("STAFF", strings.Repeat("c", 64))
+// TestHostAppSnapshot uses one live service snapshot for a write and keeps
+// inspection available if a different build is already running.
+func TestHostAppSnapshot(t *testing.T) {
+	fakeHost(t, `
+"ps -a") echo '{"project":"shop-production","id":"BBBB","service":"app","state":"running","build":"'"$BUILD"'"}';;
+"exec -i") test -f owner; echo "$*" >changes;;
+`)
+	write := []string{"use", "production", "--no-interaction", "migrate"}
+	t.Setenv("BUILD", strings.Repeat("c", 64))
 	if cmd, _, err := Dispatch(write, io.Discard); cmd != nil || err == nil || !strings.Contains(err.Error(), "host is running") {
 		t.Fatalf("stale write: %v, %v", cmd, err)
 	}
 	if cmd, _, err := Dispatch([]string{"use", "production", "about"}, io.Discard); err != nil || cmd == nil {
 		t.Fatalf("inspect newer release: %v, %v", cmd, err)
 	}
-	t.Setenv("STAFF", build)
-	cmd, _, err := Dispatch(write, io.Discard)
-	if err != nil || cmd == nil || !reflect.DeepEqual(cmd.Args[1:], []string{"exec", "-i", fixtureContainerID, "/app", "migrate"}) {
-		t.Fatalf("write to current release: %v, %v", cmd, err)
+	t.Setenv("BUILD", strings.Repeat("a", 64))
+	cmd, handled, err := Dispatch(write, io.Discard)
+	changes, readErr := os.ReadFile("changes")
+	if !handled || err != nil || cmd != nil || readErr != nil || string(changes) != "exec -i "+strings.Repeat("b", 64)+" /app migrate\n" {
+		t.Fatalf("write to current release: %v, %v, %v, %s", cmd, err, readErr, changes)
 	}
-	queries, err := os.ReadFile("queries")
+	queries, err := os.ReadFile("docker.log")
 	if err != nil || strings.Count(string(queries), "--no-trunc") != 3 || strings.Count(string(queries), "--filter label=com.docker.compose.service=") != 1 {
 		t.Fatalf("expected one snapshot per command, filtered only for about: %s, %v", queries, err)
 	}
@@ -503,7 +420,7 @@ func TestDeploymentAppHelpDispatch(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(fixtureAppDocker), 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, selection := range [][]string{nil, {"use", "production"}} {
+	for _, selection := range [][]string{nil, {"use", "production", "--no-interaction"}} {
 		for _, tc := range []struct {
 			args, want []string
 			exampleApp string

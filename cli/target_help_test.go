@@ -1,0 +1,99 @@
+package cli
+
+import (
+	"bytes"
+	"slices"
+	"strings"
+	"testing"
+
+	"goforj.dev/command"
+	"goforj.dev/internal/cmd"
+	"goforj.dev/internal/deploy/targets"
+)
+
+// TestTargetHelp reads the private selection with no Docker executable available.
+func TestTargetHelp(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	var out bytes.Buffer
+	if printTargetHelp(&out) || !strings.Contains(out.String(), "Current target: local") {
+		t.Fatalf("unexpected local help: %s", out.String())
+	}
+	if err := targets.Select(targets.Selection{Name: "production", Project: "shop-production", Host: "private-user@private-host", Daemon: "private-daemon"}); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if !printTargetHelp(&out) {
+		t.Fatal("active target was not reported")
+	}
+	for _, want := range []string{"Current target: production", "Always local:", "make:*", "route:list", "forj use local", "deploy:rollback use the selected target", "--target NAME"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("help missing %q: %s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "private-") {
+		t.Fatalf("help disclosed transport details: %s", out.String())
+	}
+}
+
+// TestTargetHelpInvalidSelection avoids misrepresenting an unreadable selection as local.
+func TestTargetHelpInvalidSelection(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("FORJ_CONFIG_DIR", "relative")
+	var out bytes.Buffer
+	if !printTargetHelp(&out) || !strings.Contains(out.String(), "Current target: unavailable") {
+		t.Fatalf("unexpected help: %s", out.String())
+	}
+}
+
+// TestActiveTargetCompletions keeps runtime operations and local App generators visible together.
+func TestActiveTargetCompletions(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	writeSourceApp(t, "admin")
+	writeDiscoveryFile(t, "go.mod", "module example.com/sample\n")
+	writeDiscoveryFile(t, "deploy.yaml", "targets:\n  production:\n    host: operator@example.com\n")
+	writeDiscoveryFile(t, "app/admin/root.go", "package admin\nimport (\"goforj.dev/command\"; \"goforj.dev/makecmd\")\ntype RootCmd struct{ Make makecmd.ControllerCmd; PS PSCmd }; func (r *RootCmd) CommandList() []command.Definition { return []command.Definition{&r.Make, &r.PS} }; type PSCmd struct{ Custom bool `help:\"App flag\"` }; func (*PSCmd) Signature() string { return `name:\"ps\" help:\"Inspect App state\"` }")
+	if err := targets.Select(targets.Selection{Name: "production", Project: "shop-production", Host: "operator@example.com", Daemon: "test-daemon"}); err != nil {
+		t.Fatal(err)
+	}
+	root := &cmd.RootCmd{}
+	app := command.New("goforj")
+	app.Root(&root.RootCmd)
+	app.Add(root.CommandList()...)
+	model, err := app.Describe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := cliNativeCommandNames
+	cliNativeCommandNames = nativeCommandNames(&model)
+	t.Cleanup(func() { cliNativeCommandNames = previous })
+	for _, test := range []struct {
+		words []string
+		want  string
+	}{
+		{[]string{"lo"}, "logs"},
+		{[]string{"a"}, "about"},
+		{[]string{"env:"}, "env:init"},
+		{[]string{"admin", "make:"}, "make:controller"},
+		{[]string{"admin", "ps", "--c"}, "--custom"},
+		{[]string{"logs", "--t"}, "--tail"},
+		{[]string{"ps", "--a"}, "--all"},
+		{[]string{"use", "production", "logs", "--t"}, "--tail"},
+		{[]string{"use", "production", "--no-interaction", "r"}, "restart"},
+	} {
+		if got := completions(&model, test.words, true); !slices.Contains(got, test.want) {
+			t.Errorf("completions(%q) = %q, missing %q", test.words, got, test.want)
+		}
+	}
+	out := captureStdout(t, func() {
+		if !printSourceHelp([]string{"admin", "ps", "--help"}) {
+			t.Fatal("App-owned ps help was not handled from source")
+		}
+	})
+	if !strings.Contains(out, "--custom") || strings.Contains(out, "--all") {
+		t.Fatalf("scoped help used the framework command: %s", out)
+	}
+}

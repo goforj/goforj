@@ -74,7 +74,7 @@ func testDeploymentRevision(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	check(rev, "")
-	for _, file := range []string{deploymentDir + "/compose.override.yaml", "other/deploy/production/.gitignore"} {
+	for _, file := range []string{"deploy.yaml", "deploy/production.yml", deploymentDir + "/.env.example", deploymentDir + "/compose.override.yaml", "other/deploy/production/.gitignore"} {
 		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -186,11 +186,11 @@ func TestDeploymentBuildSource(t *testing.T) {
 	worktrees := git("worktree", "list", "--porcelain")
 	stack := newDeploymentStack("shop")
 	plan := deploymentPlan{deploymentStack: &stack}
-	if err := plan.build(ctx, "amd64", rev); err == nil || !strings.Contains(err.Error(), ".env.example is missing") {
-		t.Fatalf("expected missing build environment: %v", err)
+	if err := plan.build(ctx, "amd64", rev); err != nil {
+		t.Fatalf("an isolated build must not require local runtime secrets: %v", err)
 	}
 	if git("worktree", "list", "--porcelain") != worktrees {
-		t.Fatal("failed environment initialization left a build checkout behind")
+		t.Fatal("release packaging left a build checkout behind")
 	}
 	source, cleanup, err := deploymentBuildSource(ctx, rev)
 	if err != nil {

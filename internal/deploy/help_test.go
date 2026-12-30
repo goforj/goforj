@@ -4,85 +4,120 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"goforj.dev/internal/compose"
+	"goforj.dev/internal/deploy/targets"
 )
 
-// TestDeploymentOfflineHelp checks the exact commands users can run in both deployment contexts.
-func TestDeploymentOfflineHelp(t *testing.T) {
+// setupManagedHelp isolates shared target metadata from Docker and user selections.
+func setupManagedHelp(t *testing.T) {
+	t.Helper()
 	t.Chdir(t.TempDir())
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
 	t.Setenv("PATH", t.TempDir())
-	if err := os.Mkdir("deploy", 0700); err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range []string{"forj.deploy.yml", "deploy/production.yml"} {
-		if err := os.WriteFile(file, []byte(compose.GeneratedHeader+deploymentFixture+"host: ops@host\nmigrations: [migrate_app]\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, tc := range []struct {
-		args []string
-		want []string
-	}{
-		{nil, []string{"ops@host", "shop-prod", "forj about", "forj app --help", "forj admin --help", "forj logs -f", "forj deploy to run migrations"}},
-		{[]string{"--help"}, []string{"ops@host", "forj COMMAND", "ps", "down"}},
-		{[]string{"use", "production", "--help"}, []string{"forj use production about", "forj use production admin --help"}},
-		{[]string{"use", "production", "-h"}, []string{"forj use production logs -f", "Run forj deploy from the Project root", "forj deploy:status"}},
-		{[]string{"use", "production", "up", "--help"}, []string{"After a portable render", "uses the saved release"}},
-		{[]string{"use", "production", "deploy", "--help"}, []string{"Run forj deploy from the Project root", "ship source changes"}},
-		{[]string{"help", "ps"}, []string{"forj ps [--all]", "--format json"}},
-		{[]string{"use", "production", "logs", "--help"}, []string{"forj use production logs", "--tail", "--since"}},
-		{[]string{"use", "production", "down", "--help"}, []string{"keep named volumes", "without confirmation", "open a console with forj use production"}},
-		{[]string{"deploy", "-h"}, []string{"forj deploy to run migrations"}},
-		{[]string{"up", "--help"}, []string{"--wait-timeout", "forj deploy to run migrations"}},
+	t.Setenv("CI", "")
+	t.Setenv("DOCKER_HOST", "unix:///private-development.sock")
+	t.Setenv("DOCKER_CONTEXT", "development")
+	for path, body := range map[string]string{
+		".goforj.yml": "project_name: Shop\nmodule_name: example.com/shop\n",
+		"deploy.yaml": "targets:\n  qa-eu:\n    context: fixture\n  staging:\n    host: ops@staging\n",
 	} {
-		var out strings.Builder
-		cmd, handled, err := Dispatch(tc.args, &out)
-		if err != nil || cmd != nil || !handled {
-			t.Fatalf("%v: handled=%v command=%v error=%v", tc.args, handled, cmd, err)
-		}
-		for _, want := range tc.want {
-			if !strings.Contains(out.String(), want) {
-				t.Errorf("%v missing %q in %s", tc.args, want, out.String())
-			}
-		}
-		if len(tc.args) == 3 && tc.args[2] == "-h" && (strings.Contains(out.String(), "  deploy ") || strings.Contains(out.String(), "portable render")) {
-			t.Fatalf("scoped help mixes the saved bundle with source deployment: %s", out.String())
-		}
-	}
-	if err := os.WriteFile("compose.yml", []byte(compose.GeneratedHeader+"services: {}\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"app", "--help"}, {"admin", "--help"}, {"about", "--help"}} {
-		if _, handled, err := Dispatch(args, io.Discard); !handled || err == nil || !strings.Contains(err.Error(), "list ") {
-			t.Errorf("App help should use Docker: %q %v", args, err)
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
 
-// TestDeploymentHints keeps suggestions specific to the caller's context without changing App argv.
-func TestDeploymentHints(t *testing.T) {
-	t.Chdir(t.TempDir())
-	if err := os.Mkdir("deploy", 0700); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"production", "qa-eu"} {
-		if err := os.WriteFile("deploy/"+name+".yml", []byte(deploymentFixture), 0600); err != nil {
-			t.Fatal(err)
+// TestManagedTargetHelpOffline uses shared metadata even before any local deployment files exist.
+func TestManagedTargetHelpOffline(t *testing.T) {
+	setupManagedHelp(t)
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"use", "qa-eu", "--help"}, []string{`Docker context "fixture"`, "shop-qa-eu", "forj use qa-eu COMMAND", "forj use qa-eu APP --help", "forj use qa-eu --no-interaction COMMAND"}},
+		{[]string{"use", "staging", "logs", "--help"}, []string{"ops@staging", "forj use staging logs", "--tail", "--since"}},
+		{[]string{"use", "qa-eu", "help", "down"}, []string{"forj use qa-eu down", "keep named volumes", "--no-interaction"}},
+		{[]string{"use", "qa-eu", "up", "-h"}, []string{"Start the saved release", "forj deploy --target qa-eu from the Project root"}},
+	} {
+		var out strings.Builder
+		cmd, handled, err := Dispatch(tc.args, &out)
+		if cmd != nil || !handled || err != nil {
+			t.Fatalf("%v: %v, %v, %v", tc.args, cmd, handled, err)
 		}
-		for _, op := range []string{"deploy:status", "deploy:rollback", "deploy:unroute"} {
-			if got := Hint([]string{"use", name, op}, true); got != "Run forj use "+name+" ps to inspect this Compose project." {
-				t.Fatalf("hint for %s on %s left the selected target: %s", op, name, got)
+		for _, want := range tc.want {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%v missing %q: %s", tc.args, want, out.String())
+			}
+		}
+		for _, stale := range []string{"console", "type exit", "portable render", "private-development", "  deploy "} {
+			if strings.Contains(out.String(), stale) {
+				t.Errorf("obsolete help %q: %s", stale, out.String())
 			}
 		}
 	}
-	if err := os.WriteFile("deploy/production.yml", []byte(compose.GeneratedHeader+deploymentFixture), 0600); err != nil {
+	if err := targets.Select(targets.Selection{Name: "qa-eu", Project: "shop-qa-eu", Context: "fixture", Daemon: "saved"}); err != nil {
 		t.Fatal(err)
 	}
+	var out strings.Builder
+	cmd, handled, err := Dispatch([]string{"logs", "--help"}, &out)
+	if cmd != nil || !handled || err != nil || !strings.Contains(out.String(), "forj logs") || !strings.Contains(out.String(), `Docker context "fixture"`) {
+		t.Fatalf("selected help: %v, %v, %v, %s", cmd, handled, err, out.String())
+	}
+}
+
+// TestManagedTargetCompletionsOffline suggests host-independent lifecycle syntax for shared targets.
+func TestManagedTargetCompletionsOffline(t *testing.T) {
+	setupManagedHelp(t)
+	for _, tc := range []struct {
+		args []string
+		want []string
+		omit []string
+	}{
+		{[]string{"use"}, []string{"qa-eu", "staging", "local", "--help"}, nil},
+		{[]string{"use", "qa-eu"}, []string{"ps", "logs", "down", "--no-interaction"}, []string{"deploy"}},
+		{[]string{"use", "qa-eu", "logs"}, []string{"--tail", "--since", "-f"}, nil},
+		{[]string{"use", "qa-eu", "--no-interaction"}, []string{"restart", "stop"}, []string{"--no-interaction", "deploy"}},
+		{[]string{"use", "qa-eu", "ps", "--all"}, []string{"--format", "--quiet"}, []string{"--all", "-a"}},
+	} {
+		got, handled := Completions(tc.args)
+		if !handled {
+			t.Fatalf("completion fell through: %v", tc.args)
+		}
+		for _, want := range tc.want {
+			if !slices.Contains(got, want) {
+				t.Errorf("%v missing %q: %v", tc.args, want, got)
+			}
+		}
+		for _, omit := range tc.omit {
+			if slices.Contains(got, omit) {
+				t.Errorf("%v included %q: %v", tc.args, omit, got)
+			}
+		}
+	}
+	if err := targets.Select(targets.Selection{Name: "qa-eu", Project: "shop-qa-eu", Context: "fixture", Daemon: "saved"}); err != nil {
+		t.Fatal(err)
+	}
+	got, handled := Completions([]string{"logs"})
+	if !handled || !slices.Contains(got, "--tail") {
+		t.Fatalf("selected completion: %v, %v", got, handled)
+	}
+	for _, args := range [][]string{nil, {"build"}, {"make:controller"}} {
+		if _, handled := Completions(args); handled {
+			t.Errorf("source completion intercepted: %v", args)
+		}
+	}
+	if got, handled := Completions([]string{"use", "missing"}); !handled || len(got) != 0 {
+		t.Fatalf("missing target completion: %v, %v", got, handled)
+	}
+}
+
+// TestDeploymentHints preserves the selected name and never invents a production target.
+func TestDeploymentHints(t *testing.T) {
+	setupManagedHelp(t)
 	for _, tc := range []struct {
 		args  string
 		bound bool
@@ -90,28 +125,46 @@ func TestDeploymentHints(t *testing.T) {
 	}{
 		{"", false, ""},
 		{"deploy status", false, "Run forj deploy:status"},
-		{"deploy rollback", false, "Run forj deploy:rollback"},
-		{"deploy logs", false, "Run forj use production logs -f"},
-		{"use production status", true, "Run forj use production ps to inspect services."},
+		{"deploy logs", false, "Choose a target with forj use NAME, then run forj logs -f. Run forj use to list targets."},
+		{"deploy:log", false, "Choose a target with forj use NAME, then run forj logs -f. Run forj use to list targets."},
 		{"use qa-eu status", true, "Run forj use qa-eu ps to inspect services."},
-		{"status", true, "Run forj ps to inspect services."},
-		{"status", false, ""},
-		{"deploy:log", false, "Run forj use production logs -f"},
-		{"deploy:logs", true, "Run forj logs -f"},
-		{"use staging deploy:logs", true, "Run forj use staging logs -f"},
-		{"use production deploy:status", true, "Run forj deploy:status from the Project root."},
-		{"use production deploy:rollback", true, "Run forj deploy:rollback from the Project root in the checkout that deployed this release."},
-		{"deploy:unroute", true, "Run forj deploy:unroute from the Project root in the checkout that deployed this release."},
+		{"use qa-eu deploy:status", true, "Run forj deploy:status --target qa-eu from the Project root."},
+		{"use staging deploy:rollback", true, "Run forj deploy:rollback --target staging from the Project root."},
+		{"use staging deploy:unroute", true, "Run forj deploy:unroute --target staging from the Project root."},
+		{"use custom deploy:status", true, "Run forj use custom ps to inspect this Compose project."},
+		{"use qa-eu deploy:logs", true, "Run forj use qa-eu logs -f"},
+		{"use qa-eu migrate:status", true, "Preview pending migrations with forj use qa-eu migrate --dry-run"},
 		{"deploy:ci", true, "Run forj deploy:ci --help from the Project root."},
-		{"use production deploy:listen", true, "Run forj deploy:listen --help from the Project root."},
-		{"deploy:status", true, "Run forj ps here. Release history lives in the deploying checkout."},
-		{"use production migrate:status", true, "Preview pending migrations with forj use production migrate --dry-run"},
-		{"use production admin custom", true, ""},
-		{"deploy --host", false, ""},
-		{"deploy:status", false, ""},
+		{"use qa-eu admin custom", true, ""},
 	} {
 		if got := Hint(strings.Fields(tc.args), tc.bound); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.args, got, tc.want)
+			t.Errorf("%s: %q; want %q", tc.args, got, tc.want)
+		}
+	}
+	if err := targets.Select(targets.Selection{Name: "qa-eu", Project: "shop-qa-eu", Context: "fixture", Daemon: "saved"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Hint([]string{"deploy:logs"}, false); got != "Run forj logs -f" {
+		t.Fatal(got)
+	}
+	if got := Hint([]string{"deploy:status"}, true); !strings.Contains(got, "--target qa-eu") {
+		t.Fatal(got)
+	}
+}
+
+// TestPortableHelpOffline keeps bundle-specific guidance independent of any Project target.
+func TestPortableHelpOffline(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	if err := os.WriteFile("forj.deploy.yml", []byte(compose.GeneratedHeader+strings.Replace(deploymentFixture, "[compose.yml, production.yml]", "[compose.yaml]", 1)+"migrations: [migrate_app]\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{nil, {"--help"}, {"help", "up"}, {"deploy", "--help"}} {
+		var out strings.Builder
+		cmd, handled, err := Dispatch(args, &out)
+		if cmd != nil || !handled || err != nil || !strings.Contains(out.String(), "forj deploy here") || !strings.Contains(out.String(), "forj deploy to run migrations") {
+			t.Fatalf("portable help %v: %v, %v, %v, %s", args, cmd, handled, err, out.String())
 		}
 	}
 }
@@ -145,65 +198,6 @@ func TestDeploymentHelpTarget(t *testing.T) {
 				t.Errorf("%v expected %q, got %q (%v)", args, tc.want, out.String(), err)
 			}
 		}
-	}
-}
-
-// TestConsoleHelp leads with commands that work at the current prompt.
-func TestConsoleHelp(t *testing.T) {
-	d := selectedDeployment{saved: true}
-	for operation, first := range map[string]string{
-		"":       "Commands\n",
-		"up":     "up [SERVICE...]",
-		"deploy": "up uses the saved release.",
-		"logs":   "logs [SERVICE...]",
-	} {
-		var out strings.Builder
-		if err := d.help(&out, operation); err != nil {
-			t.Fatal(err)
-		}
-		got := out.String()
-		if !strings.HasPrefix(got, first) || strings.Contains(got, "portable render") ||
-			strings.Contains(got, "type exit and run forj deploy") != (operation != "logs") ||
-			strings.Contains(got, "the saved release") != (operation != "logs") {
-			t.Errorf("console help for %q: %s", operation, got)
-		}
-	}
-}
-
-// TestDeploymentHelpSelection protects source help and gives recovery steps when a binding is missing.
-func TestDeploymentHelpSelection(t *testing.T) {
-	t.Chdir(t.TempDir())
-	for _, args := range [][]string{nil, {"--help"}, {"about"}, {"--version"}, {"completion"}} {
-		if cmd, handled, err := Dispatch(args, io.Discard); cmd != nil || handled || err != nil {
-			t.Errorf("captured unbound %v: %v", args, err)
-		}
-	}
-	for name, hint := range map[string]string{"production": "forj deploy --dry-run", "staging": "forj use to list targets"} {
-		if _, handled, err := Dispatch([]string{"use", name, "about"}, io.Discard); !handled || err == nil || !strings.Contains(err.Error(), hint) {
-			t.Errorf("missing %s: %v", name, err)
-		}
-	}
-	if err := os.Mkdir("deploy", 0700); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"qa", "production"} {
-		if err := os.WriteFile("deploy/"+name+".yml", []byte(deploymentFixture), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cmd, handled, err := Dispatch([]string{"use", "prod", "down"}, io.Discard)
-	if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "deploy/prod.yml") ||
-		!strings.Contains(err.Error(), "production, qa") || strings.Contains(err.Error(), "down") {
-		t.Fatalf("misspelled target must list names without suggesting a destructive retry: %v", err)
-	}
-	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := Dispatch([]string{"use", "other", "about"}, io.Discard); err == nil || !strings.Contains(err.Error(), "Run forj --help in this bundle") {
-		t.Fatalf("expected bundle-specific help: %v", err)
-	}
-	if _, handled, err := Dispatch([]string{"deploy", "--dry-run"}, io.Discard); !handled || err == nil || !strings.Contains(err.Error(), "Project root") {
-		t.Errorf("bundle preview: %v", err)
 	}
 }
 
@@ -290,68 +284,6 @@ func TestDeploymentCompletionAppHelp(t *testing.T) {
 	}
 }
 
-// TestDeploymentDatabaseEnvironment checks binding ownership before applying production file precedence.
-func TestDeploymentDatabaseEnvironment(t *testing.T) {
-	t.Setenv("DOCKER_CONTEXT", "fixture")
-	t.Chdir(t.TempDir())
-	t.Setenv("ADMIN_DB_HOST", "development")
-	if err := os.Mkdir("deploy", 0700); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{"forj.deploy.yml", "deploy/production.yml"} {
-		if err := os.WriteFile(path, []byte(compose.GeneratedHeader+deploymentFixture+"migrations: [migrate_admin]\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, _, err := Dispatch([]string{"ps"}, io.Discard); !os.IsNotExist(err) {
-		t.Fatalf("missing generated Compose file: %v", err)
-	}
-	if err := os.WriteFile("compose.yml", []byte(compose.GeneratedHeader+"DB_HOST: "+compose.FileValue("ADMIN_DB_HOST")), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile("production.env", []byte("ADMIN_DB_HOST=production-db\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	check := func(shell bool, args ...string) {
-		t.Helper()
-		cmd, handled, err := Dispatch(args, io.Discard)
-		if !handled || cmd == nil || err != nil || slices.Contains(cmd.Env, "ADMIN_DB_HOST=development") != shell {
-			t.Fatalf("unexpected database environment for %v, shell=%v: %v", args, shell, err)
-		}
-		if !shell && !slices.Contains(cmd.Env, "ADMIN_DB_HOST=production-db") {
-			t.Fatalf("production database environment missing for %v", args)
-		}
-	}
-	check(false, "ps")
-	check(false, "use", "production", "ps")
-	if runtime.GOOS != "windows" {
-		bin := t.TempDir()
-		t.Setenv("PATH", bin)
-		const docker = `#!/bin/sh
-case "$1 $2" in
-"volume create") echo "${4#*=}" >owner ;;
-"volume inspect") read -r owner <owner; echo "$owner" ;;
-"volume rm") /bin/rm owner ;;
-"ps -aq"|"ps -a") ;;
-"compose --project-name") test -f owner && test "${ADMIN_DB_HOST:-}" = production-db && : >started ;;
-*) exit 1 ;;
-esac`
-		if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(docker), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if cmd, handled, err := Dispatch([]string{"use", "production", "up"}, io.Discard); !handled || cmd != nil || err != nil {
-			t.Fatalf("start with private database settings: %v", err)
-		}
-		if _, err := os.Stat("started"); err != nil {
-			t.Fatal("Compose did not start with private database settings under the host lock")
-		}
-	}
-	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture+"migrations: [migrate_admin]\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	check(true, "up")
-}
-
 // TestDeploymentSavedStart keeps relative paths, overrides and production database values on a managed restart.
 func TestDeploymentSavedStart(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -384,7 +316,7 @@ func TestDeploymentSavedStart(t *testing.T) {
 		t.Fatalf("unexpected start command: %v", cmd.Args)
 	}
 	data, err := io.ReadAll(cmd.Stdin)
-	if err != nil || string(data) != manifest || !slices.Contains(cmd.Env, "ADMIN_DB_HOST=production-db") || !slices.Contains(cmd.Env, "PRIVATE_NETWORK=retain") {
+	if err != nil || string(data) != manifest || !slices.Contains(cmd.Env, "ADMIN_DB_HOST=production-db") || slices.Contains(cmd.Env, "PRIVATE_NETWORK=retain") {
 		t.Fatalf("saved Compose inputs changed: %v", err)
 	}
 	if err := (selectedDeployment{composeDeployment: d}).validateOperation([]string{"up", "--unsupported"}); err == nil {
@@ -399,69 +331,6 @@ func TestDeploymentSavedStart(t *testing.T) {
 		if strings.Contains(out.String(), "the saved release") != (operation != "ps") {
 			t.Fatal(out.String())
 		}
-	}
-}
-
-// TestDeploymentContextChecks verifies that switching daemons cannot redirect App or Compose commands.
-func TestDeploymentContextChecks(t *testing.T) {
-	t.Setenv("DOCKER_CONTEXT", "fixture")
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX Docker fixture")
-	}
-	root := t.TempDir()
-	t.Chdir(root)
-	t.Setenv("PATH", root)
-	for _, path := range []string{"deploy", "_data/forj"} {
-		if err := os.MkdirAll(path, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write := func(path, data string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(root, path), []byte(data), 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("docker", `#!/bin/sh
-echo "$*" >> calls
-case "$*" in
-  "info --format {{.ID}}"|"--host ssh://ops@host info --format {{.ID}}") echo "$DAEMON" ;;
-  *) exit 1 ;;
-esac
-`)
-	const history = "_data/forj/production-releases.json"
-	const binding = "deploy/production.yml"
-	write(history, `{"Active":{"Project":"shop-prod","Daemon":"saved"}}`)
-	write(binding, compose.GeneratedHeader+deploymentFixture)
-	t.Setenv("DAEMON", "other")
-	for _, action := range []string{"down", "about", "up", "logs", "ps", "restart", "start", "stop"} {
-		cmd, handled, err := Dispatch([]string{"use", "production", action}, io.Discard)
-		if !handled || cmd != nil || err == nil || !strings.Contains(err.Error(), "docker context show") {
-			t.Errorf("%s expected context check, got %v %v", action, cmd, err)
-		}
-	}
-	write(binding, compose.GeneratedHeader+deploymentFixture+"host: ops@host\n")
-	if _, _, err := Dispatch([]string{"use", "production", "ps"}, io.Discard); err == nil || !strings.Contains(err.Error(), "ops@host") {
-		t.Fatalf("missing SSH guidance: %v", err)
-	}
-	t.Setenv("DAEMON", "saved")
-	if cmd, _, err := Dispatch([]string{"use", "production", "ps"}, io.Discard); err != nil || cmd == nil {
-		t.Fatalf("matching target: %v", err)
-	}
-	write(history, "{")
-	if _, _, err := Dispatch([]string{"use", "production", "ps"}, io.Discard); err == nil || !strings.Contains(err.Error(), history) {
-		t.Fatalf("corrupt history: %v", err)
-	}
-	write("calls", "")
-	write(binding, deploymentFixture)
-	write("forj.deploy.yml", compose.GeneratedHeader+deploymentFixture)
-	for _, args := range [][]string{{"use", "production", "ps"}, {"up"}} {
-		if cmd, _, err := Dispatch(args, io.Discard); cmd == nil || err != nil {
-			t.Errorf("unexpected history dependency for %v: %v", args, err)
-		}
-	}
-	if b, err := os.ReadFile("calls"); err != nil || len(b) != 0 {
-		t.Fatalf("unexpected Docker probes: %s %v", b, err)
 	}
 }
 
@@ -517,5 +386,37 @@ func TestDeploymentOperationCompletions(t *testing.T) {
 				t.Errorf("%v: got %v, handled %v, want %v", args, got, handled, tc.want)
 			}
 		}
+	}
+}
+
+// TestPortableDatabaseEnvironment preserves bundle settings without loading development database values.
+func TestPortableDatabaseEnvironment(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("DOCKER_CONTEXT", "fixture")
+	t.Setenv("ADMIN_DB_HOST", "development")
+	files := map[string]string{
+		"forj.deploy.yml": compose.GeneratedHeader + deploymentFixture + "migrations: [migrate_admin]\n",
+		"compose.yml":     compose.GeneratedHeader + "DB_HOST: " + compose.FileValue("ADMIN_DB_HOST"),
+		"production.env":  "ADMIN_DB_HOST=production-db\n",
+	}
+	for path, body := range files {
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd, handled, err := Dispatch([]string{"ps"}, io.Discard)
+	if cmd == nil || !handled || err != nil {
+		t.Fatalf("bundle inspection: %v, %v, %v", cmd, handled, err)
+	}
+	if !slices.Contains(cmd.Env, "ADMIN_DB_HOST=production-db") || slices.Contains(cmd.Env, "ADMIN_DB_HOST=development") {
+		t.Fatal("bundle did not isolate database settings")
+	}
+	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd, handled, err = Dispatch([]string{"ps"}, io.Discard)
+	if cmd == nil || !handled || err != nil || !slices.Contains(cmd.Env, "ADMIN_DB_HOST=development") {
+		t.Fatalf("operator-owned binding settings: %v, %v, %v", cmd, handled, err)
 	}
 }
