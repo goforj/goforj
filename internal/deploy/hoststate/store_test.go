@@ -68,8 +68,23 @@ func dockerStore(t *testing.T) Store {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		if err := compose.Docker(ctx, store.Args, "volume", "rm", "forj-deploy-state-"+store.Project).Run(); err != nil {
-			t.Error("clean up owned test volume", err)
+		name := "forj-deploy-state-" + store.Project
+		for {
+			out, err := compose.Docker(ctx, store.Args, "volume", "rm", name).CombinedOutput()
+			if err == nil {
+				return
+			}
+			// A rejected stream cancels the client before Docker finishes
+			// removing its read-only --rm helper. Only that busy mount can retry.
+			if bytes.Contains(out, []byte("volume is in use")) {
+				select {
+				case <-time.After(100 * time.Millisecond):
+					continue
+				case <-ctx.Done():
+				}
+			}
+			t.Errorf("clean up %s: %v: %s", name, err, bytes.TrimSpace(out))
+			return
 		}
 	})
 	return store
