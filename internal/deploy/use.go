@@ -46,18 +46,18 @@ func (c *UseCmd) Run(ctx context.Context) error {
 	if c.Target == "" {
 		return listTargets(os.Stdout)
 	}
-	if err := requireDeploymentProject(); err != nil {
-		return err
-	}
 	if os.Getenv("CI") != "" {
 		return errors.New("CI cannot change personal selections. Name the target on each command, for example forj use NAME ps")
 	}
+	bundle, err := portableBinding(nil)
+	if err != nil {
+		return err
+	}
+	if bundle != nil {
+		return fmt.Errorf("runtime commands here use the deployment bundle for %s. Run forj --help here or select a target outside the bundle", bundle.Project)
+	}
 	if c.Target == "local" {
-		if err := targets.Select(targets.Selection{}); err != nil {
-			return err
-		}
-		fmt.Println("Using local development for this checkout.")
-		return nil
+		return clearTarget()
 	}
 	if err := targets.ValidateName(c.Target); err != nil {
 		return err
@@ -69,6 +69,9 @@ func (c *UseCmd) Run(ctx context.Context) error {
 	var choice targets.Selection
 	var label string
 	if _, ok := cfg.Targets[c.Target]; ok {
+		if err := requireDeploymentProject(); err != nil {
+			return err
+		}
 		d, err := configuredDestination(cfg, c.Target, targets.Selection{}, existingTarget)
 		if err != nil {
 			return err
@@ -111,8 +114,33 @@ func (c *UseCmd) Run(ctx context.Context) error {
 	return nil
 }
 
+// clearTarget allows an operator to forget a stale or unreadable selection
+// even after a branch removes its binding. An empty subdirectory is still a mistake.
+func clearTarget() error {
+	if err := requireDeploymentProject(); err != nil {
+		current, readErr := targets.Active()
+		bindings, _ := targetNames(targets.Config{})
+		if readErr == nil && current.Name == "" && len(bindings) == 0 {
+			return err
+		}
+	}
+	if err := targets.Select(targets.Selection{}); err != nil {
+		return err
+	}
+	fmt.Println("Using local development for this checkout.")
+	return nil
+}
+
 // listTargets needs no daemon or production credentials, even for broken bindings.
 func listTargets(w io.Writer) error {
+	bundle, err := portableBinding(nil)
+	if err != nil {
+		return err
+	}
+	if bundle != nil {
+		fmt.Fprintf(w, "Deployment bundle · %s · %s\nRun forj ps to inspect services or forj --help for available commands.\n", bundle.Project, targetLabel(bundle.Host))
+		return nil
+	}
 	cfg, err := targets.Load()
 	if err != nil {
 		return err
@@ -125,15 +153,7 @@ func listTargets(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if len(names) == 0 {
-		bundle, err := portableBinding(nil)
-		if err != nil {
-			return err
-		}
-		if bundle != nil {
-			fmt.Fprintf(w, "Deployment bundle · %s · %s\nRun forj ps to inspect services or forj --help for available commands.\n", bundle.Project, targetLabel(bundle.Host))
-			return nil
-		}
+	if len(names) == 0 && active.Name == "" {
 		if err := requireDeploymentProject(); err != nil {
 			return err
 		}

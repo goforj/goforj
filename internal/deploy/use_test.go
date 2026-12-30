@@ -133,6 +133,9 @@ func TestUseSubdirectoryGuidance(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Project root containing .goforj.yml") || stdout != "" {
 		t.Fatalf("subdirectory listing: %q, %v", stdout, err)
 	}
+	if err := (&UseCmd{Target: "local"}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "Project root") {
+		t.Fatalf("subdirectory claimed to clear the Project selection: %v", err)
+	}
 	cmd, handled, err := Dispatch([]string{"use", "production", "ps"}, io.Discard)
 	if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "Project root containing .goforj.yml") || strings.Contains(err.Error(), "first deployment") {
 		t.Fatalf("subdirectory inspection: %v, %v, %v", cmd, handled, err)
@@ -200,6 +203,77 @@ func TestUseStandaloneGuidance(t *testing.T) {
 	}
 }
 
+// TestUseStandaloneBinding checks that a binding listed without a source tree
+// can be selected, verified across invocations and cleared even after removal.
+func TestUseStandaloneBinding(t *testing.T) {
+	fakeHost(t, "")
+	for _, path := range []string{".goforj.yml", "deploy.yaml"} {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("deploy/custom.yml", []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&UseCmd{Target: "custom"}).Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	requireUseSelection(t, targets.Selection{Name: "custom", Project: "shop-prod", Binding: "custom.yml", Context: "fixture", Daemon: "prod"})
+	cmd, handled, err := Dispatch([]string{"ps"}, io.Discard)
+	if err != nil || !handled || cmd == nil || !strings.Contains(strings.Join(cmd.Args, " "), "--project-name shop-prod") {
+		t.Fatalf("wrong standalone binding: %v, %v, %v", cmd, handled, err)
+	}
+	t.Setenv("FORJ_FAKE_DAEMON", "another")
+	if _, _, err := Dispatch([]string{"ps"}, io.Discard); err == nil || !strings.Contains(err.Error(), "Docker daemon differs") {
+		t.Fatalf("lost the selected daemon: %v", err)
+	}
+	if err := os.Remove("deploy/custom.yml"); err != nil {
+		t.Fatal(err)
+	}
+	if err := listTargets(io.Discard); err == nil || !strings.Contains(err.Error(), "forj use local") {
+		t.Fatalf("missing binding lost recovery instructions: %v", err)
+	}
+	if err := (&UseCmd{Target: "local"}).Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	requireUseSelection(t, targets.Selection{})
+}
+
+// TestUseRequiresManagedProject keeps shared source deployments scoped to a
+// Project even though operator-owned Compose bindings work without source.
+func TestUseRequiresManagedProject(t *testing.T) {
+	fakeHost(t, "")
+	if err := os.Remove(".goforj.yml"); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&UseCmd{Target: "production"}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "Project root") {
+		t.Fatalf("managed selection without a Project: %v", err)
+	}
+	if _, err := os.Stat("docker.log"); !os.IsNotExist(err) {
+		t.Fatalf("managed selection contacted Docker: %v", err)
+	}
+}
+
+// TestUseBundlePrecedence prevents a saved choice from promising to redirect
+// runtime commands that the portable binding always handles first.
+func TestUseBundlePrecedence(t *testing.T) {
+	fakeHost(t, "")
+	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&UseCmd{Target: "production"}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "bundle") {
+		t.Fatalf("selection cannot override a portable bundle: %v", err)
+	}
+	var out strings.Builder
+	if err := listTargets(&out); err != nil || !strings.Contains(out.String(), "Deployment bundle · shop-prod") || strings.Contains(out.String(), "* local") {
+		t.Fatalf("listing conflicts with runtime dispatch: %q, %v", out.String(), err)
+	}
+	requireUseSelection(t, targets.Selection{})
+}
+
 // TestUseBrokenBundle avoids suggesting a fresh deployment when the existing binding cannot be read.
 func TestUseBrokenBundle(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -209,6 +283,9 @@ func TestUseBrokenBundle(t *testing.T) {
 	}
 	if err := listTargets(io.Discard); err == nil || !strings.Contains(err.Error(), "forj.deploy.yml") {
 		t.Fatalf("invalid bundle was treated as a fresh Project: %v", err)
+	}
+	if err := (&UseCmd{Target: "custom"}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj.deploy.yml") {
+		t.Fatalf("invalid bundle was ignored during selection: %v", err)
 	}
 }
 
