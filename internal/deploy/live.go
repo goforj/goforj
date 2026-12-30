@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"goforj.dev/internal/compose"
 	"gopkg.in/yaml.v3"
 )
 
@@ -160,9 +161,24 @@ func (r deploymentRelease) verifyServices(services []serviceStatus) error {
 	return r.releaseMismatch(id, state)
 }
 
+// inspectForMutation protects detached migrations that outlive a canceled
+// Docker wait. Only the binding can identify which services run migrations.
+func inspectForMutation(ctx context.Context, args []string, binding compose.Binding) ([]serviceStatus, error) {
+	services, err := inspectDeploymentServices(ctx, args, binding.Project, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, service := range services {
+		if service.activeApp() && slices.Contains(binding.Migrations, service.Service) {
+			return nil, fmt.Errorf("migration %s is still %s on %s. Wait for it to finish before retrying", service.Service, service.State, binding.Project)
+		}
+	}
+	return services, nil
+}
+
 // checkBundleControls prevents an old bundle from restarting a retired worker on a newer stack.
-func checkBundleControls(ctx context.Context, args []string, project string, raw []byte) error {
-	services, err := inspectDeploymentServices(ctx, args, project, nil)
+func (d selectedDeployment) checkBundleControls(ctx context.Context, raw []byte) error {
+	services, err := inspectForMutation(ctx, nil, d.Binding)
 	if err != nil {
 		return err
 	}

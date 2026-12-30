@@ -455,6 +455,63 @@ func liveHostFixture(t *testing.T) *hostDeployment {
 	return h
 }
 
+// TestInterruptedMigration protects a detached schema change after its original
+// Docker wait client exits. A fresh operator can retry once the service stops.
+func TestInterruptedMigration(t *testing.T) {
+	h := liveHostFixture(t)
+	ctx := compose.WithDockerContext(t.Context(), "fixture")
+	pending := h.record.History.Active
+	pending.Migrates = true
+	pending.Binding += "migrations: [migrate_app]\n"
+	h.record.Pending = &pendingRelease{Release: pending, Environment: h.record.Environment}
+	writeFakeHost(t, h)
+	if err := os.WriteFile("compose.yaml", []byte(pending.Manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	binding, err := compose.ParseBinding([]byte(pending.Binding))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{"running", "restarting", "paused"} {
+		t.Setenv("FORJ_TEST_SERVICES", `{"service":"migrate_app","state":"`+state+`"}`)
+		unlock, err := h.lock(ctx)
+		if err == nil || !strings.Contains(err.Error(), "migration migrate_app") || unlock != nil {
+			t.Fatalf("managed deployment accepted %s migration: %v", state, err)
+		}
+		for _, op := range []string{"deploy", "up", "down"} {
+			d := selectedDeployment{composeDeployment: composeDeployment{Binding: binding}, args: []string{op}}
+			if err := d.runLocked(ctx, io.Discard); err == nil || !strings.Contains(err.Error(), "migration migrate_app") {
+				t.Fatalf("portable %s accepted %s migration: %v", op, state, err)
+			}
+		}
+	}
+	if _, err := os.Stat("changes"); !os.IsNotExist(err) {
+		t.Fatal("Compose changed a service during migration")
+	}
+	t.Setenv("FORJ_TEST_INSPECT_FAIL", "yes")
+	if _, err := h.lock(ctx); err == nil || !strings.Contains(err.Error(), "proxy ps") {
+		t.Fatalf("accepted an unverified migration: %v", err)
+	}
+	t.Setenv("FORJ_TEST_INSPECT_FAIL", "")
+	t.Setenv("FORJ_TEST_SERVICES", `{"service":"migrate_app","state":"exited"}
+{"service":"migrate_unrelated","state":"running"}`)
+	unlock, err := h.lock(ctx)
+	if err != nil {
+		t.Fatalf("retry after completion: %v", err)
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+	h.record.Pending.Release.Binding = "bad: ["
+	writeFakeHost(t, h)
+	if _, err := h.lock(ctx); err == nil || !strings.Contains(err.Error(), "pending migration") {
+		t.Fatalf("accepted an unreadable pending binding: %v", err)
+	}
+	if _, err := os.Stat("owner"); !os.IsNotExist(err) {
+		t.Fatal("refusing a retry left the host locked")
+	}
+}
+
 // TestHostRuntimeRejectsConcurrentUpdates rechecks the host record after an
 // operator has resolved the release but before running a mutating command.
 func TestHostRuntimeRejectsConcurrentUpdates(t *testing.T) {

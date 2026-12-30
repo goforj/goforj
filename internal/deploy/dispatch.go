@@ -292,7 +292,7 @@ func (d selectedDeployment) runLocked(ctx context.Context, out io.Writer) error 
 		}
 		raw, err := os.ReadFile(d.Files[0])
 		if err == nil {
-			err = checkBundleControls(ctx, nil, d.Project, raw)
+			err = d.checkBundleControls(ctx, raw)
 		}
 		if err == nil {
 			err = activate()

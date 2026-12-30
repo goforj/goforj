@@ -228,14 +228,32 @@ func (h *hostDeployment) lock(ctx context.Context) (func() error, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, err := h.store.Load(ctx)
-	if err == nil && sha256.Sum256(raw) != h.snapshot {
-		err = fmt.Errorf("another operator changed this deployment. Review %s and retry", deploymentCommand(h.name, "deploy:status"))
-	}
-	if err != nil {
+	if err := h.checkLockedState(ctx); err != nil {
 		return nil, errors.Join(err, unlock())
 	}
 	return unlock, nil
+}
+
+// checkLockedState uses the staged binding for interrupted releases. The next
+// checkout can have a different set of Apps or no database at all.
+func (h *hostDeployment) checkLockedState(ctx context.Context) error {
+	raw, err := h.store.Load(ctx)
+	if err != nil {
+		return err
+	}
+	if sha256.Sum256(raw) != h.snapshot {
+		return fmt.Errorf("another operator changed this deployment. Review %s and retry", deploymentCommand(h.name, "deploy:status"))
+	}
+	pending := h.record.Pending
+	if pending == nil || !pending.Release.Migrates {
+		return nil
+	}
+	binding, err := compose.ParseBinding([]byte(pending.Release.Binding))
+	if err != nil {
+		return fmt.Errorf("read pending migration services: %w", err)
+	}
+	_, err = inspectForMutation(ctx, h.engine.args, binding)
+	return err
 }
 
 // save publishes a complete record and keeps only artifacts referenced by its releases.
@@ -343,6 +361,11 @@ func (h *hostDeployment) recoverPending(ctx context.Context) error {
 		return fmt.Errorf("an interrupted rollback needs attention. Run %s before deploying", deploymentCommand(h.name, "deploy:rollback"))
 	}
 	r := pending.Release
+	// An unchanged App keeps serving even if a repeated migration fails.
+	// Its live build ID cannot prove the new migration succeeded.
+	if r.Migrates && r.ID == h.record.History.Active.ID {
+		return nil
+	}
 	services, err := inspectDeploymentServices(ctx, h.engine.args, h.project, r.runtimeServices())
 	if err != nil {
 		return err

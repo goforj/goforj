@@ -312,7 +312,7 @@ func (d selectedDeployment) startBundle(ctx context.Context, activate func() err
 	if err := checkPrivateRoute(ctx, nil, d.Project, ""); err != nil {
 		return err
 	}
-	services, err := inspectDeploymentServices(ctx, nil, d.Project, nil)
+	services, err := inspectForMutation(ctx, nil, d.Binding)
 	if err != nil {
 		return err
 	}

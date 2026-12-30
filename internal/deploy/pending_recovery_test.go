@@ -6,6 +6,26 @@ import (
 	"testing"
 )
 
+// TestPendingMigrationRetry ensures a healthy unchanged App cannot certify a
+// failed migration. A new live release still proves that activation completed.
+func TestPendingMigrationRetry(t *testing.T) {
+	h := fakeHost(t, "")
+	active := &h.record.History.Active
+	active.Migrates = true
+	active.Binding += "migrations: [migrate_app]\n"
+	h.record.Pending = &pendingRelease{Release: *active, Environment: h.record.Environment}
+	if err := os.WriteFile("owner", []byte("test"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.recoverPending(t.Context()); err != nil || h.record.Pending == nil {
+		t.Fatalf("promoted the previous App as evidence of migration success: %v", err)
+	}
+	active.ID = strings.Repeat("d", 64)
+	if err := h.recoverPending(t.Context()); err == nil || !strings.Contains(err.Error(), "recovered") || h.record.Pending != nil {
+		t.Fatalf("did not recognize a distinct activated release: %v", err)
+	}
+}
+
 // TestRecoverPendingRoute keeps an old upstream from certifying an interrupted port change.
 func TestRecoverPendingRoute(t *testing.T) {
 	for _, tc := range []struct {
