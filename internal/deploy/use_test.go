@@ -483,3 +483,208 @@ func TestImplicitDeployConsent(t *testing.T) {
 		t.Fatalf("explicit request must reach the Docker preflight: %v", err)
 	}
 }
+
+// TestExplicitTargetUsesSelectedPin prevents a named deployment from bypassing
+// the same daemon check that protects runtime commands. Reselection is explicit.
+func TestExplicitTargetUsesSelectedPin(t *testing.T) {
+	h := fakeHost(t, "")
+	stale := targets.Selection{Name: h.name, Context: h.shared.Context, Project: h.project, Daemon: "previous"}
+	if err := targets.Select(stale); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"", h.name} {
+		if _, _, err := openDeployment(t.Context(), name); err == nil || !strings.Contains(err.Error(), "Docker daemon changed") {
+			t.Fatalf("target %q bypassed selection: %v", name, err)
+		}
+	}
+	t.Setenv("CI", "true")
+	if _, _, err := openDeployment(t.Context(), h.name); err != nil {
+		t.Fatalf("CI inherited the interactive pin: %v", err)
+	}
+	t.Setenv("CI", "")
+	if err := (&UseCmd{Target: h.name}).Run(t.Context()); err != nil {
+		t.Fatalf("cannot verify replacement: %v", err)
+	}
+	stale.Daemon = h.engine.id
+	requireUseSelection(t, stale)
+}
+
+// TestOneShotLiveRecovery keeps repair suggestions on the unverified host, even
+// when the operator normally works against a different deployment.
+func TestOneShotLiveRecovery(t *testing.T) {
+	fakeHost(t, `"ps -a") echo '{"project":"shop-production","id":"BBBB","service":"app","state":"running","status":"Up"}';;`)
+	selection := targets.Selection{Name: "staging", Project: "shop-staging", Host: "ops@stage", Daemon: "stage"}
+	if err := targets.Select(selection); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"restart", "migrate"} {
+		cmd, handled, err := Dispatch([]string{"use", "production", "--no-interaction", op}, io.Discard)
+		if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "forj deploy:status --target production") || !strings.Contains(err.Error(), "forj use production up") {
+			t.Fatalf("lost one-shot target for %s: %v, %v, %v", op, cmd, handled, err)
+		}
+	}
+	requireUseSelection(t, selection)
+}
+
+// TestCustomSelectionPinsOneShotTransport keeps every command spelling on the verified daemon.
+func TestCustomSelectionPinsOneShotTransport(t *testing.T) {
+	fakeHost(t, "")
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("deploy/staging.yml", []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := captureUseOutput(t, func() error { return (&UseCmd{Target: "staging"}).Run(t.Context()) }); err != nil {
+		t.Fatal(err)
+	}
+	selection, err := targets.Active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOCKER_CONTEXT", "development")
+	t.Setenv("DOCKER_HOST", "unix:///development.sock")
+	for _, args := range [][]string{{"ps", "--help"}, {"use", "staging", "--help"}} {
+		var help strings.Builder
+		cmd, handled, err := Dispatch(args, &help)
+		if cmd != nil || !handled || err != nil || !strings.Contains(help.String(), `Docker context "fixture"`) || strings.Contains(help.String(), "development") {
+			t.Fatalf("%v lost help destination: %q, %v", args, help.String(), err)
+		}
+	}
+	for _, args := range [][]string{{"ps"}, {"use", "staging", "ps"}, {"use", "staging", "--no-interaction", "down"}} {
+		cmd, handled, err := Dispatch(args, io.Discard)
+		if err != nil || !handled || cmd == nil || !reflect.DeepEqual(cmd.Args[1:3], []string{"--context", "fixture"}) {
+			t.Fatalf("%v lost transport: %v, %v, %v", args, cmd, handled, err)
+		}
+	}
+	var out strings.Builder
+	if err := listTargets(&out); err != nil || !strings.Contains(out.String(), `staging     Docker context "fixture"`) || strings.Contains(out.String(), "development") {
+		t.Fatalf("listing lost transport: %s, %v", out.String(), err)
+	}
+	t.Setenv("FORJ_FAKE_DAEMON", "replacement")
+	for _, args := range [][]string{{"ps"}, {"use", "staging", "ps"}, {"use", "staging", "--no-interaction", "down"}} {
+		if cmd, handled, err := Dispatch(args, io.Discard); cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "daemon") {
+			t.Fatalf("%v bypassed daemon pin: %v, %v, %v", args, cmd, handled, err)
+		}
+	}
+	requireUseSelection(t, selection)
+}
+
+// TestOneShotSelectionRejectsSubstitutions protects the same explicit name from configuration changes.
+func TestOneShotSelectionRejectsSubstitutions(t *testing.T) {
+	for _, change := range []string{"managed transport", "managed daemon", "managed project", "managed to custom", "custom to managed", "custom project", "custom host"} {
+		t.Run(change, func(t *testing.T) {
+			h := fakeHost(t, "")
+			selection := targets.Selection{Name: h.name, Project: h.project, Context: h.shared.Context, Daemon: h.engine.id}
+			if err := os.Mkdir("deploy", 0700); err != nil {
+				t.Fatal(err)
+			}
+			if strings.HasPrefix(change, "custom") {
+				selection.Project, selection.Binding = "shop-prod", "production.yml"
+				if err := os.Remove("deploy.yaml"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile("deploy/production.yml", []byte(deploymentFixture), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := targets.Select(selection); err != nil {
+				t.Fatal(err)
+			}
+			path, body := "", ""
+			switch change {
+			case "managed transport":
+				path, body = "deploy.yaml", "targets:\n  production:\n    context: replacement\n"
+			case "managed daemon":
+				t.Setenv("FORJ_FAKE_DAEMON", "replacement")
+			case "managed project":
+				path, body = ".goforj.yml", "project_name: ledger\nmodule_name: example.com/ledger\n"
+			case "managed to custom":
+				if err := os.Remove("deploy.yaml"); err != nil {
+					t.Fatal(err)
+				}
+				path, body = "deploy/production.yml", deploymentFixture
+			case "custom to managed":
+				path, body = "deploy.yaml", "targets:\n  production:\n    context: fixture\n"
+			case "custom project":
+				path, body = "deploy/production.yml", strings.ReplaceAll(deploymentFixture, "shop-prod", "ledger-prod")
+			case "custom host":
+				path, body = "deploy/production.yml", deploymentFixture+"host: ops@replacement\n"
+			}
+			if path != "" {
+				if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, args := range [][]string{{"ps"}, {"use", "production", "ps"}, {"use", "production", "--no-interaction", "down"}} {
+				if cmd, handled, err := Dispatch(args, io.Discard); cmd != nil || !handled || err == nil {
+					t.Fatalf("%v reached substituted target: %v, %v, %v", args, cmd, handled, err)
+				}
+			}
+			requireUseSelection(t, selection)
+		})
+	}
+}
+
+// TestOneShotCustomSelectionScope keeps fresh explicit commands and CI independent of personal pins.
+func TestOneShotCustomSelectionScope(t *testing.T) {
+	for _, scope := range []string{"fresh", "different target", "CI"} {
+		t.Run(scope, func(t *testing.T) {
+			fakeHost(t, "")
+			if err := os.Remove("deploy.yaml"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir("deploy", 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile("deploy/production.yml", []byte(deploymentFixture), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if scope != "fresh" {
+				name := "staging"
+				if scope == "CI" {
+					name = "production"
+					t.Setenv("CI", "true")
+				}
+				if err := targets.Select(targets.Selection{Name: name, Project: "other-project", Binding: name + ".yml", Context: "other", Daemon: "other"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if cmd, handled, err := Dispatch([]string{"use", "production", "ps"}, io.Discard); cmd == nil || !handled || err != nil {
+				t.Fatalf("explicit command inherited unrelated pin: %v, %v, %v", cmd, handled, err)
+			}
+		})
+	}
+}
+
+// TestCustomSelectionRejectsAmbientHostChange stops raw endpoint pins from following a new environment.
+func TestCustomSelectionRejectsAmbientHostChange(t *testing.T) {
+	fakeHost(t, "")
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("deploy/staging.yml", []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	selection := targets.Selection{Name: "staging", Project: "shop-prod", Binding: "staging.yml", Host: "unix:///production.sock", Daemon: "prod"}
+	if err := targets.Select(selection); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOCKER_HOST", selection.Host)
+	if cmd, handled, err := Dispatch([]string{"use", "staging", "ps"}, io.Discard); cmd == nil || !handled || err != nil {
+		t.Fatalf("matching raw endpoint rejected: %v, %v, %v", cmd, handled, err)
+	}
+	for _, dockerContext := range []string{"", "development"} {
+		t.Setenv("DOCKER_HOST", "unix:///development.sock")
+		t.Setenv("DOCKER_CONTEXT", dockerContext)
+		for _, args := range [][]string{{"ps"}, {"use", "staging", "ps"}, {"use", "staging", "--no-interaction", "down"}} {
+			if cmd, handled, err := Dispatch(args, io.Discard); cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "destination changed") {
+				t.Fatalf("%v followed ambient endpoint: %v, %v, %v", args, cmd, handled, err)
+			}
+		}
+		var out strings.Builder
+		if err := listTargets(&out); err != nil || !strings.Contains(out.String(), "Check deploy/staging.yml (selection changed)") {
+			t.Fatalf("listing did not report stale destination: %s, %v", out.String(), err)
+		}
+	}
+}

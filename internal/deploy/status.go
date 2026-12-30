@@ -537,7 +537,7 @@ func (s deploymentStatus) runtimePrefix() string {
 	if name == "" {
 		name = "production"
 	}
-	return "forj use " + name
+	return runtimePrefix(name)
 }
 
 // printRecovery prioritizes repairing ingress when restarting an App would leave HTTPS unavailable.

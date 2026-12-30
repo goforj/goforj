@@ -257,13 +257,13 @@ func portProxyIDs(ctx context.Context, args []string, projectName string) (strin
 }
 
 // checkSavedPorts catches listeners published by another checkout, even when this one has private history.
-func checkSavedPorts(ctx context.Context, args []string, projectName string) error {
+func checkSavedPorts(ctx context.Context, args []string, projectName, target string) error {
 	ids, err := portProxyIDs(ctx, args, projectName)
 	if err != nil {
 		return err
 	}
 	if ids != "" {
-		return fmt.Errorf("%s already publishes ports. Run forj deploy from the Project root with the complete --publish set or --publish none to remove it. In GitHub Actions, set FORJ_PUBLISH", projectName)
+		return fmt.Errorf("%s already publishes ports. Run %s from the Project root with the complete --publish set or --publish none to remove it. In GitHub Actions, set FORJ_PUBLISH", projectName, deploymentCommand(target, "deploy"))
 	}
 	return nil
 }
@@ -309,7 +309,7 @@ func (d selectedDeployment) startBundle(ctx context.Context, activate func() err
 	if err := checkBundlePorts(ctx, d.Project, raw, d.withdrawPorts); err != nil {
 		return err
 	}
-	if err := checkPrivateRoute(ctx, nil, d.Project); err != nil {
+	if err := checkPrivateRoute(ctx, nil, d.Project, ""); err != nil {
 		return err
 	}
 	services, err := inspectDeploymentServices(ctx, nil, d.Project, nil)

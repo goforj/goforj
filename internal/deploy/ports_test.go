@@ -169,8 +169,8 @@ func TestDeploymentPrivateStart(t *testing.T) {
 	h := fakeHost(t, docker)
 	for _, tc := range []struct{ proxy, route, want string }{
 		{"unavailable", "", "proxy ps"},
-		{"running", "", "already publishes ports"},
-		{"", "running forj-ingress go-v1", "shop.test"},
+		{"running", "", "forj deploy --target production"},
+		{"", "running forj-ingress go-v1", "forj deploy:unroute --target production"},
 	} {
 		t.Setenv("PROXY", tc.proxy)
 		t.Setenv("ROUTE", tc.route)
@@ -419,7 +419,7 @@ esac
 	}{{"", "", 2}, {"id", "", 5}, {"id", "ps", 1}, {"id", "stop", 2}, {"id", "rm", 3}, {"id", "network ls", 4}, {"id", "network rm", 5}} {
 		t.Setenv("MATCH", tc.match)
 		t.Setenv("FAIL", tc.fail)
-		if err := checkSavedPorts(t.Context(), nil, "game"); (err != nil) != (tc.match != "" || tc.fail == "ps") {
+		if err := checkSavedPorts(t.Context(), nil, "game", "staging"); (err != nil) != (tc.match != "" || tc.fail == "ps") {
 			t.Errorf("match %q, failure %q, port preflight %v", tc.match, tc.fail, err)
 		}
 		if err := os.WriteFile("log", nil, 0600); err != nil {

@@ -131,68 +131,6 @@ func TestDeploymentRollbackBuilds(t *testing.T) {
 	}
 }
 
-// TestDeploymentRoutedManifest keeps an offline export independent of the live managed stack.
-func TestDeploymentRoutedManifest(t *testing.T) {
-	t.Chdir(t.TempDir())
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	write := func(name, value string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(deploymentDir, name), []byte(value), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	build := rollbackFixtureImage()
-	release := deploymentRelease{Domain: "shop.example.com", Apps: []string{"app"}, Manifest: deploymentHeader + "services: {app: {build: ./" + build + "}}\n"}
-	check := func(want, problem string) {
-		t.Helper()
-		manifest, err := release.routedManifest("shop.example.com")
-		if manifest != want || (err == nil) != (problem == "") || err != nil && !strings.Contains(err.Error(), problem) {
-			t.Fatalf("expected %q, got manifest %q and err %v", problem, manifest, err)
-		}
-	}
-	if _, err := release.routedManifest("another.example.com"); err == nil {
-		t.Fatal("used a release for a different route")
-	}
-	if err := os.Mkdir(deploymentDir+"/compose.yaml", 0700); err != nil {
-		t.Fatal(err)
-	}
-	check("", "compose.yaml")
-	if err := os.Remove(deploymentDir + "/compose.yaml"); err != nil {
-		t.Fatal(err)
-	}
-	write("compose.yaml", release.Manifest)
-	check("", "saved build for app is incomplete")
-	write("compose.yaml", deploymentHeader+"services: {}\n")
-	check("", ".env")
-	write(".env", "APP_KEY=one\n")
-	check("", "production settings have changed")
-	inputs, err := (*releaseWork)(nil).inputs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	release.Inputs = inputs
-	check("", "saved build for app is incomplete")
-	if err := os.Mkdir(filepath.Join(deploymentDir, build), 0700); err != nil {
-		t.Fatal(err)
-	}
-	write(build+"/app", "binary")
-	write(build+"/Dockerfile", "FROM scratch")
-	check(release.Manifest, "")
-	write("compose.yaml", release.Manifest)
-	check("", "")
-	write(build+"/app", "modified")
-	check("", "has changed")
-	write(build+"/app", "binary")
-	if err := os.Remove(deploymentDir + "/compose.yaml"); err != nil {
-		t.Fatal(err)
-	}
-	check(release.Manifest, "")
-	write("compose.override.yaml", "services: {}\n")
-	check("", "production settings have changed")
-}
-
 // TestHostRecordPromotion preserves a distinct rollback target when the same revision is redeployed.
 func TestHostRecordPromotion(t *testing.T) {
 	first := deploymentRelease{Project: "shop", Daemon: "daemon", Manifest: deploymentHeader + "first", Binding: deploymentHeader + "binding", Apps: []string{"app"}}

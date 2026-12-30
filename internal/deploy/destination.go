@@ -62,6 +62,14 @@ func deploymentCommand(target, name string) string {
 	return cmd
 }
 
+// runtimePrefix keeps service commands on the target that produced the diagnostic.
+func runtimePrefix(target string) string {
+	if target == "" {
+		return "forj"
+	}
+	return "forj use " + target
+}
+
 // resolveDestination decides which target the deploy family means before any
 // host access. A missing explicit name cannot silently choose a different stack.
 func resolveDestination(requested string, bootstrap bool) (destination, error) {
@@ -72,14 +80,21 @@ func resolveDestination(requested string, bootstrap bool) (destination, error) {
 	if err != nil {
 		return destination{}, err
 	}
-	var selected targets.Selection
-	if requested == "" {
-		selected, err = activeTarget()
-		if err != nil {
-			return destination{}, err
-		}
-		requested = selected.Name
+	selected, err := activeTarget()
+	if err != nil {
+		return destination{}, err
 	}
+	if requested == "" {
+		requested = selected.Name
+	} else if requested != selected.Name {
+		selected = targets.Selection{}
+	}
+	return configuredDestination(config, requested, selected, bootstrap)
+}
+
+// configuredDestination keeps the verified pin and shared settings from one
+// lookup together. Only an intentional reselection gets a fresh connection.
+func configuredDestination(config targets.Config, requested string, selected targets.Selection, bootstrap bool) (destination, error) {
 	if requested == "" {
 		switch len(config.Targets) {
 		case 0:

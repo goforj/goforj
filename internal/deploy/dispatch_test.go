@@ -589,3 +589,64 @@ func TestDeploymentNativeHelpAliases(t *testing.T) {
 		}
 	}
 }
+
+// TestMissingTargetRecovery never steers a missing production target to the only configured host.
+func TestMissingTargetRecovery(t *testing.T) {
+	setupManagedHelp(t)
+	if err := os.WriteFile("deploy.yaml", []byte("targets:\n  staging:\n    host: ops@staging\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(name, want string) {
+		t.Helper()
+		cmd, handled, err := Dispatch([]string{"use", name, "ps"}, io.Discard)
+		if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "forj deploy --dry-run") {
+			t.Fatalf("missing %s: %v, %v, %v", name, cmd, handled, err)
+		}
+	}
+	check("production", `no target "production" in this checkout. Available targets: staging`)
+	if err := os.Remove("deploy.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	check("preview", "forj deploy --target preview --host USER@HOST --dry-run")
+	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("production", `no target "production" in this bundle. Run forj --help here`)
+}
+
+// TestOneShotManagedSourceRecovery keeps source-only recovery on the requested target without host access.
+func TestOneShotManagedSourceRecovery(t *testing.T) {
+	setupManagedHelp(t)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"deploy:status", "--json"}, "forj deploy:status --json --target staging"},
+		{[]string{"--no-interaction", "deploy:ci"}, "forj deploy:ci --help --target staging"},
+		{[]string{"deploy:listen", "owner/shop"}, "forj deploy:listen --help --target staging"},
+		{[]string{"deploy:render"}, "forj deploy:render --help from the Project root"},
+		{[]string{"deploy:rollback"}, "forj deploy:rollback --target staging"},
+		{[]string{"deploy:unroute"}, "forj deploy:unroute --target staging"},
+		{[]string{"--no-interaction", "deploy:rollback"}, "forj deploy:rollback --target staging --no-interaction"},
+		{[]string{"--no-interaction", "deploy:unroute"}, "forj deploy:unroute --target staging --no-interaction"},
+		{[]string{"help", "deploy:rollback"}, "forj deploy:rollback --help --target staging"},
+		{[]string{"deploy"}, "forj deploy --target staging"},
+		{[]string{"--no-interaction", "deploy"}, "forj deploy --target staging --no-interaction"},
+		{[]string{"--no-interaction", "deploy", "--dry-run"}, "forj deploy --dry-run --target staging --no-interaction"},
+		{[]string{"deploy:rollback", "--target", "production"}, "forj deploy:rollback --help --target staging"},
+		{[]string{"deploy:rollback", "--json"}, "forj deploy:rollback --json --target staging"},
+		{[]string{"deploy:unroute", "--dry-run"}, "forj deploy:unroute --help --target staging"},
+		{[]string{"deploy:status", "--logs", "--json"}, "forj deploy:status --help --target staging"},
+		{[]string{"deploy:status", "--logs"}, "forj deploy:status --logs --target staging"},
+		{[]string{"deploy", "--env-file", "private.env"}, "forj deploy --help --target staging"},
+	} {
+		args := append([]string{"use", "staging"}, tc.args...)
+		cmd, handled, err := Dispatch(args, io.Discard)
+		if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%v: %v, %v, %v; want %s", args, cmd, handled, err, tc.want)
+		}
+		if tc.args[len(tc.args)-1] == "deploy" && !strings.Contains(err.Error(), "forj use staging up") {
+			t.Errorf("deploy recovery lost runtime target: %v", err)
+		}
+	}
+}

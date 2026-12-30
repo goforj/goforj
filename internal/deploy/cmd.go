@@ -311,7 +311,7 @@ func (c Cmd) apply(ctx context.Context, plan *deploymentPlan, h *hostDeployment)
 		return err
 	}
 	if len(c.Publish) == 0 {
-		if err := checkSavedPorts(ctx, engine.args, stack.Name); err != nil {
+		if err := checkSavedPorts(ctx, engine.args, stack.Name, h.name); err != nil {
 			return err
 		}
 	}

@@ -48,12 +48,12 @@ func (h *hostDeployment) runtime(ctx context.Context, args []string, out io.Writ
 	}
 	target := h.pinnedTarget()
 	binding.Host, binding.Domain, binding.Ingress, binding.Publish = target.Host, target.Domain, target.Ingress, target.Publish
-	d := selectedDeployment{composeDeployment: composeDeployment{Binding: binding, generated: true}, args: args, prefix: "forj", saved: true}
+	d := selectedDeployment{composeDeployment: composeDeployment{Binding: binding, generated: true}, args: args, prefix: "forj", target: h.name, saved: true}
 	if explicit {
-		d.prefix += " use " + h.name
+		d.prefix = runtimePrefix(h.name)
 	}
 	if operation, help := deploymentHelpRequest(args); help {
-		return nil, d.help(out, operation)
+		return nil, d.help(out, operation, h.label())
 	}
 	app, argv, err := d.invocation(args)
 	if err != nil {
@@ -129,12 +129,12 @@ func (h *hostDeployment) mutate(ctx context.Context, d selectedDeployment, app s
 	d.savedManifest = r.Manifest
 	if argv[0] == "up" {
 		if d.Domain == "" {
-			if err := checkPrivateRoute(ctx, h.engine.args, h.project); err != nil {
+			if err := checkPrivateRoute(ctx, h.engine.args, h.project, h.name); err != nil {
 				return err
 			}
 		}
 		if d.Publish == "" {
-			if err := checkSavedPorts(ctx, h.engine.args, h.project); err != nil {
+			if err := checkSavedPorts(ctx, h.engine.args, h.project, h.name); err != nil {
 				return err
 			}
 		}

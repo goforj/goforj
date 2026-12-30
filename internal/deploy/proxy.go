@@ -152,7 +152,7 @@ func (p sharedProxy) launch(ctx context.Context, dockerArgs []string, image stri
 // prepareProxy checks ownership before reusing host-wide resources.
 func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string, arch string) error {
 	if s.Domain == "" {
-		return checkPrivateRoute(ctx, dockerArgs, s.Name)
+		return checkPrivateRoute(ctx, dockerArgs, s.Name, s.work.targetName())
 	}
 	run := func(args ...string) (string, error) { return proxyDocker(ctx, dockerArgs, args...) }
 	inspect := func() (sharedProxy, error) {
@@ -218,7 +218,7 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 			return errors.Join(createErr, err)
 		}
 	}
-	if err := checkProjectRoute(ctx, dockerArgs, s.Name, s.Domain, s.legacyProxy); err != nil {
+	if err := checkProjectRoute(ctx, dockerArgs, s.Name, s.Domain, s.work.targetName(), s.legacyProxy); err != nil {
 		return err
 	}
 	if err := s.proxyRoute(ctx, dockerArgs, "check"); err != nil {

@@ -149,11 +149,11 @@ esac`
 	if err := stack.prepareProxy(t.Context(), args, "arm64"); err == nil || !strings.Contains(err.Error(), "shop.example.com") {
 		t.Fatalf("unexpected domain replacement: %v", err)
 	}
-	if err := checkProjectRoute(t.Context(), args, "shop", "shop.example.com", false); err != nil {
+	if err := checkProjectRoute(t.Context(), args, "shop", "shop.example.com", "staging", false); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("ROUTES", "shop.example.com {")
-	if err := checkProjectRoute(t.Context(), args, "shop", "shop.example.com", true); err != nil {
+	if err := checkProjectRoute(t.Context(), args, "shop", "shop.example.com", "staging", true); err != nil {
 		t.Fatal(err)
 	}
 }

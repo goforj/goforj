@@ -131,6 +131,9 @@ func TestDeploymentHints(t *testing.T) {
 		{"use qa-eu deploy:status", true, "Run forj deploy:status --target qa-eu from the Project root."},
 		{"use staging deploy:rollback", true, "Run forj deploy:rollback --target staging from the Project root."},
 		{"use staging deploy:unroute", true, "Run forj deploy:unroute --target staging from the Project root."},
+		{"use staging --no-interaction deploy:rollback", true, "Run forj deploy:rollback --target staging --no-interaction from the Project root."},
+		{"use staging --no-interaction deploy:unroute", true, "Run forj deploy:unroute --target staging --no-interaction from the Project root."},
+		{"use staging --no-interaction deploy:status", true, "Run forj deploy:status --target staging from the Project root."},
 		{"use custom deploy:status", true, "Run forj use custom ps to inspect this Compose project."},
 		{"use qa-eu deploy:logs", true, "Run forj use qa-eu logs -f"},
 		{"use qa-eu migrate:status", true, "Preview pending migrations with forj use qa-eu migrate --dry-run"},
@@ -325,7 +328,7 @@ func TestDeploymentSavedStart(t *testing.T) {
 	selection := selectedDeployment{composeDeployment: d, prefix: prefix, saved: true}
 	for _, operation := range []string{"", "up", "deploy", "ps"} {
 		var out strings.Builder
-		if err := selection.help(&out, operation); err != nil {
+		if err := selection.help(&out, operation, targetLabel(d.Host)); err != nil {
 			t.Fatal(err)
 		}
 		if strings.Contains(out.String(), "the saved release") != (operation != "ps") {
@@ -418,5 +421,66 @@ func TestPortableDatabaseEnvironment(t *testing.T) {
 	cmd, handled, err = Dispatch([]string{"ps"}, io.Discard)
 	if cmd == nil || !handled || err != nil || !slices.Contains(cmd.Env, "ADMIN_DB_HOST=development") {
 		t.Fatalf("operator-owned binding settings: %v, %v, %v", cmd, handled, err)
+	}
+}
+
+// TestDeploymentUnattendedCompletions keeps partially entered commands safe and useful without Docker.
+func TestDeploymentUnattendedCompletions(t *testing.T) {
+	setupManagedHelp(t)
+	if err := targets.Select(targets.Selection{Name: "qa-eu", Project: "shop-qa-eu", Context: "fixture", Daemon: "saved"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, handled := Completions([]string{"--no-interaction"}); handled || len(got) != 0 {
+		t.Fatalf("implicit automation completion: %v, %v", got, handled)
+	}
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("deploy/qa.yml", []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want []string
+		omit string
+	}{
+		{[]string{"use", "qa"}, []string{"ps", "down", "about", "--no-interaction"}, ""},
+		{[]string{"use", "qa", "--no-interaction"}, []string{"ps", "down", "about"}, "--no-interaction"},
+		{[]string{"use", "qa", "--no-interaction", "logs"}, []string{"--tail", "--since", "-f"}, "--no-interaction"},
+	} {
+		got, handled := Completions(tc.args)
+		if !handled {
+			t.Fatalf("%v fell through", tc.args)
+		}
+		for _, want := range tc.want {
+			if !slices.Contains(got, want) {
+				t.Errorf("%v missing %s: %v", tc.args, want, got)
+			}
+		}
+		if tc.omit != "" && slices.Contains(got, tc.omit) {
+			t.Errorf("%v included %s: %v", tc.args, tc.omit, got)
+		}
+	}
+}
+
+// TestSavedDeploymentRecoveryHints keeps source and runtime suggestions on their selected target.
+func TestSavedDeploymentRecoveryHints(t *testing.T) {
+	setupManagedHelp(t)
+	if err := targets.Select(targets.Selection{Name: "qa-eu", Project: "shop-qa-eu", Context: "fixture", Daemon: "saved"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		target string
+		deploy string
+		up     string
+	}{
+		{"staging", "forj deploy --target staging", "forj use staging up"},
+		{"qa-eu", "forj deploy --target qa-eu", "forj use qa-eu up"},
+		{"", "forj deploy", "forj up"},
+	} {
+		d := selectedDeployment{saved: true, target: tc.target}
+		if err := d.validateOperation([]string{"deploy"}); err == nil || !strings.Contains(err.Error(), tc.deploy) || !strings.Contains(err.Error(), tc.up) {
+			t.Fatalf("%q lost recovery target: %v", tc.target, err)
+		}
 	}
 }

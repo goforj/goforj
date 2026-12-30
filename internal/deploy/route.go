@@ -118,7 +118,7 @@ func managedHostProxy(ctx context.Context, args []string) (sharedProxy, error) {
 
 // checkPrivateRoute prevents a fresh checkout or portable bundle from silently
 // removing the network used by a public App. Unmanaged proxies remain independent.
-func checkPrivateRoute(ctx context.Context, args []string, project string) error {
+func checkPrivateRoute(ctx context.Context, args []string, project, target string) error {
 	proxy, err := managedHostProxy(ctx, args)
 	if err != nil || proxy.name == "" {
 		return err
@@ -131,11 +131,11 @@ func checkPrivateRoute(ctx context.Context, args []string, project string) error
 		}
 		return fmt.Errorf("cannot check HTTPS for %s while %s is stopped. Start the proxy and retry", project, proxy.name)
 	}
-	return checkProjectRoute(ctx, args, project, "", proxy.name == legacyProxyContainer)
+	return checkProjectRoute(ctx, args, project, "", target, proxy.name == legacyProxyContainer)
 }
 
 // checkProjectRoute requires explicit withdrawal before changing a live hostname.
-func checkProjectRoute(ctx context.Context, args []string, project, domain string, legacy bool) error {
+func checkProjectRoute(ctx context.Context, args []string, project, domain, target string, legacy bool) error {
 	if legacy {
 		const read = `file="/data/routes/$1.caddy"; if [ -f "$file" ]; then head -n 1 "$file"; fi`
 		first, err := proxyDocker(ctx, args, "exec", legacyProxyContainer, "sh", "-ec", read, "route", project)
@@ -147,7 +147,7 @@ func checkProjectRoute(ctx context.Context, args []string, project, domain strin
 			return fmt.Errorf("cannot read the Caddy route for %s", project)
 		}
 		if live != domain {
-			return fmt.Errorf("%s already uses managed Caddy HTTPS for %s. Run forj deploy --domain %s from the Project root", project, live, live)
+			return fmt.Errorf("%s already uses managed Caddy HTTPS for %s. Run %s --domain %s from the Project root", project, live, deploymentCommand(target, "deploy"), live)
 		}
 		return nil
 	}
@@ -157,7 +157,7 @@ func checkProjectRoute(ctx context.Context, args []string, project, domain strin
 	}
 	live := route.Domain
 	if live != "" && live != domain {
-		return fmt.Errorf("%s already serves https://%s. Set FORJ_DOMAIN=%s in CI or run forj deploy --domain %s from the Project root. To remove HTTPS, run forj deploy:unroute from a Project checkout targeting this host", project, live, live, live)
+		return fmt.Errorf("%s already serves https://%s. Set FORJ_DOMAIN=%s in CI or run %s --domain %s from the Project root. To remove HTTPS, run %s from a Project checkout targeting this host", project, live, live, deploymentCommand(target, "deploy"), live, deploymentCommand(target, "deploy:unroute"))
 	}
 	return nil
 }

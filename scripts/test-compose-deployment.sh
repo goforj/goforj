@@ -402,7 +402,8 @@ if forj use production --no-interaction deploy >"$work/unsafe.out" 2>"$work/unsa
   echo "Expected a managed update to require forj deploy from source" >&2
   exit 1
 fi
-grep -Fi 'run forj deploy from the Project root' "$work/unsafe.err"
+grep -Fi 'run forj deploy --target production --no-interaction from the Project root' "$work/unsafe.err"
+grep -Fq 'forj use production up' "$work/unsafe.err"
 forj use production --no-interaction up
 test "$(service_id)" = "$first"
 test "$(read_app)" = 'Hello, World!'

@@ -152,7 +152,10 @@ func (r deploymentRelease) verifyServices(services []serviceStatus) error {
 	// A partial down may have removed some services. Check every surviving replica
 	// against the saved manifest without weakening the full-set check for rollback.
 	if state == "incomplete" && r.ID != "" {
-		return checkServiceBuilds([]byte(r.Manifest), services)
+		if err := checkServiceBuilds([]byte(r.Manifest), services); err != nil {
+			return fmt.Errorf("%w. Check %s", err, deploymentCommand(r.target, "deploy:status"))
+		}
+		return nil
 	}
 	return r.releaseMismatch(id, state)
 }
@@ -163,7 +166,10 @@ func checkBundleControls(ctx context.Context, args []string, project string, raw
 	if err != nil {
 		return err
 	}
-	return checkServiceBuilds(raw, services)
+	if err := checkServiceBuilds(raw, services); err != nil {
+		return fmt.Errorf("%w. Use the bundle matching the live release", err)
+	}
+	return nil
 }
 
 // checkServiceBuilds ignores stopped orphans but checks stopped services that Compose could start.
@@ -181,7 +187,7 @@ func checkServiceBuilds(raw []byte, services []serviceStatus) error {
 			continue
 		}
 		if service.build != spec.Labels[deploymentBuildLabel] {
-			return fmt.Errorf("the live %s service differs from this deployment. Check forj deploy:status from the Project root or use the bundle matching the live release", service.Service)
+			return fmt.Errorf("the live %s service differs from this deployment", service.Service)
 		}
 	}
 	return nil
@@ -190,10 +196,10 @@ func checkServiceBuilds(raw []byte, services []serviceStatus) error {
 // releaseMismatch names the safe recovery path without recommending a stale restore.
 func (r deploymentRelease) releaseMismatch(id, state string) error {
 	if state != "" || r.ID == "" {
-		return fmt.Errorf("cannot verify the live release of %s. Check forj deploy:status and restore any missing services with forj up", r.Project)
+		return fmt.Errorf("cannot verify the live release of %s. Check %s and restore any missing services with %s up", r.Project, deploymentCommand(r.target, "deploy:status"), runtimePrefix(r.target))
 	}
 	if id != r.ID {
-		return fmt.Errorf("the host is running %.12s but the recorded release is %.12s. Inspect forj deploy:status and verify the deployment state volume before retrying", id, r.ID)
+		return fmt.Errorf("the host is running %.12s but the recorded release is %.12s. Inspect %s and verify the deployment state volume before retrying", id, r.ID, deploymentCommand(r.target, "deploy:status"))
 	}
 	return nil
 }

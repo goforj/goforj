@@ -119,33 +119,25 @@ func deploymentHelpRequest(args []string) (string, bool) {
 }
 
 // managedTargetHelp makes target and lifecycle help available without host credentials or Docker.
-func managedTargetHelp(name string, args []string, out io.Writer, explicit bool) (bool, error) {
+func managedTargetHelp(destination destination, args []string, out io.Writer, explicit bool) (bool, error) {
 	operation, help := deploymentHelpRequest(args)
 	if !help {
 		return false, nil
 	}
-	destination, err := resolveDestination(name, false)
-	if err != nil {
-		return true, err
-	}
-	d := selectedDeployment{saved: true, prefix: "forj"}
+	d := selectedDeployment{saved: true, prefix: "forj", target: destination.name}
 	d.Project = destination.project
 	if explicit {
-		d.prefix += " use " + name
+		d.prefix = runtimePrefix(destination.name)
 	}
 	return true, d.help(out, operation, destination.label())
 }
 
 // help shares operation descriptions across scripts and bundles.
-func (d selectedDeployment) help(out io.Writer, operation string, labels ...string) error {
+func (d selectedDeployment) help(out io.Writer, operation, label string) error {
 	var b strings.Builder
 	prefix := d.prefix
 	if prefix == "" {
 		prefix = "forj"
-	}
-	label := targetLabel(d.Host)
-	if len(labels) > 0 {
-		label = labels[0]
 	}
 	fmt.Fprintf(&b, "Compose deployment · %s · %s\n", d.Project, label)
 	prefix += " "
@@ -195,19 +187,13 @@ func (d selectedDeployment) help(out io.Writer, operation string, labels ...stri
 // writeReleaseHelp keeps source builds distinct from restarting an existing release.
 func (d selectedDeployment) writeReleaseHelp(out io.Writer, operation, prefix string) {
 	if d.saved {
-		target := ""
-		if name, explicit := strings.CutPrefix(strings.TrimSpace(prefix), "forj use "); explicit {
-			target = " --target " + name
-		} else if selected, err := activeTarget(); err == nil && selected.Name != "" {
-			target = " --target " + selected.Name
-		}
 		if operation == "deploy" {
 			fmt.Fprintf(out, "%sup uses the saved release.\n", prefix)
 		}
-		fmt.Fprintf(out, "Run forj deploy%s from the Project root to ship source changes.\n", target)
+		fmt.Fprintf(out, "Run %s from the Project root to ship source changes.\n", deploymentCommand(d.target, "deploy"))
 		switch operation {
 		case "":
-			fmt.Fprintf(out, "Check service health and release history with forj deploy:status%s\n", target)
+			fmt.Fprintf(out, "Check service health and release history with %s\n", deploymentCommand(d.target, "deploy:status"))
 		}
 	} else {
 		if d.portable(d.prefix) {
@@ -220,8 +206,56 @@ func (d selectedDeployment) writeReleaseHelp(out io.Writer, operation, prefix st
 		}
 	}
 	if d.generated && d.Publish != "" {
-		fmt.Fprintln(out, "Use forj deploy --publish from the Project root to replace the public ports. Use --publish none to remove them.")
+		fmt.Fprintf(out, "Use %s --publish from the Project root to replace the public ports. Use --publish none to remove them.\n", deploymentCommand(d.target, "deploy"))
 	}
+}
+
+// managedDeployHint distinguishes deploying local source from restarting the
+// saved release. A preview should never suggest an immediate deployment.
+func managedDeployHint(name string, args []string, unattended bool) error {
+	cmd := deploymentSourceCommand(name, args, unattended)
+	if len(args) > 1 {
+		return fmt.Errorf("run %s from the Project root", cmd)
+	}
+	return fmt.Errorf("run %s from the Project root to ship changes or %s up to start the saved release", cmd, runtimePrefix(name))
+}
+
+// deploymentSourceCommand only repeats known switches in a copyable suggestion.
+// Unknown arguments may include a conflicting target, secrets or shell syntax.
+func deploymentSourceCommand(name string, args []string, unattended bool) string {
+	op := args[0]
+	for _, flag := range args[1:] {
+		switch {
+		case op == "deploy" && (flag == "--dry-run" || flag == "--verbose" || flag == "--json"),
+			op == "deploy:status" && (flag == "--logs" || flag == "--json") && len(args) == 2,
+			op == "deploy:rollback" && flag == "--json":
+			continue
+		}
+		return deploymentCommand(name, op+" --help")
+	}
+	cmd := deploymentCommand(name, strings.Join(args, " "))
+	if unattended && op != "deploy:status" {
+		cmd += " --no-interaction"
+	}
+	return cmd
+}
+
+// deploymentSourceHint supplies executable recovery for host operations owned by the source CLI.
+func deploymentSourceHint(name string, args []string, unattended bool) string {
+	if len(args) > 1 && args[0] == "help" {
+		args = append(append([]string{}, args[1:]...), "--help")
+	}
+	if len(args) > 0 {
+		switch args[0] {
+		case "deploy:status", "deploy:rollback", "deploy:unroute":
+			return "Run " + deploymentSourceCommand(name, args, unattended) + " from the Project root."
+		case "deploy:ci", "deploy:listen":
+			return "Run " + deploymentCommand(name, args[0]+" --help") + " from the Project root."
+		case "deploy:render":
+			return "Run forj deploy:render --help from the Project root."
+		}
+	}
+	return ""
 }
 
 // Hint is shown only on a usage failure so a valid App command always wins.
@@ -237,7 +271,8 @@ func Hint(args []string, bound bool) string {
 	if len(args) == 0 {
 		return ""
 	}
-	if args[0] == "--no-interaction" {
+	unattended := args[0] == "--no-interaction"
+	if unattended {
 		args = args[1:]
 		if len(args) == 0 {
 			return ""
@@ -251,14 +286,14 @@ func Hint(args []string, bound bool) string {
 			return "Run " + prefix + " ps to inspect services."
 		case "deploy:status", "deploy:rollback", "deploy:unroute":
 			if managed {
-				return "Run forj " + args[0] + " --target " + name + " from the Project root."
+				return deploymentSourceHint(name, args, unattended)
 			}
 			if explicit {
 				return "Run " + prefix + " ps to inspect this Compose project."
 			}
 			return "Run forj ps here. Run forj " + args[0] + " from the Project root to inspect host state."
 		case "deploy:render", "deploy:ci", "deploy:listen":
-			return "Run forj " + args[0] + " --help from the Project root."
+			return deploymentSourceHint(name, args, unattended)
 		}
 	}
 	if !bound && len(args) > 1 && args[0] == "deploy" {
@@ -286,13 +321,10 @@ func deploymentLogsHint(prefix, name string, bound bool) string {
 	return "Choose a target with forj use NAME, then run forj logs -f. Run forj use to list targets."
 }
 
-// targetNames combines Project destinations and custom bindings without network access.
-func targetNames() ([]string, error) { return namedTargets() }
-
 // Completions only suggests names from disk. Tab must never start Docker or execute an App.
 func Completions(args []string) ([]string, bool) {
 	if len(args) == 1 && args[0] == "use" {
-		names, _ := targetNames()
+		names, _ := loadTargetNames()
 		return append(names, "local", "--help"), true
 	}
 	explicit := len(args) > 1 && args[0] == "use"
@@ -322,15 +354,15 @@ func Completions(args []string) ([]string, bool) {
 	if err != nil {
 		return nil, true
 	}
+	unattended := len(args) > 0 && args[0] == "--no-interaction"
+	if unattended {
+		args = args[1:]
+	}
 	if _, managed := cfg.Targets[name]; managed {
 		d := selectedDeployment{saved: true, prefix: "forj"}
-		unattended := len(args) > 0 && args[0] == "--no-interaction"
-		if unattended {
-			args = args[1:]
-		}
 		if explicit {
 			d.prefix += " use " + name
-		} else if !isDeploymentOperation(args[0]) {
+		} else if len(args) == 0 || !isDeploymentOperation(args[0]) {
 			return nil, false
 		}
 		names := d.completions(args)
@@ -346,7 +378,11 @@ func Completions(args []string) ([]string, bool) {
 	if !explicit {
 		d.prefix = "forj"
 	}
-	return d.completions(args), true
+	names := d.completions(args)
+	if explicit && len(args) == 0 && !unattended {
+		names = append(names, "--no-interaction")
+	}
+	return names, true
 }
 
 // completions uses the same set of Apps for portable and source workflows.

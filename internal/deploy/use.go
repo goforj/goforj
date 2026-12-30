@@ -68,7 +68,11 @@ func (c *UseCmd) Run(ctx context.Context) error {
 	var choice targets.Selection
 	var label string
 	if _, ok := cfg.Targets[c.Target]; ok {
-		_, h, err := openDeployment(ctx, c.Target)
+		d, err := configuredDestination(cfg, c.Target, targets.Selection{}, false)
+		if err != nil {
+			return err
+		}
+		_, h, err := d.open(ctx)
 		if err != nil {
 			return err
 		}
@@ -116,7 +120,7 @@ func listTargets(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	names, err := targetNames()
+	names, err := targetNames(cfg)
 	if err != nil {
 		return err
 	}
@@ -139,7 +143,16 @@ func listTargets(w io.Writer) error {
 			fmt.Fprintf(table, "%s%s\tCheck deploy/%s.yml\t\n", mark(name), name, name)
 			continue
 		}
-		fmt.Fprintf(table, "%s%s\t%s\t%s\n", mark(name), name, targetLabel(d.Host), d.Domain)
+		label := targetLabel(d.Host)
+		if active.Name == name {
+			ctx, err := d.selectionContext(context.Background(), active)
+			if err != nil {
+				label = "Check deploy/" + name + ".yml (selection changed)"
+			} else {
+				label = deploymentDockerChoice(ctx, d.Host)
+			}
+		}
+		fmt.Fprintf(table, "%s%s\t%s\t%s\n", mark(name), name, label, d.Domain)
 	}
 	if err := table.Flush(); err != nil {
 		return err
@@ -153,13 +166,18 @@ func listTargets(w io.Writer) error {
 	return nil
 }
 
-// namedTargets merges hand-written Compose bindings and shared managed targets
-// without making shell completion connect to Docker.
-func namedTargets() ([]string, error) {
+// loadTargetNames supports completion and diagnostics without opening a Docker connection.
+func loadTargetNames() ([]string, error) {
 	cfg, err := targets.Load()
 	if err != nil {
 		return nil, err
 	}
+	return targetNames(cfg)
+}
+
+// targetNames merges hand-written Compose bindings and shared managed targets
+// without making shell completion connect to Docker.
+func targetNames(cfg targets.Config) ([]string, error) {
 	names := slices.Sorted(maps.Keys(cfg.Targets))
 	entries, err := os.ReadDir("deploy")
 	if err != nil && !os.IsNotExist(err) {
@@ -184,10 +202,45 @@ func customTarget(name string, args []string) (*selectedDeployment, error) {
 	if err != nil {
 		return nil, err
 	}
+	if d == nil {
+		return nil, missingTarget(name)
+	}
 	if d.generated {
 		return nil, fmt.Errorf("deploy/%s.yml is generated. Configure %s in deploy.yaml to use the host release", name, name)
 	}
 	return d, nil
+}
+
+// missingTarget never suggests an implicit deploy, which could select another host.
+func missingTarget(name string) error {
+	if _, err := os.Stat("forj.deploy.yml"); err == nil {
+		return fmt.Errorf("no target %q in this bundle. Run forj --help here", name)
+	}
+	names, err := loadTargetNames()
+	if err != nil {
+		return err
+	}
+	if len(names) > 0 {
+		return fmt.Errorf("no target %q in this checkout. Available targets: %s", name, strings.Join(names, ", "))
+	}
+	return fmt.Errorf("no target %q in this checkout. Preview a first deployment with forj deploy --target %s --host USER@HOST --dry-run", name, name)
+}
+
+// selectionContext prevents edits and ambient Docker settings from redirecting a verified custom target.
+func (d selectedDeployment) selectionContext(ctx context.Context, choice targets.Selection) (context.Context, error) {
+	if choice.Binding == "" || d.Project != choice.Project {
+		return nil, fmt.Errorf("the Compose project for %s changed. Review the binding and run forj use %s again", choice.Name, choice.Name)
+	}
+	if choice.Context != "" {
+		if d.Host != "" {
+			return nil, errors.New("deployment transport changed. Verify it with forj use")
+		}
+		return compose.WithDockerContext(ctx, choice.Context), nil
+	}
+	if choice.Host != d.Host && !(d.Host == "" && choice.Host == os.Getenv("DOCKER_HOST") && os.Getenv("DOCKER_CONTEXT") == "") {
+		return nil, errors.New("deployment destination changed. Verify it with forj use")
+	}
+	return ctx, nil
 }
 
 // operationFlagsForTarget requires automation to name the destination of a write.

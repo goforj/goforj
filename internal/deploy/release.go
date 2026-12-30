@@ -28,6 +28,7 @@ var errRecoveryIncomplete = errors.New("last healthy release recovery is incompl
 // deploymentRelease stores generated descriptors only. The host record holds private settings separately.
 type deploymentRelease struct {
 	work       *releaseWork
+	target     string // Bound at load time so even checks without a workspace can suggest safe commands.
 	ID         string `json:",omitempty"`
 	Generation string `json:",omitempty"`
 	Publish    string `json:",omitempty"`
@@ -101,14 +102,14 @@ func (r deploymentRelease) checkInputs() error {
 		return fmt.Errorf("cannot read production settings: %w", err)
 	}
 	if current != r.Inputs {
-		return errors.New("production settings have changed. Check .env and compose.override.yaml, then run forj deploy from the Project root")
+		return fmt.Errorf("production settings have changed. Check .env and compose.override.yaml, then run %s from the Project root", r.work.command("deploy"))
 	}
 	return nil
 }
 
 // release captures exactly the generated inputs that will be handed to Compose.
 func (s deploymentStack) release(daemon string) (deploymentRelease, error) {
-	r := deploymentRelease{work: s.work, ID: s.releaseID, Generation: s.generation, Daemon: daemon, Project: s.Name, Domain: s.Domain, Ingress: s.Ingress, Publish: s.Listeners.spec()}
+	r := deploymentRelease{work: s.work, target: s.work.targetName(), ID: s.releaseID, Generation: s.generation, Daemon: daemon, Project: s.Name, Domain: s.Domain, Ingress: s.Ingress, Publish: s.Listeners.spec()}
 	for name := range s.Apps {
 		r.Apps = append(r.Apps, name)
 	}
@@ -167,33 +168,6 @@ func (w *releaseWork) runOnHost(host string, verbose bool) releaseRunner {
 		cmd.Env = append(cmd.Environ(), deploymentParent+"="+strconv.Itoa(os.Getpid()))
 		return activateDeployment(cmd, verbose)
 	}
-}
-
-// routedManifest keeps an offline render for another machine from replacing a recorded release.
-// The controller can reuse a recorded release without rewriting the portable files on disk.
-func (r deploymentRelease) routedManifest(domain string) (string, error) {
-	// Unroute disconnects HTTPS without changing the last deployed manifest or its transport ports.
-	if (domain != "" && domain != r.Domain) || !strings.HasPrefix(r.Manifest, deploymentHeader) {
-		return "", errors.New("the saved release does not match the managed route. Run forj deploy from the Project root")
-	}
-	current, err := os.ReadFile(filepath.Join(r.work.directory(), "compose.yaml"))
-	if err != nil && !os.IsNotExist(err) {
-		return "", err
-	}
-	unchanged := string(current) == r.Manifest
-	if !unchanged || r.Inputs != "" {
-		if err := r.checkInputs(); err != nil {
-			return "", err
-		}
-	}
-	// Even an unchanged manifest can rebuild a missing image from a modified directory.
-	if err := r.checkBuildFiles(); err != nil {
-		return "", err
-	}
-	if unchanged {
-		return "", nil
-	}
-	return r.Manifest, nil
 }
 
 // descriptors limits rollback and retry checks to the generated files that identify this release.
@@ -384,10 +358,10 @@ func (r deploymentRelease) verifyRollbackRoute(ctx context.Context, args []strin
 // rollbackEligibility checks metadata common to inspection and activation.
 func (h deploymentHistory) rollbackEligibility(target deploymentTarget) error {
 	if h.Active.Project == "" {
-		return errors.New("no completed deployment on the host. Run forj deploy first")
+		return fmt.Errorf("no completed deployment on the host. Run %s first", deploymentCommand(h.Active.target, "deploy"))
 	}
 	if h.Previous.Project == "" {
-		return fmt.Errorf("this deployment has only one release. Run %s to inspect it", h.Active.work.command("deploy:status"))
+		return fmt.Errorf("this deployment has only one release. Run %s to inspect it", deploymentCommand(h.Active.target, "deploy:status"))
 	}
 	if h.Previous.Migrates || h.Active.Migrates {
 		return errors.New("automatic rollback is disabled for releases with migrations")
@@ -634,7 +608,7 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 		return h.finish(ctx)
 	}
 	if target.Domain == "" {
-		if err := checkPrivateRoute(ctx, dockerArgs, target.Project); err != nil {
+		if err := checkPrivateRoute(ctx, dockerArgs, target.Project, h.name); err != nil {
 			return err
 		}
 	}

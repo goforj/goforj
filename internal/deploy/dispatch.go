@@ -33,6 +33,7 @@ type selectedDeployment struct {
 	composeDeployment
 	args   []string
 	prefix string
+	target string
 	saved  bool
 }
 
@@ -58,22 +59,11 @@ func selectDeployment(args []string) (*selectedDeployment, error) {
 	return loadDeployment("forj.deploy.yml", "forj", args)
 }
 
-// loadDeployment allows only a missing implicit bundle to fall through to local commands.
+// loadDeployment distinguishes absent files from broken bindings. The caller
+// decides whether an absent file means a local checkout or a missing target.
 func loadDeployment(path, prefix string, args []string) (*selectedDeployment, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		if path != "forj.deploy.yml" {
-			if _, statErr := os.Stat("forj.deploy.yml"); statErr == nil {
-				return nil, fmt.Errorf("no deployment binding at %s. Run forj --help in this bundle", path)
-			}
-			if path == filepath.Join("deploy", "production.yml") {
-				return nil, fmt.Errorf("no production deployment in this checkout (%s). Preview with forj deploy --dry-run, then run forj deploy", path)
-			}
-			if names, _ := targetNames(); len(names) > 0 {
-				return nil, fmt.Errorf("no %s. Targets in this checkout: %s", path, strings.Join(names, ", "))
-			}
-			return nil, fmt.Errorf("no deployment binding at %s. Run forj use to list targets", path)
-		}
 		// A dangling deployment binding must never fall back to local execution.
 		if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
 			return nil, nil
@@ -145,26 +135,45 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 		return nil, true, errors.New("supply a command after the deployment target")
 	}
 	if explicit && explicitSourceCommand(args) {
+		if hint := deploymentSourceHint(choice.Name, args, unattended); hint != "" {
+			return nil, true, errors.New(hint)
+		}
 		return nil, true, errors.New("this command runs locally from the Project checkout. Run forj COMMAND without use NAME")
 	}
 	cfg, err := targets.Load()
 	if err != nil {
 		return nil, true, err
 	}
-	if _, exists := cfg.Targets[choice.Name]; exists {
-		if handled, err := managedTargetHelp(choice.Name, args, out, explicit); handled {
-			return nil, true, err
-		}
-		requested := ""
-		if explicit {
-			requested = choice.Name
-		}
-		ctx, host, err := openDeployment(ctx, requested)
+	if explicit {
+		selected, err := activeTarget()
 		if err != nil {
 			return nil, true, err
 		}
-		if !explicit && host.selected != choice {
-			return nil, true, errors.New("the active deployment changed. Check forj use and retry")
+		if selected.Name == choice.Name {
+			choice = selected
+		}
+	}
+	if _, managed := cfg.Targets[choice.Name]; managed {
+		if err := requireDeploymentProject(); err != nil {
+			return nil, true, err
+		}
+		name := choice.Name
+		if choice.Daemon == "" {
+			choice = targets.Selection{}
+		}
+		d, err := configuredDestination(cfg, name, choice, false)
+		if err != nil {
+			return nil, true, err
+		}
+		if handled, err := managedTargetHelp(d, args, out, explicit); handled {
+			return nil, true, err
+		}
+		if args[0] == "deploy" {
+			return nil, true, managedDeployHint(name, args, unattended)
+		}
+		ctx, host, err := d.open(ctx)
+		if err != nil {
+			return nil, true, err
 		}
 		cmd, err := host.runtime(ctx, args, out, explicit, unattended)
 		return cmd, true, err
@@ -173,18 +182,13 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 	if err != nil {
 		return nil, true, err
 	}
-	if !explicit {
-		if choice.Binding == "" || d.Project != choice.Project {
-			return nil, true, fmt.Errorf("the Compose project for %s changed. Review the binding and run forj use %s again", choice.Name, choice.Name)
+	if choice.Daemon != "" {
+		ctx, err = d.selectionContext(ctx, choice)
+		if err != nil {
+			return nil, true, err
 		}
-		d.prefix = "forj"
-		if choice.Context != "" {
-			if d.Host != "" {
-				return nil, true, errors.New("deployment transport changed. Verify it with forj use")
-			}
-			ctx = compose.WithDockerContext(ctx, choice.Context)
-		} else if choice.Host != d.Host && !(d.Host == "" && choice.Host == os.Getenv("DOCKER_HOST") && os.Getenv("DOCKER_CONTEXT") == "") {
-			return nil, true, errors.New("deployment destination changed. Verify it with forj use")
+		if !explicit {
+			d.prefix = "forj"
 		}
 	}
 	var pinned *deploymentRelease
@@ -202,7 +206,7 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 func (d selectedDeployment) dispatch(ctx context.Context, out io.Writer, pinned *deploymentRelease, approve func(string, []string) error) (*exec.Cmd, error) {
 	args := d.args
 	if operation, help := deploymentHelpRequest(args); help {
-		return nil, d.help(out, operation)
+		return nil, d.help(out, operation, deploymentDockerChoice(ctx, d.Host))
 	}
 	app, argv, err := d.invocation(args)
 	if err != nil {
@@ -261,15 +265,7 @@ func (d selectedDeployment) runLocked(ctx context.Context, out io.Writer, pinned
 		if err != nil {
 			return err
 		}
-		if cmd.Stdin == nil {
-			cmd.Stdin = os.Stdin
-		}
-		cmd.Stdout = out
-		err = cmd.Run()
-		if exit, ok := err.(*exec.ExitError); ok {
-			return ExitError{exit}
-		}
-		return err
+		return runDeploymentCommand(cmd, out)
 	}
 	if d.args[0] != "deploy" && d.args[0] != "up" {
 		unlock, err := lockDeploymentHost(ctx, nil, d.Project)
@@ -411,7 +407,7 @@ func (d composeDeployment) command(ctx context.Context, args []string) (*exec.Cm
 	}
 	cmd, err := d.lifecycle(ctx, base, args)
 	if err == nil && saved && args[0] == "up" {
-		fmt.Fprintln(os.Stderr, "Using the last deployed Compose file. To ship changes, run forj deploy from the Project root.")
+		fmt.Fprintln(os.Stderr, "Using the last deployed Compose file.")
 	}
 	return cmd, err
 }
@@ -421,7 +417,7 @@ func (d selectedDeployment) validateOperation(args []string) error {
 	op := args[0]
 	if op == "deploy" {
 		if d.saved {
-			return errors.New("run forj deploy from the Project root to ship changes or forj up to start the saved release")
+			return managedDeployHint(d.target, args, false)
 		}
 		if slices.Contains(args[1:], "--dry-run") {
 			return errors.New("preview a source deployment from the Project root with forj deploy --dry-run")
@@ -533,7 +529,7 @@ func (d selectedDeployment) execApp(ctx context.Context, name string, args []str
 	service := app.Service
 	verify := d.saved && !appInspection(args)
 	if verify && release == nil {
-		return nil, errors.New("no matching release on the host. Run forj deploy:status")
+		return nil, fmt.Errorf("no matching release on the host. Run %s", deploymentCommand(d.target, "deploy:status"))
 	}
 	query := append(serviceQuery(d.Project), "--no-trunc")
 	if !verify {

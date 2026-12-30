@@ -77,7 +77,7 @@ esac`
 func TestHostReleaseChecksLiveServices(t *testing.T) {
 	build := strings.Repeat("a", 64)
 	other := strings.Repeat("b", 64)
-	r := deploymentRelease{Project: "shop-production", ID: buildSetID(map[string]string{"app": build}), Apps: []string{"app"},
+	r := deploymentRelease{Project: "shop-production", target: "production", ID: buildSetID(map[string]string{"app": build}), Apps: []string{"app"},
 		Manifest: "services: {app: {labels: {dev.goforj.build: " + build + "}}}"}
 	for _, tc := range []struct {
 		name     string
@@ -97,12 +97,15 @@ func TestHostReleaseChecksLiveServices(t *testing.T) {
 			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Fatalf("verify host release: %v", err)
 			}
+			if err != nil && !strings.Contains(err.Error(), "forj deploy:status --target production") {
+				t.Fatalf("lost recovery target: %v", err)
+			}
 		})
 	}
 	r.Apps = []string{"app", "worker"}
 	for _, label := range []string{build, other} {
 		err := r.verifyServices([]serviceStatus{{Service: "app", State: "exited", build: label}, {Service: "worker", State: "missing"}})
-		if (err != nil) != (label != build) {
+		if (err != nil) != (label != build) || err != nil && !strings.Contains(err.Error(), "forj deploy:status --target production") {
 			t.Fatalf("partial shutdown with surviving build %s: %v", label, err)
 		}
 	}

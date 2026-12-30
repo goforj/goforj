@@ -103,6 +103,8 @@ func loadHost(ctx context.Context, d destination, engine deploymentEngine) (*hos
 	if err := h.record.validate(d, engine.id); err != nil {
 		return nil, err
 	}
+	h.record.History.Active.target = d.name
+	h.record.History.Previous.target = d.name
 	return h, nil
 }
 
@@ -223,7 +225,7 @@ func (h *hostDeployment) lock(ctx context.Context) (func() error, error) {
 	}
 	raw, err := h.store.Load(ctx)
 	if err == nil && sha256.Sum256(raw) != h.snapshot {
-		err = errors.New("another operator changed this deployment. Review forj deploy:status and retry")
+		err = fmt.Errorf("another operator changed this deployment. Review %s and retry", deploymentCommand(h.name, "deploy:status"))
 	}
 	if err != nil {
 		return nil, errors.Join(err, unlock())
