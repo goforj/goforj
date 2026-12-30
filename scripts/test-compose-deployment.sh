@@ -12,8 +12,8 @@ if [[ $# != 1 && ( $# != 2 || -z ${2:-} ) ]]; then
   exit 2
 fi
 cd "$(dirname "$0")/.."
-export GOCACHE=/tmp/gocache GOWORK=off
-unset CI FORJ_HOST FORJ_DOMAIN FORJ_INGRESS FORJ_PUBLISH FORJ_PRODUCTION_ENV_FILE FORJ_INGRESS_IMAGE
+export GOWORK=off
+unset CI FORJ_HOST FORJ_DOMAIN FORJ_INGRESS FORJ_PUBLISH FORJ_INGRESS_IMAGE
 target=${2:-}
 if [[ -n "$target" ]]; then
   # All fixture resources and commands use the same isolated daemon.
@@ -136,6 +136,7 @@ cleanup_deployment() {
   exit "$result"
 }
 trap cleanup_deployment EXIT
+trap 'echo "HTTPS acceptance stopped at line $LINENO" >&2' ERR
 
 unset FORJ_INGRESS_IMAGE
 go build -o "$work/forj" ./cmd/forj
@@ -289,6 +290,35 @@ grep -Fq '"route_state":"connected"' "$work/serving.json"
 
 first=$(service_id)
 test -n "$first"
+# Distinguish a missing container from image or configuration churn on a repeat deploy.
+service_fingerprint() {
+  docker inspect --format '{{.Id}} {{.Image}} {{index .Config.Labels "com.docker.compose.config-hash"}} {{index .Config.Labels "dev.goforj.build"}}' "$1"
+  docker image inspect --format '{{.Created}} {{json .RootFS.Layers}} {{index .Config.Labels "com.docker.compose.service"}}' "$(docker inspect --format '{{.Image}}' "$1")"
+}
+service_fingerprint "$first" >"$work/first-container"
+expect_migration() {
+  local current
+  current=$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=migrate_app)
+  test -n "$current"
+  test "$current" != "${migration_id:-}"
+  test "$(docker inspect --format '{{.State.ExitCode}} {{.Image}}' "$current")" = "0 $(docker inspect --format '{{.Image}}' "$(service_id)")"
+  migration_id=$current
+}
+if $sqlite; then expect_migration; fi
+expect_original_app() {
+  local current
+  current=$(service_id)
+  if [[ "$current" != "$first" ]]; then
+    echo "Expected healthy App $first after an unchanged deploy, found ${current:-none}" >&2
+    if [[ -n "$current" ]]; then
+      service_fingerprint "$current" >"$work/repeat-container"
+      diff -u "$work/first-container" "$work/repeat-container" >&2 || :
+    fi
+    return 1
+  fi
+  test "$(read_app)" = 'Hello, World!'
+  if $sqlite; then expect_migration; fi
+}
 if ! $sqlite; then
   test "$(read_admin)" = 'Hello, World!'
   forj use production admin about --json >"$work/admin.json"
@@ -330,8 +360,7 @@ runner_deploy() {
   test ! -e deploy
   test ! -e .env
 )
-test "$(service_id)" = "$first"
-test "$(read_app)" = 'Hello, World!'
+expect_original_app
 echo "Verified that a fresh CI checkout reused the host settings and HTTPS route."
 TIMEFORMAT='Repeat deployment took %3R seconds.'
 if ! { time source_deploy --revision "$revision" --json >"$work/repeated.json"; } 2>"$work/repeated.log"; then
@@ -347,8 +376,7 @@ test ! -e .env
 host_snapshot "$work/repeated-state"
 cmp "$work/repeated-state.env" "$work/first-state.env"
 grep -Fq "\"revision\":\"$revision\"" "$work/repeated.json"
-test "$(service_id)" = "$first"
-test "$(read_app)" = 'Hello, World!'
+expect_original_app
 echo "Verified a repeat deployment kept the healthy App container."
 
 docker network disconnect "$project-ingress" "$edge"
@@ -361,8 +389,7 @@ docker stop -t 35 "$edge" >/dev/null
 forj deploy:status >"$work/stopped.status"
 grep -Fq 'Repair   forj deploy' "$work/stopped.status"
 source_deploy --revision "$revision" --json >"$work/reconnected.json"
-test "$(service_id)" = "$first"
-test "$(read_app)" = 'Hello, World!'
+expect_original_app
 echo "Verified that a repeat deploy restarted ingress and reconnected the Project network."
 
 # A bundle rendered for a different proxy must not detach the live App from ingress.
@@ -441,12 +468,16 @@ else
 fi
 test "$(read_app)" = 'Second release'
 if $sqlite; then
-  migration_id=$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=migrate_app)
-  test -n "$migration_id"
+  expect_migration
   for container in "$(service_id)" "$migration_id"; do
     docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$container" | grep -Fxq 'DB_DSN=/data/_data/sqlite/app.db'
   done
-  echo "Verified the App and its migration used the production database path."
+  echo "Verified the App and its migration used the same image and production database path."
+  replacement=$(service_id)
+  source_deploy --json >"$work/unchanged-handoff.json"
+  test "$(service_id)" = "$replacement"
+  expect_migration
+  echo "Verified that a repeat after handoff reran migrations without replacing the App."
 else
   test "$(read_admin)" = 'Second release'
 fi
@@ -470,7 +501,6 @@ if $sqlite; then
   host_snapshot "$work/checked-state"
   cmp "$work/checked-state.yaml" "$work/serving-state.yaml"
   test "$(docker image inspect --format '{{.Id}}' "$project-app")" = "$app_image"
-  test "$(docker image inspect --format '{{.Id}}' "$project-migrate_app")" = "$app_image"
   forj use production --no-interaction up
   test "$(service_id)" = "$serving"
   test "$(read_app)" = 'Second release'
