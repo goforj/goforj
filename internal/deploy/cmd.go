@@ -156,18 +156,22 @@ keeps a saved domain public.`)
 
 // Run keeps previews offline. The host supplies production settings and the
 // previous release once the operator has confirmed the destination.
-func (c *Cmd) Run(ctx context.Context) (runErr error) {
-	if err := requireDeploymentProject(); err != nil {
-		return err
-	}
-	if err := verifyDeploymentRevision(ctx, c.Revision); err != nil {
-		return err
-	}
-	requested := *c
+func (c *Cmd) Run(ctx context.Context) error {
 	d, err := resolveDestination(c.Target, c.Host != "" || c.Target == "")
 	if err != nil {
 		return err
 	}
+	return c.deployTo(ctx, d)
+}
+
+// deployTo keeps the verified destination and daemon pin through activation,
+// including when a signed delivery updates a dedicated checkout.
+func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
+	if err := verifyDeploymentRevision(ctx, c.Revision); err != nil {
+		return err
+	}
+	var err error
+	requested := *c
 	if err := d.configure(c); err != nil {
 		return err
 	}

@@ -35,6 +35,7 @@ type ListenCmd struct {
 	host          string
 	dockerContext string
 	project       string
+	module        string
 	daemon        string
 }
 
@@ -60,7 +61,7 @@ Workflow runs (after CI succeeds by default) or Pushes (with --on push).`)
 	cmd.Flag(&c.Branch).Default("main").Help("Local and origin production branch")
 	cmd.Flag(&c.On).Default("success").In("push", "success").Help("Deploy on push or after a successful workflow")
 	cmd.Flag(&c.Workflow).Default("CI").Help("Exact workflow name for successful builds")
-	cmd.Flag(&c.Target).Default("production").Help("Shared deployment target from deploy.yaml")
+	cmd.Flag(&c.Target).Help("Target to pin at startup, defaulting to the selection or sole shared target")
 	cmd.Flag(&c.Port).Default(9417).Help("Loopback listener port")
 }
 
@@ -152,7 +153,7 @@ func (c *ListenCmd) Run(ctx context.Context) error {
 		return errors.New("expected a port between 1 and 65535")
 	}
 	if err := c.verifyTarget(ctx); err != nil {
-		return fmt.Errorf("%w\nFor a new clone, run forj deploy --target production --revision \"$(git rev-parse HEAD)\" --no-interaction", err)
+		return err
 	}
 	if err := c.checkBranch(ctx); err != nil {
 		return err
@@ -171,7 +172,7 @@ func (c *ListenCmd) Run(ctx context.Context) error {
 	defer server.Close()
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
-	deploymentProgress.Infof("Listening on http://%s/deploy for %s", listener.Addr(), c.Repository)
+	deploymentProgress.Infof("Listening on http://%s/deploy for %s · %s · %s", listener.Addr(), c.Repository, c.Target, c.project)
 	c.startupFeedback(ctx)
 	for {
 		var revision string
@@ -195,7 +196,7 @@ func (c ListenCmd) queueDirectory() string {
 	if c.On == "success" {
 		workflow = c.Workflow
 	}
-	gate, _ := json.Marshal([]string{c.Repository, c.Branch, c.On, workflow, c.Target, c.host, c.dockerContext, c.project, c.daemon})
+	gate, _ := json.Marshal([]string{c.Repository, c.Branch, c.On, workflow, c.Target, c.host, c.dockerContext, c.project, c.module, c.daemon})
 	return filepath.Join("_data", "forj", "hooks", fmt.Sprintf("%x", sha256.Sum256(gate)))
 }
 
@@ -224,7 +225,7 @@ func (c *ListenCmd) startupFeedback(ctx context.Context) {
 		return
 	}
 	suffix := ""
-	if c.Target != "" && c.Target != "production" {
+	if c.Target != "" {
 		suffix += " --target " + clioutput.ShellQuote(c.Target)
 	}
 	if c.Branch != "main" {
@@ -266,7 +267,7 @@ func (c *ListenCmd) checkBranch(ctx context.Context) error {
 		return fmt.Errorf("check out branch %s in a dedicated deployment clone", c.Branch)
 	}
 	if err := checkDeploymentChanges(ctx); err != nil {
-		return fmt.Errorf("%w. Inspect git status before starting the listener. Use forj deploy --target production --revision \"$(git rev-parse HEAD)\" --no-interaction in a clean clone to isolate generated files", err)
+		return fmt.Errorf("%w. Inspect git status and use a clean dedicated clone before starting the listener", err)
 	}
 	return nil
 }
@@ -349,34 +350,38 @@ func (c *ListenCmd) deliver(ctx context.Context, rev string) error {
 	if err := run("git", "merge", "--ff-only", "--no-overwrite-ignore", rev); err != nil {
 		return err
 	}
-	if err := c.verifyTarget(ctx); err != nil {
-		return err
-	}
-	executable, err := os.Executable()
+	d, err := c.destination()
 	if err != nil {
 		return err
 	}
-	return run(executable, "deploy", "--target", c.Target, "--revision", rev, "--no-interaction")
+	cmd := Cmd{Target: d.name, Revision: rev, NoInteraction: true}
+	return cmd.deployTo(ctx, d)
 }
 
-// verifyTarget pins the host and Docker context so pulled commits cannot redirect a running receiver.
-func (c *ListenCmd) verifyTarget(ctx context.Context) error {
-	if c.Target == "" {
-		return errors.New("specify a shared deployment --target from deploy.yaml")
-	}
+// destination rejects branch changes that redirect subsequent webhook events.
+func (c *ListenCmd) destination() (destination, error) {
 	d, err := resolveDestination(c.Target, false)
 	if err != nil {
+		return destination{}, err
+	}
+	if !c.bound {
+		return d, nil
+	}
+	if d.shared.Host != c.host || d.shared.Context != c.dockerContext {
+		return destination{}, fmt.Errorf("deployment target %q changed host or Docker context. Review deploy.yaml and restart the listener", c.Target)
+	}
+	if c.project != d.project || c.module != d.module {
+		return destination{}, fmt.Errorf("deployment target %q changed Compose project or Go module. Review .goforj.yml and restart the listener", c.Target)
+	}
+	d.selected.Daemon = c.daemon
+	return d, nil
+}
+
+// verifyTarget records the selected target once so a running receiver cannot follow a later selection.
+func (c *ListenCmd) verifyTarget(ctx context.Context) error {
+	d, err := c.destination()
+	if err != nil {
 		return err
-	}
-	target := d.shared
-	if c.bound && (target.Host != c.host || target.Context != c.dockerContext) {
-		return fmt.Errorf("deployment target %q changed host or Docker context. Review deploy.yaml and restart the listener", c.Target)
-	}
-	if c.bound {
-		if c.project != d.project {
-			return fmt.Errorf("deployment target %q changed Compose project. Review .goforj.yml and restart the listener", c.Target)
-		}
-		d.selected.Daemon = c.daemon
 	}
 	_, h, err := d.open(ctx)
 	if err != nil {
@@ -385,7 +390,7 @@ func (c *ListenCmd) verifyTarget(ctx context.Context) error {
 	if h.record.History.Active.Project == "" {
 		return errors.New("deploy the first release before starting the listener")
 	}
-	c.host, c.dockerContext, c.bound = target.Host, target.Context, true
-	c.project, c.daemon = d.project, h.engine.id
+	c.Target, c.host, c.dockerContext = d.name, d.shared.Host, d.shared.Context
+	c.project, c.module, c.daemon, c.bound = d.project, d.module, h.engine.id, true
 	return nil
 }

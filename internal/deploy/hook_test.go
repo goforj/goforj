@@ -178,7 +178,7 @@ func TestDeploymentHookStartup(t *testing.T) {
 	}{
 		{"owner", 9417, "owner/name"},
 		{"owner/repo", 0, "port"},
-		{"owner/repo", 9417, "run forj deploy"},
+		{"owner/repo", 9417, "Project root"},
 	} {
 		t.Setenv("FORJ_WEBHOOK_SECRET", strings.Repeat("z", 32))
 		cmd.Repository, cmd.Port = tc.repo, tc.port
@@ -227,8 +227,11 @@ func TestDeploymentHookTarget(t *testing.T) {
 		t.Fatalf("unverified target bound: %v", err)
 	}
 	c.Target = ""
+	if err := os.WriteFile("deploy.yaml", []byte("targets:\n  staging: {host: ops@stage}\n  production: {host: ops@prod}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.verifyTarget(t.Context()); err == nil || !strings.Contains(err.Error(), "--target") {
-		t.Fatalf("missing selection accepted: %v", err)
+		t.Fatalf("ambiguous target accepted: %v", err)
 	}
 }
 
@@ -240,6 +243,7 @@ func TestDeploymentHookQueueTarget(t *testing.T) {
 		func(c *ListenCmd) { c.Target = "staging" },
 		func(c *ListenCmd) { c.host = "other@host" },
 		func(c *ListenCmd) { c.dockerContext = "other" },
+		func(c *ListenCmd) { c.module = "example.com/other" },
 	} {
 		changed := c
 		change(&changed)
@@ -252,14 +256,14 @@ func TestDeploymentHookQueueTarget(t *testing.T) {
 // TestListenerPinsObservedDestination keeps the trusted receiver on one daemon
 // and Compose project across branch updates and Docker context changes.
 func TestListenerPinsObservedDestination(t *testing.T) {
-	for _, kind := range []string{"daemon", "project"} {
+	for _, kind := range []string{"daemon", "project", "module"} {
 		t.Run(kind, func(t *testing.T) {
 			h := fakeHost(t, "")
-			c := ListenCmd{Target: h.name}
+			c := ListenCmd{}
 			if err := c.verifyTarget(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			if !c.bound || c.daemon != h.engine.id || c.project != h.project {
+			if !c.bound || c.Target != h.name || c.module != h.module || c.daemon != h.engine.id || c.project != h.project {
 				t.Fatal("unbound receiver")
 			}
 			if err := os.Remove("docker.log"); err != nil {
@@ -267,6 +271,10 @@ func TestListenerPinsObservedDestination(t *testing.T) {
 			}
 			if kind == "daemon" {
 				t.Setenv("FORJ_FAKE_DAEMON", "another")
+			} else if kind == "module" {
+				if err := os.WriteFile(".goforj.yml", []byte("project_name: shop\nmodule_name: example.com/another\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
 			} else if err := os.WriteFile(".goforj.yml", []byte("project_name: billing\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
