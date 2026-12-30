@@ -19,6 +19,8 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 	})
 	for _, expected := range []string{
 		"forj deploy --dry-run",
+		"forj restart app",
+		"forj use production logs --tail 30 migrate_app",
 		"forj deploy --dry-run --publish 9000:game:7000/udp",
 		"forj deploy --publish none",
 		"Withdrawn routes stay closed",

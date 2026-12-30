@@ -84,7 +84,9 @@ The CLI records the selected target together with its transport, Compose project
 
 ### Stop and restart services
 
-With production selected, `forj stop app` stops the existing App container. Use `forj start app` to start it again or `forj up` to reconcile the saved services and wait for readiness. Compose can run a migration dependency again. `forj down` removes the containers and networks and keeps named volumes. Use `forj deploy` from the Project root to ship source changes.
+With production selected, `forj stop app` stops the existing App container. Use `forj start app` to start it again or `forj restart app` to restart it. Neither command runs the generated migration. `forj down` removes the containers and networks and keeps named volumes.
+
+Use `forj up` to recreate missing services from the saved release and wait for readiness. Compose can run a migration dependency again. After an interrupted deployment, GoForj checks the saved image tags and rebuilds images it cannot verify before starting services. Use `forj deploy` from the Project root to ship source changes.
 
 Use `--revision` to build a full Git commit from a clean checkout. GoForj stages the build in a temporary worktree and checks the original checkout again before activation.
 
@@ -122,7 +124,14 @@ forj deploy:rollback
 
 If you press Ctrl+C or CI sends SIGTERM during activation, let the CLI finish cleanup. It can take up to three minutes to fetch and restart the last compatible release. The interrupted command still exits with an error. Check the live release with `forj deploy:status`. Force-killing the process can leave a lock behind.
 
-A detached migration can keep running after the CLI exits. GoForj blocks changes to the deployment until the migration finishes. Inspect its logs before retrying. For the default App, run `forj logs --tail 30 migrate_app` on the selected target. After you correct a failure, `forj deploy` runs the migration again even if the App binary is unchanged.
+A migration can keep running after the CLI exits. GoForj blocks changes to that deployment until the migration finishes. During first-time setup, the CLI records the SSH host or named Docker context in `deploy.yaml` once the host saves the release for activation. You can inspect a failed migration even if no release has finished yet.
+
+```sh
+forj use production ps -a
+forj use production logs --tail 30 migrate_app
+```
+
+Correct the failure and run `forj deploy --target production`. GoForj reruns the migration even when the App binary is unchanged. If the failed update created a managed database, the host keeps its password for the retry. Supply `--env-file` again for other changes to production settings. Automatic rollback stays disabled while a release with migrations is unfinished.
 
 If deployment or rollback stops during HTTPS handoff, do not remove either App container. Run status and follow its retry command against the same target. GoForj keeps a temporary App available until it can verify readiness and route state. If rollback has completed and status reports only a stopped temporary container for removal, remove only that named container as directed.
 
@@ -143,7 +152,7 @@ For an eligible HTTP-only default App, GoForj starts the replacement, checks rea
 
 Use `--ingress external` when an existing container proxy connects to the Project network. The App listens on its internal port, which deployment output reports. Use `--ingress loopback` for private host access. An existing managed domain stays public until you run `forj deploy:unroute`. This leaves the App running.
 
-Publish raw TCP or UDP ports with one `--publish` flag per mapping. The public listener uses all IPv4 interfaces. The App owns authentication and encryption for these connections. Published HTTP ports do not use managed HTTPS. An explicit list replaces the target's saved mappings. Use `none` to clear them. If your override customizes `forj-ports`, remove that service from the override in the same deployment.
+Publish raw TCP or UDP ports with one `--publish` flag per mapping. A named App in a mapping must fit Docker's 63-character DNS label limit. The public listener uses all IPv4 interfaces. The App owns authentication and encryption for these connections. Published HTTP ports do not use managed HTTPS. An explicit list replaces the target's saved mappings. Use `none` to clear them. If your override customizes `forj-ports`, remove that service from the override in the same deployment.
 
 ```sh
 forj deploy --target production \
