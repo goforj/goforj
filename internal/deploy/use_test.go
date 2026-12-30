@@ -108,6 +108,71 @@ func TestUseListsTargetsOffline(t *testing.T) {
 	}
 }
 
+// TestUseListsStaleSelectionOffline prevents a branch change from making an
+// unverified destination look like the one the operator selected.
+func TestUseListsStaleSelectionOffline(t *testing.T) {
+	setupManagedHelp(t)
+	for _, tc := range []struct {
+		project, host, dockerContext, binding string
+	}{
+		{project: "shop-staging", host: "ops@previous"},
+		{project: "shop-staging", dockerContext: "previous"},
+		{project: "other-staging", host: "ops@staging"},
+		{project: "shop-staging", host: "ops@staging", binding: "staging.yml"},
+	} {
+		choice := targets.Selection{Name: "staging", Project: tc.project, Host: tc.host, Context: tc.dockerContext, Binding: tc.binding, Daemon: "saved"}
+		if err := targets.Select(choice); err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		if err := listTargets(&out); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"staging", "selection changed", "forj use staging", "forj use local"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("missing %q in %s", want, out.String())
+			}
+		}
+		if strings.Contains(out.String(), "ops@staging") || strings.Contains(out.String(), "ops@previous") {
+			t.Fatalf("stale listing advertised an unverified destination: %s", out.String())
+		}
+		requireUseSelection(t, choice)
+	}
+}
+
+// TestManagedTargetChoices keeps inspection errors useful on a fresh checkout
+// without recommending an accidental deployment to a misspelled destination.
+func TestManagedTargetChoices(t *testing.T) {
+	setupManagedHelp(t)
+	for _, tc := range []struct {
+		name string
+		want string
+	}{
+		{"", "choose a deployment target"},
+		{"stagign", `no target "stagign"`},
+	} {
+		err := (&StatusCmd{Target: tc.name}).Run(t.Context())
+		if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "qa-eu, staging") || strings.Contains(err.Error(), "--host") {
+			t.Errorf("status for %q: %v", tc.name, err)
+		}
+	}
+	if err := os.Remove("deploy.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&StatusCmd{}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj deploy --dry-run") || strings.Contains(err.Error(), "--host") {
+		t.Fatalf("first deployment: %v", err)
+	}
+	if err := (&Cmd{Target: "qa", DryRun: true}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj deploy --target qa --host USER@HOST --dry-run") {
+		t.Fatalf("preview of a new target: %v", err)
+	}
+	if err := targets.Select(targets.Selection{Name: "qa", Project: "shop-qa", Host: "ops@qa", Daemon: "previous"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&StatusCmd{}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj use local") || strings.Contains(err.Error(), "--host") {
+		t.Fatalf("removed target: %v", err)
+	}
+}
+
 // TestUseOneOffPreservesSelection allows explicit inspection without recording a personal choice.
 func TestUseOneOffPreservesSelection(t *testing.T) {
 	fakeHost(t, "")
@@ -196,6 +261,13 @@ func TestUseCIRequiresExplicitTarget(t *testing.T) {
 	}
 	if err := (&UseCmd{Target: "production"}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "CI") {
 		t.Fatalf("CI persisted selection: %v", err)
+	}
+	if err := (&UseCmd{Target: "local"}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj use NAME ps") {
+		t.Errorf("CI cleared a personal selection: %v", err)
+	}
+	var listing strings.Builder
+	if err := listTargets(&listing); err != nil || strings.Contains(listing.String(), "* ") || !strings.Contains(listing.String(), "forj use NAME COMMAND") {
+		t.Errorf("CI offered a persistent target: %q, %v", listing.String(), err)
 	}
 	if cmd, handled, err := Dispatch([]string{"use", "production", "ps"}, io.Discard); cmd == nil || !handled || err != nil {
 		t.Fatalf("CI explicit inspection: %v, %v, %v", cmd, handled, err)

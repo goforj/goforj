@@ -3,7 +3,9 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"goforj.dev/command"
@@ -46,6 +48,126 @@ func TestCompletionNativeGrammar(t *testing.T) {
 	}
 }
 
+// TestManagedDeploymentTargetCompletions uses validated shared targets without Docker or custom bindings.
+func TestManagedDeploymentTargetCompletions(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+	writeDiscoveryFile(t, "deploy.yaml", "targets:\n  staging:\n    context: fixture\n  production:\n    host: ops@example.com\n")
+	writeDiscoveryFile(t, "deploy/custom.yml", deploymentCompletionFixture)
+	root := &cmd.RootCmd{}
+	app := command.New("goforj")
+	app.Root(&root.RootCmd)
+	app.Add(root.CommandList()...)
+	model, err := app.Describe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := app.Describe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range model.Commands {
+		if node.Name != "deploy" && !strings.HasPrefix(node.Name, "deploy:") {
+			continue
+		}
+		if !slices.ContainsFunc(node.Flags, func(input command.Input) bool { return input.Name == "target" }) {
+			if got := completions(&model, []string{node.Name, "--target", ""}, false); len(got) > 0 {
+				t.Errorf("%s invented target choices: %v", node.Name, got)
+			}
+			if got := completions(&model, []string{node.Name, "--target=s"}, false); len(got) > 0 {
+				t.Errorf("%s invented an inline target flag: %v", node.Name, got)
+			}
+			continue
+		}
+		for _, tc := range []struct{ words, want []string }{
+			{[]string{node.Name, "--target", ""}, []string{"production", "staging"}},
+			{[]string{node.Name, "--target", "s"}, []string{"staging"}},
+			{[]string{node.Name, "--target="}, []string{"--target=production", "--target=staging"}},
+			{[]string{node.Name, "--target=s"}, []string{"--target=staging"}},
+			{[]string{node.Name, "--target", "local"}, nil},
+			{[]string{node.Name, "--target", "custom"}, nil},
+			{[]string{node.Name, "--target", "$(bad)"}, nil},
+			{[]string{node.Name, "--target", "staging", ""}, nil},
+			{[]string{node.Name, "--", "--target", ""}, nil},
+		} {
+			if got := completions(&model, tc.words, false); !slices.Equal(got, tc.want) {
+				t.Errorf("%q = %q, want %q", tc.words, got, tc.want)
+			}
+		}
+	}
+	if !reflect.DeepEqual(model, before) {
+		t.Fatal("completion mutated the original command metadata")
+	}
+	for _, words := range [][]string{
+		{"deploy", "--host", "--target", ""},
+		{"deploy", "--host", "--target=s"},
+		{"deploy", "--target", "staging", "--host", ""},
+		{"deploy:render", "--tar"},
+	} {
+		if got := completions(&model, words, false); len(got) > 0 {
+			t.Errorf("non-target value %q returned %v", words, got)
+		}
+	}
+	for _, data := range []string{"targets: [", "targets:\n  local:\n    context: fixture\n", "targets:\n  'unsafe name':\n    context: fixture\n"} {
+		writeDiscoveryFile(t, "deploy.yaml", data)
+		if got := completions(&model, []string{"deploy:status", "--target", ""}, false); len(got) > 0 {
+			t.Errorf("invalid config %q returned %v", data, got)
+		}
+		if got := completions(&model, []string{"deploy", "--target=s"}, false); len(got) > 0 {
+			t.Errorf("invalid config %q returned inline choices %v", data, got)
+		}
+		if got := completions(&model, []string{"deploy:status", "--tar"}, false); !slices.Equal(got, []string{"--target"}) {
+			t.Errorf("invalid config hid target flag: %v", got)
+		}
+	}
+	if err := os.Remove("deploy.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	if got := completions(&model, []string{"deploy:status", "--target", ""}, false); len(got) > 0 {
+		t.Errorf("missing config returned %v", got)
+	}
+}
+
+// TestManagedTargetCompletionsPreserveAppFlags keeps App-owned target choices independent of deploy.yaml.
+func TestManagedTargetCompletionsPreserveAppFlags(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+	writeDiscoveryFile(t, "deploy.yaml", "targets:\n  staging:\n    context: fixture\n")
+	writeSourceApp(t, "app")
+	writeDiscoveryFile(t, "go.mod", "module example.com/sample\n")
+	writeDiscoveryFile(t, "app/root.go", `package app
+import "goforj.dev/command"
+
+// RootCmd registers a command that shares the native deployment prefix.
+type RootCmd struct { Status StatusCmd }
+
+// CommandList exposes the App command to source discovery.
+func (r *RootCmd) CommandList() []command.Definition { return []command.Definition{&r.Status} }
+
+// StatusCmd owns a target flag with its own choices.
+type StatusCmd struct { Target string }
+
+// Define restricts completion to the App's target.
+func (c *StatusCmd) Define(cmd *command.Command) {
+	cmd.Name("deploy:custom")
+	cmd.Flag(&c.Target).In("app-only")
+}
+`)
+	model := &command.Help{}
+	for _, tc := range []struct{ words, want []string }{
+		{[]string{"deploy:custom", "--target", ""}, []string{"app-only"}},
+		{[]string{"deploy:custom", "--target=a"}, []string{"--target=app-only"}},
+		{[]string{"deploy:custom", "--target=s"}, nil},
+		{[]string{"app", "deploy:custom", "--target", ""}, []string{"app-only"}},
+	} {
+		if got := completions(model, tc.words, true); !slices.Equal(got, tc.want) {
+			t.Errorf("%q = %q, want %q", tc.words, got, tc.want)
+		}
+	}
+}
+
 // TestHelpSpelling keeps help aliases out of App arguments and compiler passthrough.
 func TestHelpSpelling(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -75,6 +197,7 @@ apps:
 // TestDeploymentCompletions uses the saved binding without trusting arbitrary names or invoking Docker.
 func TestDeploymentCompletions(t *testing.T) {
 	t.Chdir(t.TempDir())
+	t.Setenv("CI", "")
 	t.Setenv("PATH", t.TempDir())
 	if err := os.MkdirAll("deploy/folder.yml", 0700); err != nil {
 		t.Fatal(err)

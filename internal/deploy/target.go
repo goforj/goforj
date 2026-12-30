@@ -104,6 +104,9 @@ func deploymentDockerInfo(ctx context.Context, host, format string) (string, []s
 	}
 	if err != nil {
 		if host == "" {
+			if name := compose.DockerContext(ctx); deploymentContextName.MatchString(name) {
+				return "", nil, fmt.Errorf("cannot connect using Docker context %q. Check docker --context %s info: %w", name, name, err)
+			}
 			return "", nil, fmt.Errorf("cannot connect using %s. Check docker context show and docker info: %w", deploymentDockerChoice(ctx, host), err)
 		}
 		// Only explicit SSH targets run without the user's Docker endpoint overrides.

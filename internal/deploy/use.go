@@ -24,7 +24,7 @@ type UseCmd struct{ Target string }
 // Define teaches the lifetime of a selection before an operator can make one.
 func (c *UseCmd) Define(cmd *command.Command) {
 	cmd.Name("use").Summary("List targets or select where runtime commands run")
-	cmd.Arg(&c.Target).Optional().Help("Target from deploy.yaml, or local")
+	cmd.Arg(&c.Target).Optional().Help("Shared target, custom Compose binding, or local")
 	cmd.Description(`Usage
   forj use                    List targets and show the active selection
   forj use production         Verify and select production for this checkout
@@ -35,8 +35,9 @@ func (c *UseCmd) Define(cmd *command.Command) {
 The selection persists across terminals for this user and Project checkout.
 Runtime commands such as about, ps, logs and down use that target.
 Development commands such as build, dev and make:controller stay local.
-CI ignores personal selections. For unattended changes, specify the target
-and opt in explicitly, for example forj use staging --no-interaction restart.`)
+CI ignores personal selections and cannot set or clear them.
+For unattended changes, name the target and confirm the operation with
+--no-interaction, for example forj use staging --no-interaction restart.`)
 }
 
 // Run records a choice only after a successful connection. Clearing a stale
@@ -48,15 +49,15 @@ func (c *UseCmd) Run(ctx context.Context) error {
 	if err := requireDeploymentProject(); err != nil {
 		return err
 	}
+	if os.Getenv("CI") != "" {
+		return errors.New("CI cannot change personal selections. Name the target on each command, for example forj use NAME ps")
+	}
 	if c.Target == "local" {
 		if err := targets.Select(targets.Selection{}); err != nil {
 			return err
 		}
 		fmt.Println("Using local development for this checkout.")
 		return nil
-	}
-	if os.Getenv("CI") != "" {
-		return fmt.Errorf("CI ignores personal selections. Run forj use %s COMMAND or forj deploy --target %s", c.Target, c.Target)
 	}
 	if err := targets.ValidateName(c.Target); err != nil {
 		return err
@@ -68,7 +69,7 @@ func (c *UseCmd) Run(ctx context.Context) error {
 	var choice targets.Selection
 	var label string
 	if _, ok := cfg.Targets[c.Target]; ok {
-		d, err := configuredDestination(cfg, c.Target, targets.Selection{}, false)
+		d, err := configuredDestination(cfg, c.Target, targets.Selection{}, existingTarget)
 		if err != nil {
 			return err
 		}
@@ -125,34 +126,28 @@ func listTargets(w io.Writer) error {
 		return err
 	}
 	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "  TARGET\tDESTINATION\tDOMAIN")
-	mark := func(name string) string {
-		if name == active.Name {
-			return "* "
+	fmt.Fprintln(table, "  TARGET\tDESTINATION\tCONFIGURED DOMAIN")
+	ci := os.Getenv("CI") != ""
+	if !ci {
+		marker := " "
+		if active.Name == "" {
+			marker = "*"
 		}
-		return "  "
+		fmt.Fprintf(table, "%s local\tThis checkout\t\n", marker)
 	}
-	fmt.Fprintf(table, "%slocal\tThis checkout\t\n", mark(""))
+	var changed bool
 	for _, name := range names {
-		if t, ok := cfg.Targets[name]; ok {
-			fmt.Fprintf(table, "%s%s\t%s\t%s\n", mark(name), name, (destination{shared: t}).label(), t.Domain)
-			continue
-		}
-		d, err := customTarget(name, nil)
-		if err != nil {
-			fmt.Fprintf(table, "%s%s\tCheck deploy/%s.yml\t\n", mark(name), name, name)
-			continue
-		}
-		label := targetLabel(d.Host)
+		label, domain, err := targetSummary(cfg, name, active)
+		marker := " "
 		if active.Name == name {
-			ctx, err := d.selectionContext(context.Background(), active)
+			marker = "*"
 			if err != nil {
-				label = "Check deploy/" + name + ".yml (selection changed)"
-			} else {
-				label = deploymentDockerChoice(ctx, d.Host)
+				marker = "!"
+				label += " (selection changed)"
+				changed = true
 			}
 		}
-		fmt.Fprintf(table, "%s%s\t%s\t%s\n", mark(name), name, label, d.Domain)
+		fmt.Fprintf(table, "%s %s\t%s\t%s\n", marker, name, label, domain)
 	}
 	if err := table.Flush(); err != nil {
 		return err
@@ -160,10 +155,40 @@ func listTargets(w io.Writer) error {
 	if active.Name != "" && !slices.Contains(names, active.Name) {
 		return fmt.Errorf("selected target %q is missing. Run forj use local or choose another target", active.Name)
 	}
-	if len(names) == 0 {
+	switch {
+	case changed:
+		fmt.Fprintf(w, "\nReview the destination, then run forj use %s again or return with forj use local.\n", active.Name)
+	case ci:
+		fmt.Fprintln(w, "\nCI ignores personal selections. Run forj use NAME COMMAND for one target.")
+	case len(names) == 0:
 		fmt.Fprintln(w, "\nRun forj deploy to create the first deployment.")
 	}
 	return nil
+}
+
+// targetSummary uses the same offline checks as dispatch before showing a
+// changed host or Compose project as the operator's verified destination.
+func targetSummary(cfg targets.Config, name string, active targets.Selection) (label, domain string, err error) {
+	if t, ok := cfg.Targets[name]; ok {
+		if name == active.Name {
+			if _, err := configuredDestination(cfg, name, active, existingTarget); err != nil {
+				return "Check deploy.yaml and .goforj.yml", "", err
+			}
+		}
+		return (destination{shared: t}).label(), t.Domain, nil
+	}
+	d, err := customTarget(name, nil)
+	if err != nil {
+		return "Check deploy/" + name + ".yml", "", err
+	}
+	ctx := context.Background()
+	if active.Name == name {
+		ctx, err = d.selectionContext(ctx, active)
+		if err != nil {
+			return "Check deploy/" + name + ".yml", "", err
+		}
+	}
+	return deploymentDockerChoice(ctx, d.Host), d.Domain, nil
 }
 
 // loadTargetNames supports completion and diagnostics without opening a Docker connection.
@@ -178,14 +203,15 @@ func loadTargetNames() ([]string, error) {
 // targetNames merges hand-written Compose bindings and shared managed targets
 // without making shell completion connect to Docker.
 func targetNames(cfg targets.Config) ([]string, error) {
-	names := slices.Sorted(maps.Keys(cfg.Targets))
+	names := slices.Collect(maps.Keys(cfg.Targets))
 	entries, err := os.ReadDir("deploy")
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
 	for _, entry := range entries {
 		name, ok := strings.CutSuffix(entry.Name(), ".yml")
-		if ok && entry.Type().IsRegular() && targets.ValidateName(name) == nil && !slices.Contains(names, name) {
+		_, shared := cfg.Targets[name]
+		if ok && !shared && entry.Type().IsRegular() && targets.ValidateName(name) == nil {
 			names = append(names, name)
 		}
 	}
@@ -224,7 +250,12 @@ func missingTarget(name string) error {
 	if len(names) > 0 {
 		return fmt.Errorf("no target %q in this checkout. Available targets: %s", name, strings.Join(names, ", "))
 	}
-	return fmt.Errorf("no target %q in this checkout. Preview a first deployment with forj deploy --target %s --host USER@HOST --dry-run", name, name)
+	return firstDeploymentHint(name)
+}
+
+// firstDeploymentHint keeps a missing destination on an offline preview path.
+func firstDeploymentHint(name string) error {
+	return fmt.Errorf("no target %q in deploy.yaml. Preview a first deployment with forj deploy --target %s --host USER@HOST --dry-run", name, name)
 }
 
 // selectionContext prevents edits and ambient Docker settings from redirecting a verified custom target.

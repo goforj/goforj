@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -64,6 +65,7 @@ func completions(root *command.Help, words []string, generated bool) []string {
 	for i := range root.Commands {
 		nodes = append(nodes, &root.Commands[i])
 	}
+	nativeNodes := nodes
 	appRuntime := scoped && scopedComposeCommand(args)
 	if appRuntime {
 		nodes = nil
@@ -81,8 +83,12 @@ func completions(root *command.Help, words []string, generated bool) []string {
 				}
 			}
 			candidates = append(candidates, "help")
-			if selection, err := targets.Active(); err == nil && selection.Name != "" {
-				candidates = append(candidates, "up", "down", "ps", "logs", "start", "stop", "restart", "about")
+			// Service controls already come from the native command tree.
+			// The deployed App can supply about even in a fresh checkout.
+			if os.Getenv("CI") == "" && strings.HasPrefix("about", prefix) {
+				if selection, err := targets.Active(); err == nil && selection.Name != "" {
+					candidates = append(candidates, "about")
+				}
 			}
 		}
 		for _, node := range nodes {
@@ -102,9 +108,27 @@ func completions(root *command.Help, words []string, generated bool) []string {
 		// Complete from metadata only. The App may not have a binary yet.
 		h := *current
 		h.Flags = append(slices.Clip(h.Flags), command.Input{Name: "help", Short: 'h', Bool: true})
+		if (args[len(args)-1] == "--target" || strings.HasPrefix(prefix, "--target=")) &&
+			(h.Name == "deploy" || strings.HasPrefix(h.Name, "deploy:")) && slices.Contains(nativeNodes, current) {
+			addManagedTargetChoices(&h)
+		}
 		candidates = h.Complete(append(slices.Clip(args[1:]), prefix))
 	}
 	return matchingSuggestions(candidates, prefix)
+}
+
+// addManagedTargetChoices reads shared destinations only when an existing target flag needs values.
+func addManagedTargetChoices(h *command.Help) {
+	for i := range h.Flags {
+		if h.Flags[i].Name != "target" {
+			continue
+		}
+		cfg, err := targets.Load()
+		if err == nil {
+			h.Flags[i].Choices = slices.Collect(maps.Keys(cfg.Targets))
+		}
+		return
+	}
 }
 
 // matchingSuggestions applies the same shell-token restrictions to source and deployed commands.

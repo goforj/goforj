@@ -47,7 +47,7 @@ func Run() {
 		var exit deploy.ExitError
 		if errors.As(err, &exit) {
 			console.Errorf("deployment: %v", err)
-			os.Exit(exit.ExitCode())
+			exitAppCommand(args, true, exit.ExitCode())
 		}
 		console.Fatalf("deployment: %v", err)
 	}
@@ -61,10 +61,10 @@ func Run() {
 		deployment.Stdout = os.Stdout
 		if err := deployment.Run(); err != nil {
 			var exit *exec.ExitError
-			if errors.As(err, &exit) && exit.ExitCode() == 80 {
-				printDeploymentHint(args, true)
+			if errors.As(err, &exit) {
+				exitAppCommand(args, true, exit.ExitCode())
 			}
-			exitDelegatedCommand(err)
+			console.Fatalf("%v", err)
 		}
 		return
 	}
@@ -191,10 +191,7 @@ func Run() {
 		if shouldDelegateToAppCommand(args, err, inGeneratedApp) {
 			if err := runAppCommandThroughSource(app.RootCmd(), args); err != nil {
 				if code, ok := build.ChildExitCode(err); ok {
-					if code == 80 {
-						printDeploymentHint(args, false)
-					}
-					os.Exit(code)
+					exitAppCommand(args, false, code)
 				}
 				console.Fatalf("%v", err)
 			}
@@ -215,11 +212,15 @@ func Run() {
 	}
 }
 
-// printDeploymentHint keeps the generated App's usage exit code and stdout intact.
-func printDeploymentHint(args []string, bound bool) {
-	if hint := deploy.Hint(args, bound); hint != "" {
-		fmt.Fprintln(os.Stderr, hint)
+// exitAppCommand treats only the generated App's usage status as a request
+// for guidance. A command can fail for other reasons and still be valid.
+func exitAppCommand(args []string, bound bool, code int) {
+	if code == 80 {
+		if hint := deploy.Hint(args, bound); hint != "" {
+			fmt.Fprintln(os.Stderr, hint)
+		}
 	}
+	os.Exit(code)
 }
 
 // initializeParsedEnvironment creates local state only after the parser has validated the requested command and flags.

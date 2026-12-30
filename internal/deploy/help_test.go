@@ -69,6 +69,26 @@ func TestManagedTargetHelpOffline(t *testing.T) {
 	}
 }
 
+// TestManagedOperationErrorsOffline keeps syntax errors visible when the
+// deployment is unreachable, for both saved selections and one-off commands.
+func TestManagedOperationErrorsOffline(t *testing.T) {
+	setupManagedHelp(t)
+	if err := targets.Select(targets.Selection{Name: "qa-eu", Project: "shop-qa-eu", Context: "fixture", Daemon: "pinned"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ args, want, help string }{
+		{"use staging logs --tail", "--tail requires a value", "forj use staging logs --help"},
+		{"use staging --no-interaction down --volumes", `down does not support "--volumes"`, "forj use staging down --help"},
+		{"ps --wrong", `ps does not support "--wrong"`, "forj ps --help"},
+		{"up --pull=", "--pull requires a value", "forj up --help"},
+	} {
+		cmd, handled, err := Dispatch(strings.Fields(tc.args), io.Discard)
+		if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), tc.help) {
+			t.Errorf("%s: %v, %v, %v", tc.args, cmd, handled, err)
+		}
+	}
+}
+
 // TestManagedTargetCompletionsOffline suggests host-independent lifecycle syntax for shared targets.
 func TestManagedTargetCompletionsOffline(t *testing.T) {
 	setupManagedHelp(t)
@@ -80,6 +100,8 @@ func TestManagedTargetCompletionsOffline(t *testing.T) {
 		{[]string{"use"}, []string{"qa-eu", "staging", "local", "--help"}, nil},
 		{[]string{"use", "qa-eu"}, []string{"ps", "logs", "down", "--no-interaction"}, []string{"deploy"}},
 		{[]string{"use", "qa-eu", "logs"}, []string{"--tail", "--since", "-f"}, nil},
+		{[]string{"--dev", "use", "qa-eu", "logs"}, []string{"--tail", "--since", "-f"}, nil},
+		{[]string{"use", "qa-eu", "--x", "logs"}, []string{"--tail", "--since", "-f"}, nil},
 		{[]string{"use", "qa-eu", "--no-interaction"}, []string{"restart", "stop"}, []string{"--no-interaction", "deploy"}},
 		{[]string{"use", "qa-eu", "ps", "--all"}, []string{"--format", "--quiet"}, []string{"--all", "-a"}},
 	} {
@@ -115,6 +137,38 @@ func TestManagedTargetCompletionsOffline(t *testing.T) {
 	}
 }
 
+// TestManagedAppCompletions uses the checkout as an offline hint, including
+// named Apps and commands that need an explicit App selector.
+func TestManagedAppCompletions(t *testing.T) {
+	setupManagedHelp(t)
+	config := "project_name: shop\nrender:\n  components: [cli, web_api]\napps:\n  admin:\n    components: [cli, web_api]\n  worker:\n    components: [cli]\n  logs:\n    components: [cli, web_api]\n"
+	if err := os.WriteFile(".goforj.yml", []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tail := range [][]string{nil, {"--no-interaction"}, {"help"}, {"--"}} {
+		names, handled := Completions(append([]string{"use", "staging"}, tail...))
+		if !handled || !slices.Contains(names, "app") || !slices.Contains(names, "admin") || slices.Contains(names, "worker") {
+			t.Fatalf("offline App suggestions after %v: %v", tail, names)
+		}
+		if len(tail) == 0 && (!slices.Contains(names, "about") || !slices.Contains(names, "--")) {
+			t.Fatalf("missing default App command or selector: %v", names)
+		}
+	}
+	for _, tail := range [][]string{{"admin"}, {"--", "logs"}} {
+		got, handled := Completions(append([]string{"use", "staging"}, tail...))
+		if !handled || !slices.Equal(got, []string{"--help", "about"}) {
+			t.Fatalf("App command suggestions after %v: %v", tail, got)
+		}
+	}
+	if err := os.Remove(".goforj.yml"); err != nil {
+		t.Fatal(err)
+	}
+	got, handled := Completions([]string{"use", "staging"})
+	if !handled || !slices.Contains(got, "ps") || slices.Contains(got, "admin") {
+		t.Fatalf("lifecycle help depends on local App files: %v", got)
+	}
+}
+
 // TestDeploymentHints preserves the selected name and never invents a production target.
 func TestDeploymentHints(t *testing.T) {
 	setupManagedHelp(t)
@@ -128,6 +182,9 @@ func TestDeploymentHints(t *testing.T) {
 		{"deploy logs", false, "Choose a target with forj use NAME, then run forj logs -f. Run forj use to list targets."},
 		{"deploy:log", false, "Choose a target with forj use NAME, then run forj logs -f. Run forj use to list targets."},
 		{"use qa-eu status", true, "Run forj use qa-eu ps to inspect services."},
+		{"--dev use qa-eu status", true, "Run forj use qa-eu ps to inspect services."},
+		{"use staging -x --no-interaction status", true, "Run forj use staging ps to inspect services."},
+		{"use staging -- app --dev status", true, ""},
 		{"use qa-eu deploy:status", true, "Run forj deploy:status --target qa-eu from the Project root."},
 		{"use staging deploy:rollback", true, "Run forj deploy:rollback --target staging from the Project root."},
 		{"use staging deploy:unroute", true, "Run forj deploy:unroute --target staging from the Project root."},

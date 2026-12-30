@@ -13,11 +13,12 @@ import (
 
 // TestTargetHelp reads the private selection with no Docker executable available.
 func TestTargetHelp(t *testing.T) {
+	t.Setenv("CI", "")
 	t.Chdir(t.TempDir())
 	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 	var out bytes.Buffer
-	if printTargetHelp(&out) || !strings.Contains(out.String(), "Current target: local") {
+	if printTargetHelp(&out) || !strings.Contains(out.String(), "Current target: local") || strings.Contains(out.String(), "use the selected target") {
 		t.Fatalf("unexpected local help: %s", out.String())
 	}
 	if err := targets.Select(targets.Selection{Name: "production", Project: "shop-production", Host: "private-user@private-host", Daemon: "private-daemon"}); err != nil {
@@ -27,7 +28,7 @@ func TestTargetHelp(t *testing.T) {
 	if !printTargetHelp(&out) {
 		t.Fatal("active target was not reported")
 	}
-	for _, want := range []string{"Current target: production", "Always local:", "make:*", "route:list", "forj use local", "deploy:rollback use the selected target", "--target NAME"} {
+	for _, want := range []string{"Current target: production", "Always local:", "make:*", "backup:*", "route:list", "forj use local", "deploy:rollback use the selected target", "--target NAME"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("help missing %q: %s", want, out.String())
 		}
@@ -35,10 +36,23 @@ func TestTargetHelp(t *testing.T) {
 	if strings.Contains(out.String(), "private-") {
 		t.Fatalf("help disclosed transport details: %s", out.String())
 	}
+	if err := targets.Select(targets.Selection{Name: "custom", Project: "shop-custom", Binding: "custom.yml", Context: "fixture", Daemon: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if !printTargetHelp(&out) || !strings.Contains(out.String(), "Current target: custom") || strings.Contains(out.String(), "deploy:rollback") {
+		t.Fatalf("custom target advertised managed recovery: %s", out.String())
+	}
+	t.Setenv("CI", "true")
+	out.Reset()
+	if !printTargetHelp(&out) || strings.Contains(out.String(), "custom") || !strings.Contains(out.String(), "forj use NAME ps") {
+		t.Fatalf("CI help inherited a personal target: %s", out.String())
+	}
 }
 
 // TestTargetHelpInvalidSelection avoids misrepresenting an unreadable selection as local.
 func TestTargetHelpInvalidSelection(t *testing.T) {
+	t.Setenv("CI", "")
 	t.Chdir(t.TempDir())
 	t.Setenv("FORJ_CONFIG_DIR", "relative")
 	var out bytes.Buffer
@@ -49,6 +63,7 @@ func TestTargetHelpInvalidSelection(t *testing.T) {
 
 // TestActiveTargetCompletions keeps runtime operations and local App generators visible together.
 func TestActiveTargetCompletions(t *testing.T) {
+	t.Setenv("CI", "")
 	t.Chdir(t.TempDir())
 	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
 	t.Setenv("PATH", t.TempDir())
@@ -95,5 +110,12 @@ func TestActiveTargetCompletions(t *testing.T) {
 	})
 	if !strings.Contains(out, "--custom") || strings.Contains(out, "--all") {
 		t.Fatalf("scoped help used the framework command: %s", out)
+	}
+	t.Setenv("CI", "true")
+	if got := completions(&model, []string{"ab"}, false); slices.Contains(got, "about") {
+		t.Errorf("CI suggested a command from a private selection: %v", got)
+	}
+	if got := completions(&model, []string{"use", ""}, true); !slices.Equal(got, []string{"--help", "production"}) {
+		t.Errorf("CI must offer only explicit destinations: %v", got)
 	}
 }

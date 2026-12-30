@@ -57,7 +57,7 @@ type hostDeployment struct {
 
 // openDeployment verifies a named target without touching the source build tree.
 func openDeployment(ctx context.Context, name string) (context.Context, *hostDeployment, error) {
-	d, err := resolveDestination(name, false)
+	d, err := resolveDestination(name, existingTarget)
 	if err != nil {
 		return ctx, nil, err
 	}

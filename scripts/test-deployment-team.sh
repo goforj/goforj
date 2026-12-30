@@ -170,10 +170,10 @@ expect_refusal() {
   local label=$1
   shift
   if "$@" </dev/null >"$work/$label.log" 2>&1; then
-    echo "Expected $label to reject a redirected, unapproved production change" >&2
+    echo "Expected $label to refuse the operation" >&2
     return 1
   fi
-  grep -Eiq 'confirm|interact|approval|no-interaction|terminal' "$work/$label.log"
+  grep -Eiq 'confirm|interact|approval|terminal|personal selections' "$work/$label.log"
   test "$(app_id "$shop")" = "$shop_before"
   test "$(app_id "$ledger")" = "$ledger_before"
 }
@@ -250,6 +250,9 @@ echo 'Developer B: select production and inspect and roll back using only host s
   shop_before=$(app_id "$shop")
   expect_refusal redirected-down forj down
   expect_refusal ci-down env CI=true forj down
+  expect_refusal ci-clear env CI=true forj use local
+  grep -F 'CI cannot change personal selections' "$work/ci-clear.log" >/dev/null
+  forj use | grep -F '* production' >/dev/null
   # An explicit local switch restores ordinary local App execution.
   forj use local </dev/null >"$work/b-local.log"
   APP_ENV=local expect_environment local "$work/b-local-about.json"

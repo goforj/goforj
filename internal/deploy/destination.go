@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,9 +75,18 @@ func runtimePrefix(target string) string {
 	return "forj use " + target
 }
 
-// resolveDestination decides which target the deploy family means before any
-// host access. A missing explicit name cannot silently choose a different stack.
-func resolveDestination(requested string, bootstrap bool) (destination, error) {
+// targetPolicy controls when a command can name a destination absent from deploy.yaml.
+type targetPolicy uint8
+
+const (
+	existingTarget targetPolicy = iota
+	firstTargetAllowed
+	newTargetAllowed
+)
+
+// resolveDestination reads the shared targets once so a concurrent edit cannot
+// change the decision to bootstrap a new Project between two reads.
+func resolveDestination(requested string, policy targetPolicy) (destination, error) {
 	if err := requireDeploymentProject(); err != nil {
 		return destination{}, err
 	}
@@ -91,12 +101,13 @@ func resolveDestination(requested string, bootstrap bool) (destination, error) {
 	if requested == "" {
 		requested = selected.Name
 	}
-	return configuredDestination(config, requested, selected, bootstrap)
+	return configuredDestination(config, requested, selected, policy)
 }
 
 // configuredDestination keeps the verified pin and shared settings from one
 // lookup together. Only an intentional reselection gets a fresh connection.
-func configuredDestination(config targets.Config, requested string, selected targets.Selection, bootstrap bool) (destination, error) {
+func configuredDestination(config targets.Config, requested string, selected targets.Selection, policy targetPolicy) (destination, error) {
+	implicit := requested == ""
 	if requested == "" {
 		switch len(config.Targets) {
 		case 0:
@@ -106,7 +117,7 @@ func configuredDestination(config targets.Config, requested string, selected tar
 				requested = name
 			}
 		default:
-			return destination{}, errors.New("choose a deployment target with forj use NAME or pass --target NAME")
+			return destination{}, fmt.Errorf("choose a deployment target with forj use NAME or pass --target NAME. Available targets: %s", strings.Join(slices.Sorted(maps.Keys(config.Targets)), ", "))
 		}
 	}
 	if err := targets.ValidateName(requested); err != nil {
@@ -117,8 +128,17 @@ func configuredDestination(config targets.Config, requested string, selected tar
 		if err := rejectCustomBinding(requested); err != nil {
 			return destination{}, err
 		}
-		if !bootstrap || selected.Name != "" {
-			return destination{}, fmt.Errorf("no target %q in deploy.yaml. Run forj use to list targets or forj deploy --target %s --host USER@HOST to create it", requested, requested)
+		if selected.Name != "" {
+			return destination{}, fmt.Errorf("no target %q in deploy.yaml. Check your branch or run forj use local to clear the selection", requested)
+		}
+		if policy != newTargetAllowed && len(config.Targets) > 0 {
+			return destination{}, fmt.Errorf("no target %q in deploy.yaml. Available targets: %s", requested, strings.Join(slices.Sorted(maps.Keys(config.Targets)), ", "))
+		}
+		if policy == existingTarget {
+			if implicit {
+				return destination{}, errors.New("no targets in deploy.yaml. Preview the first deployment with forj deploy --dry-run")
+			}
+			return destination{}, firstDeploymentHint(requested)
 		}
 	}
 	if selected.Name != "" && (selected.Host != shared.Host || selected.Context != shared.Context) {

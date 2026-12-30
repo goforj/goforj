@@ -240,7 +240,7 @@ func TestDeploymentDockerUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ host, hint string }{
-		{"", "Check docker context show and docker info"},
+		{"", "Check docker --context default info"},
 		{"user@host:2222", "forj host:provision user@host:2222 --dry-run"},
 	} {
 		cmd := Cmd{Host: tc.host, NoInteraction: true}

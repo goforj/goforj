@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 
 	"goforj.dev/internal/deploy/targets"
 )
@@ -22,6 +23,12 @@ func scopedComposeCommand(args []string) bool {
 
 // printTargetHelp exposes the checkout selection without consulting Docker or displaying transport details.
 func printTargetHelp(out io.Writer) bool {
+	if os.Getenv("CI") != "" {
+		fmt.Fprintln(out, "\nCI ignores personal target selections.")
+		fmt.Fprintln(out, "  Inspect services with forj use NAME ps.")
+		fmt.Fprintln(out, "  Preview a deployment with forj deploy --target NAME --dry-run.")
+		return true
+	}
 	selection, err := targets.Active()
 	name := selection.Name
 	if err != nil {
@@ -30,11 +37,20 @@ func printTargetHelp(out io.Writer) bool {
 		name = "local"
 	}
 	fmt.Fprintf(out, "\nCurrent target: %s\n", name)
-	fmt.Fprintln(out, "  Runtime: up, down, ps, logs, start, stop, restart, and App commands such as about, route:list, and migrate.")
-	fmt.Fprintln(out, "  Always local: dev, build, run, new, generate, render, env:*, make:*, project:*, and atlas:*.")
-	fmt.Fprintln(out, "  Select a target with forj use <name>. Return to local with forj use local.")
-	fmt.Fprintln(out, "  deploy, deploy:status, and deploy:rollback use the selected target. Pass --target NAME to choose another.")
-	return selection.Name != "" || err != nil
+	fmt.Fprintln(out, "  Runtime: up, down, ps, logs, start, stop, restart and App commands")
+	fmt.Fprintln(out, "  App examples: about, route:list, migrate")
+	fmt.Fprintln(out, "  Always local: dev, build, run, make:*, env:*, backup:*, project:*, atlas:*")
+	if selection.Name == "" && err == nil {
+		fmt.Fprintln(out, "  List targets with forj use. Select one with forj use NAME.")
+		fmt.Fprintln(out, "  Deploy to a shared target with forj deploy --target NAME.")
+		return false
+	}
+	fmt.Fprintln(out, "  Run forj use NAME COMMAND once or switch back with forj use local.")
+	if selection.Binding == "" && err == nil {
+		fmt.Fprintln(out, "  deploy, deploy:status and deploy:rollback use the selected target.")
+		fmt.Fprintln(out, "  Pass --target NAME to choose another.")
+	}
+	return true
 }
 
 // printSourceAppCatalogs keeps selected-target root help free of App execution and builds.

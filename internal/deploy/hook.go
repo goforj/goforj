@@ -360,7 +360,7 @@ func (c *ListenCmd) deliver(ctx context.Context, rev string) error {
 
 // destination rejects branch changes that redirect subsequent webhook events.
 func (c *ListenCmd) destination() (destination, error) {
-	d, err := resolveDestination(c.Target, false)
+	d, err := resolveDestination(c.Target, existingTarget)
 	if err != nil {
 		return destination{}, err
 	}

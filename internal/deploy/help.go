@@ -119,20 +119,6 @@ func deploymentHelpRequest(args []string) (string, bool) {
 	return args[0], isDeploymentOperation(args[0]) && (slices.Contains(args[1:], "--help") || slices.Contains(args[1:], "-h"))
 }
 
-// managedTargetHelp makes target and lifecycle help available without host credentials or Docker.
-func managedTargetHelp(destination destination, args []string, out io.Writer, explicit bool) (bool, error) {
-	operation, help := deploymentHelpRequest(args)
-	if !help {
-		return false, nil
-	}
-	d := selectedDeployment{saved: true, prefix: "forj", target: destination.name}
-	d.Project = destination.project
-	if explicit {
-		d.prefix = runtimePrefix(destination.name)
-	}
-	return true, d.help(out, operation, destination.label())
-}
-
 // help shares operation descriptions across scripts and bundles.
 func (d selectedDeployment) help(out io.Writer, operation, label string) error {
 	var b strings.Builder
@@ -280,10 +266,11 @@ func deploymentSourceHint(name string, args []string, unattended bool) string {
 
 // Hint is shown only on a usage failure so a valid App command always wins.
 func Hint(args []string, bound bool) string {
+	args = runtimeArgs(args)
 	prefix, name := "forj", ""
 	explicit := len(args) > 1 && args[0] == "use"
 	if explicit {
-		name, args = args[1], args[2:]
+		name, args = args[1], runtimeArgs(args[2:])
 		prefix += " use " + name
 	} else if selected, err := activeTarget(""); err == nil {
 		name = selected.Name
@@ -339,152 +326,4 @@ func deploymentLogsHint(prefix, name string, bound bool) string {
 		return "Run " + prefix + " logs -f"
 	}
 	return "Choose a target with forj use NAME, then run forj logs -f. Run forj use to list targets."
-}
-
-// Completions only suggests names from disk. Tab must never start Docker or execute an App.
-func Completions(args []string) ([]string, bool) {
-	if len(args) == 1 && args[0] == "use" {
-		names, _ := loadTargetNames()
-		return append(names, "local", "--help"), true
-	}
-	explicit := len(args) > 1 && args[0] == "use"
-	if !explicit {
-		d, err := selectDeployment(args)
-		if err != nil || d != nil {
-			if err != nil {
-				return nil, true
-			}
-			return d.completions(d.args), true
-		}
-		if len(args) == 0 || !runtimeCommand(args) {
-			return nil, false
-		}
-	}
-	var name string
-	if explicit {
-		name, args = args[1], args[2:]
-	} else {
-		selection, err := activeTarget("")
-		if err != nil || selection.Name == "" {
-			return nil, err != nil
-		}
-		name = selection.Name
-	}
-	cfg, err := targets.Load()
-	if err != nil {
-		return nil, true
-	}
-	unattended := len(args) > 0 && args[0] == "--no-interaction"
-	if unattended {
-		args = args[1:]
-	}
-	if _, managed := cfg.Targets[name]; managed {
-		d := selectedDeployment{saved: true, prefix: "forj"}
-		if explicit {
-			d.prefix += " use " + name
-		} else if len(args) == 0 || !isDeploymentOperation(args[0]) {
-			return nil, false
-		}
-		names := d.completions(args)
-		if explicit && len(args) == 0 && !unattended {
-			names = append(names, "--no-interaction")
-		}
-		return names, true
-	}
-	d, err := customTarget(name, args)
-	if err != nil {
-		return nil, explicit
-	}
-	if !explicit {
-		d.prefix = "forj"
-	}
-	names := d.completions(args)
-	if explicit && len(args) == 0 && !unattended {
-		names = append(names, "--no-interaction")
-	}
-	return names, true
-}
-
-// completions uses the same set of Apps for portable and source workflows.
-func (d selectedDeployment) completions(args []string) []string {
-	if len(args) > 0 && args[0] == "--" {
-		if len(args) == 1 {
-			return slices.Sorted(maps.Keys(d.Apps))
-		}
-		if _, ok := d.Apps[args[1]]; ok && len(args) == 2 {
-			return []string{"--help", "about"}
-		}
-		return nil
-	}
-	if len(args) == 0 || len(args) == 1 && args[0] == "help" {
-		names := []string{"--help"}
-		for _, op := range deploymentOperations {
-			if op.name == "deploy" && d.saved {
-				continue
-			}
-			names = append(names, op.name)
-		}
-		escaped := false
-		for name := range d.Apps {
-			if reservedAppName(d.prefix, name) {
-				escaped = true
-			} else {
-				names = append(names, name)
-			}
-		}
-		if len(args) == 0 {
-			names = append(names, "help")
-			if escaped {
-				names = append(names, "--")
-			}
-			_, namedAbout := d.Apps["about"]
-			if _, ok := d.Apps[project.DefaultAppName]; ok && !namedAbout {
-				names = append(names, "about")
-			}
-		}
-		return names
-	}
-	if !isDeploymentOperation(args[0]) {
-		if _, ok := d.Apps[args[0]]; ok && len(args) == 1 {
-			return []string{"--help", "about"}
-		}
-		return nil
-	}
-	if args[0] == "deploy" {
-		if len(args) != 1 {
-			return nil
-		}
-		options := []string{"--help"}
-		if d.portable(d.prefix) {
-			options = append(options, "--publish=none")
-		}
-		return options
-	}
-	if err := d.validateOperation(args); err != nil {
-		return nil
-	}
-	selected := make(map[string]bool)
-	for i := 1; i < len(args); i++ {
-		name, _, inline := strings.Cut(args[i], "=")
-		selected[name] = true
-		if !inline && operationFlagTakesValue(name) {
-			i++
-		}
-	}
-	for _, pair := range [][2]string{{"-f", "--follow"}, {"-a", "--all"}, {"-q", "--quiet"}} {
-		if selected[pair[0]] || selected[pair[1]] {
-			selected[pair[0]], selected[pair[1]] = true, true
-		}
-	}
-	options := append([]string{"--help"}, operationFlags(args[0])...)
-	switch args[0] {
-	case "logs":
-		options = append(options, d.Migrations...)
-	case "down":
-		return options
-	}
-	for _, app := range d.Apps {
-		options = append(options, app.Service)
-	}
-	return slices.DeleteFunc(options, func(name string) bool { return selected[name] })
 }

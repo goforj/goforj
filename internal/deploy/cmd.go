@@ -158,7 +158,11 @@ Switching to --ingress loopback keeps a saved domain public.`)
 // Run keeps previews offline. The host supplies production settings and the
 // previous release once the operator has confirmed the destination.
 func (c *Cmd) Run(ctx context.Context) error {
-	d, err := resolveDestination(c.Target, c.Host != "" || c.Target == "")
+	policy := existingTarget
+	if c.Host != "" || c.Target == "" {
+		policy = newTargetAllowed
+	}
+	d, err := resolveDestination(c.Target, policy)
 	if err != nil {
 		return err
 	}

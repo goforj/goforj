@@ -465,7 +465,7 @@ func TestHostRuntimeRejectsConcurrentUpdates(t *testing.T) {
 			h.record.Withdrawn = !h.record.Withdrawn
 			writeFakeHost(t, h)
 			ctx := compose.WithDockerContext(t.Context(), "fixture")
-			cmd, err := stale.runtime(ctx, []string{operation}, io.Discard, true, true)
+			cmd, err := stale.runtime(ctx, stale.managedCommand([]string{operation}, true, true), io.Discard)
 			if cmd != nil || err == nil || !strings.Contains(err.Error(), "another operator changed") {
 				t.Fatalf("concurrent %s reached runtime: %v", operation, err)
 			}
@@ -659,7 +659,7 @@ func TestHostRuntimeUsesVerifiedRelease(t *testing.T) {
 		t.Run(operation, func(t *testing.T) {
 			h := liveHostFixture(t)
 			ctx := compose.WithDockerContext(t.Context(), "fixture")
-			cmd, err := h.runtime(ctx, []string{operation}, io.Discard, true, true)
+			cmd, err := h.runtime(ctx, h.managedCommand([]string{operation}, true, true), io.Discard)
 			if cmd != nil || err != nil {
 				t.Fatalf("run host %s: %v", operation, err)
 			}
@@ -688,7 +688,7 @@ func TestHostRuntimeRefusesUnrecordedServices(t *testing.T) {
 			h := liveHostFixture(t)
 			t.Setenv("FORJ_TEST_SERVICES", `{"service":"app","state":"running","build":"`+strings.Repeat("c", 64)+`"}`)
 			ctx := compose.WithDockerContext(t.Context(), "fixture")
-			cmd, err := h.runtime(ctx, []string{operation}, io.Discard, true, true)
+			cmd, err := h.runtime(ctx, h.managedCommand([]string{operation}, true, true), io.Discard)
 			if cmd != nil || err == nil || !strings.Contains(err.Error(), "host is running") {
 				t.Fatalf("unrecorded %s reached runtime: %v", operation, err)
 			}
@@ -706,7 +706,7 @@ func TestHostRuntimeRefusesUnrecordedServices(t *testing.T) {
 		h := liveHostFixture(t)
 		t.Setenv("FORJ_TEST_INSPECT_FAIL", "yes")
 		ctx := compose.WithDockerContext(t.Context(), "fixture")
-		if _, err := h.runtime(ctx, []string{"stop"}, io.Discard, true, true); err == nil || !strings.Contains(err.Error(), "proxy ps") {
+		if _, err := h.runtime(ctx, h.managedCommand([]string{"stop"}, true, true), io.Discard); err == nil || !strings.Contains(err.Error(), "proxy ps") {
 			t.Fatalf("failed service inspection accepted: %v", err)
 		}
 		if _, err := os.Stat("owner"); !os.IsNotExist(err) {
@@ -747,7 +747,7 @@ func TestHostRuntimeInspectionKeepsSecretsOnHost(t *testing.T) {
 		t.Run(operation, func(t *testing.T) {
 			h := liveHostFixture(t)
 			ctx := compose.WithDockerContext(t.Context(), "fixture")
-			cmd, err := h.runtime(ctx, []string{operation}, io.Discard, true, true)
+			cmd, err := h.runtime(ctx, h.managedCommand([]string{operation}, true, true), io.Discard)
 			if err != nil || cmd == nil {
 				t.Fatalf("inspect host release: %v", err)
 			}

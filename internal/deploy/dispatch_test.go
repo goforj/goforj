@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -150,6 +151,21 @@ func TestExplicitAppOwnsSourceCommandNames(t *testing.T) {
 	calls, err := os.ReadFile("docker.log")
 	if err != nil || !strings.Contains(string(calls), "exec -i "+strings.Repeat("b", 64)+" /app build") {
 		t.Fatalf("custom build did not reach the selected App: %q, %v", calls, err)
+	}
+}
+
+// TestManagedAppUsageExit preserves the App's status for CLI hints after
+// releasing the lock held while an unfamiliar command ran.
+func TestManagedAppUsageExit(t *testing.T) {
+	fakeHost(t, `"exec -i") test -f owner || exit 12; exit 80;;`)
+	args := []string{"use", "production", "--no-interaction", "status"}
+	cmd, handled, err := Dispatch(args, io.Discard)
+	var exit ExitError
+	if cmd != nil || !handled || !errors.As(err, &exit) || exit.ExitCode() != 80 {
+		t.Fatalf("managed usage exit: %v, %v, %v", cmd, handled, err)
+	}
+	if _, err := os.Stat("owner"); !os.IsNotExist(err) {
+		t.Fatalf("usage error left the deployment locked: %v", err)
 	}
 }
 

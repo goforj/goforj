@@ -57,18 +57,11 @@ const deploymentWorkflowPath = ".github/workflows/forj-deploy.yml"
 
 // Run creates a single workflow and leaves existing customizations untouched.
 func (c *CICmd) Run(ctx context.Context) error {
-	if _, err := os.Stat(".goforj.yml"); err != nil {
+	destination, err := resolveDestination(c.Target, firstTargetAllowed)
+	if err != nil {
 		return err
 	}
 	path, project, err := deploymentWorkflowLocation(ctx)
-	if err != nil {
-		return err
-	}
-	config, err := targets.Load()
-	if err != nil {
-		return err
-	}
-	destination, err := resolveDestination(c.Target, len(config.Targets) == 0)
 	if err != nil {
 		return err
 	}

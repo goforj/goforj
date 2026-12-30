@@ -174,7 +174,7 @@ func TestDeploymentPrivateStart(t *testing.T) {
 	} {
 		t.Setenv("PROXY", tc.proxy)
 		t.Setenv("ROUTE", tc.route)
-		_, err := h.runtime(t.Context(), []string{"up"}, &bytes.Buffer{}, true, true)
+		_, err := h.runtime(t.Context(), h.managedCommand([]string{"up"}, true, true), &bytes.Buffer{})
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("private start: want %q, got %v", tc.want, err)
 		}
@@ -185,7 +185,7 @@ func TestDeploymentPrivateStart(t *testing.T) {
 	}
 	t.Setenv("PROXY", "")
 	t.Setenv("ROUTE", "")
-	if _, err := h.runtime(t.Context(), []string{"up"}, &bytes.Buffer{}, true, true); err != nil {
+	if _, err := h.runtime(t.Context(), h.managedCommand([]string{"up"}, true, true), &bytes.Buffer{}); err != nil {
 		t.Fatalf("private host without publication cannot restart: %v", err)
 	}
 	if raw, err := os.ReadFile("changes"); err != nil || !strings.Contains(string(raw), " up") {

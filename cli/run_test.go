@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +29,37 @@ type cliConsoleTestWriter struct {
 // Fd exposes a synthetic descriptor for deterministic terminal capability checks.
 func (*cliConsoleTestWriter) Fd() uintptr {
 	return 91
+}
+
+// TestExitAppCommand keeps recovery on stderr and preserves the delegated
+// status for scripts, including failures unrelated to command syntax.
+func TestExitAppCommand(t *testing.T) {
+	if raw := os.Getenv("FORJ_TEST_APP_EXIT"); raw != "" {
+		code, err := strconv.Atoi(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exitAppCommand([]string{"use", "staging", "--no-interaction", "status"}, true, code)
+	}
+	for _, code := range []int{80, 17} {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestExitAppCommand$")
+		cmd.Dir = t.TempDir()
+		cmd.Env = append(os.Environ(), "FORJ_TEST_APP_EXIT="+strconv.Itoa(code))
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		stdout, err := cmd.Output()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != code || len(stdout) != 0 {
+			t.Fatalf("exit %d: stdout %q, stderr %q, err %v", code, stdout, stderr.String(), err)
+		}
+		want := ""
+		if code == 80 {
+			want = "Run forj use staging ps to inspect services.\n"
+		}
+		if stderr.String() != want {
+			t.Fatalf("exit %d: stderr %q, want %q", code, stderr.String(), want)
+		}
+	}
 }
 
 // TestConfigureCLIConsoleEnablesTerminalOwnedLoaderProgress verifies dev bootstrap loaders reach supporting terminal chrome.

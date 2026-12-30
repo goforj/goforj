@@ -37,7 +37,7 @@ func operationWarning(app string, argv []string) string {
 
 // runtime executes the operator's command against the verified release, even
 // if another checkout shipped it. Only changes need the Project's host lock.
-func (h *hostDeployment) runtime(ctx context.Context, args []string, out io.Writer, explicit, unattended bool) (*exec.Cmd, error) {
+func (h *hostDeployment) runtime(ctx context.Context, d selectedDeployment, out io.Writer) (*exec.Cmd, error) {
 	r := h.record.History.Active
 	if r.Project == "" {
 		return nil, fmt.Errorf("no completed release on this host. Retry %s", deploymentCommand(h.name, "deploy"))
@@ -48,19 +48,13 @@ func (h *hostDeployment) runtime(ctx context.Context, args []string, out io.Writ
 	}
 	target := h.pinnedTarget()
 	binding.Host, binding.Domain, binding.Ingress, binding.Publish = target.Host, target.Domain, target.Ingress, target.Publish
-	d := selectedDeployment{composeDeployment: composeDeployment{Binding: binding, generated: true}, args: args, prefix: "forj", target: h.name, saved: true}
-	if explicit {
-		d.prefix = runtimePrefix(h.name)
-	}
-	if operation, help := deploymentHelpRequest(args); help {
-		return nil, d.help(out, operation, h.label())
-	}
-	app, argv, err := d.invocation(args)
+	d.composeDeployment = composeDeployment{Binding: binding, generated: true}
+	app, argv, err := d.invocation()
 	if err != nil {
 		return nil, err
 	}
 	reason := operationWarning(app, argv)
-	if err := approveOperation(h.name, h.project, h.label(), explicit, unattended, reason); err != nil {
+	if err := approveOperation(h.name, h.project, h.label(), d.explicit, d.unattended, reason); err != nil {
 		return nil, err
 	}
 	if reason != "" {

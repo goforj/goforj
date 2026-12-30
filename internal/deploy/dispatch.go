@@ -31,14 +31,16 @@ type composeDeployment struct {
 // selectedDeployment keeps execution, help and completion on the same binding.
 type selectedDeployment struct {
 	composeDeployment
-	args   []string
-	prefix string
-	target string
-	saved  bool
+	args       []string
+	prefix     string
+	target     string
+	saved      bool
+	explicit   bool
+	unattended bool
 }
 
-// selectDeployment resolves the target without contacting Docker or reading development settings.
-func selectDeployment(args []string) (*selectedDeployment, error) {
+// portableBinding keeps source-only commands available inside a copied bundle.
+func portableBinding(args []string) (*selectedDeployment, error) {
 	if len(args) > 1 && args[0] == "help" && !slices.Contains(args, "--") {
 		switch args[1] {
 		case "use", "completion", "host:provision":
@@ -47,13 +49,8 @@ func selectDeployment(args []string) (*selectedDeployment, error) {
 	}
 	if len(args) > 0 {
 		switch args[0] {
-		case "__complete", "completion", "--version", "host:provision":
+		case "__complete", "completion", "--version", "host:provision", "use":
 			return nil, nil
-		case "use":
-			if len(args) == 1 {
-				return nil, nil
-			}
-			return customTarget(args[1], args[2:])
 		}
 	}
 	return loadDeployment("forj.deploy.yml", "forj", args)
@@ -95,7 +92,7 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 		if len(args) > 0 && args[0] == "use" {
 			return nil, false, nil
 		}
-		d, err := selectDeployment(args)
+		d, err := portableBinding(args)
 		if err != nil {
 			return nil, true, err
 		}
@@ -153,21 +150,19 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 		if err := requireDeploymentProject(); err != nil {
 			return nil, true, err
 		}
-		d, err := configuredDestination(cfg, name, choice, false)
+		d, err := configuredDestination(cfg, name, choice, existingTarget)
 		if err != nil {
 			return nil, true, err
 		}
-		if handled, err := managedTargetHelp(d, args, out, explicit); handled {
+		command := d.managedCommand(args, explicit, unattended)
+		if handled, err := command.preflight(out, d.label()); handled {
 			return nil, true, err
-		}
-		if args[0] == "deploy" {
-			return nil, true, managedDeployHint(name, args, unattended)
 		}
 		ctx, host, err := d.open(ctx)
 		if err != nil {
 			return nil, true, err
 		}
-		cmd, err := host.runtime(ctx, args, out, explicit, unattended)
+		cmd, err := host.runtime(ctx, command, out)
 		return cmd, true, err
 	}
 	d, err := customTarget(name, args)
@@ -192,13 +187,44 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 	return cmd, true, err
 }
 
+// managedCommand keeps the target and consent flags consistent from offline
+// validation through execution, even after the host supplies the App bindings.
+func (d destination) managedCommand(args []string, explicit, unattended bool) selectedDeployment {
+	command := selectedDeployment{
+		saved: true, prefix: "forj", target: d.name, args: args,
+		explicit: explicit, unattended: unattended,
+	}
+	command.Project = d.project
+	if explicit {
+		command.prefix = runtimePrefix(d.name)
+	}
+	return command
+}
+
+// preflight resolves help and lifecycle syntax before a host lookup or an
+// approval prompt. Only the deployed App knows its own command grammar.
+func (d selectedDeployment) preflight(out io.Writer, label string) (bool, error) {
+	if operation, help := deploymentHelpRequest(d.args); help {
+		return true, d.help(out, operation, label)
+	}
+	op := d.args[0]
+	if !isDeploymentOperation(op) {
+		return false, nil
+	}
+	err := d.validateOperation(d.args)
+	if err != nil && op != "deploy" {
+		return true, fmt.Errorf("%w. Run %s %s --help", err, d.prefix, op)
+	}
+	return err != nil, err
+}
+
 // dispatch runs portable bundles and operator-owned Compose bindings.
 func (d selectedDeployment) dispatch(ctx context.Context, out io.Writer, pinned *deploymentRelease, approve func(string, []string) error) (*exec.Cmd, error) {
-	args := d.args
-	if operation, help := deploymentHelpRequest(args); help {
-		return nil, d.help(out, operation, deploymentDockerChoice(ctx, d.Host))
+	if handled, err := d.preflight(out, deploymentDockerChoice(ctx, d.Host)); handled {
+		return nil, err
 	}
-	app, argv, err := d.invocation(args)
+	args := d.args
+	app, argv, err := d.invocation()
 	if err != nil {
 		return nil, err
 	}
@@ -210,14 +236,14 @@ func (d selectedDeployment) dispatch(ctx context.Context, out io.Writer, pinned 
 	locked := changesStack(args[0]) && d.portable(d.prefix)
 	migrating := args[0] == "deploy" && len(d.Migrations) > 0
 	// A single unverified Compose command has no gap between subprocesses to protect.
-	if pinned == nil && (d.saved || locked || app != "" || migrating) {
+	if pinned == nil && (locked || app != "" || migrating) {
 		ctx, err = pinDockerContext(ctx, d.Host)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if locked {
-		return nil, d.runLocked(ctx, out, pinned)
+		return nil, d.runLocked(ctx, out)
 	}
 	if pinned != nil {
 		target := deploymentTarget{Project: d.Project, Host: d.Host}
@@ -249,7 +275,7 @@ func changesStack(operation string) bool {
 }
 
 // runLocked keeps the host lock until Compose has finished changing the selected services.
-func (d selectedDeployment) runLocked(ctx context.Context, out io.Writer, pinned *deploymentRelease) error {
+func (d selectedDeployment) runLocked(ctx context.Context, out io.Writer) error {
 	activate := func() error {
 		cmd, err := d.command(ctx, d.args)
 		if err != nil {
@@ -326,11 +352,14 @@ func (d composeDeployment) validate() error {
 }
 
 // invocation resolves App names and the explicit -- escape before deciding which safeguards apply.
-func (d selectedDeployment) invocation(args []string) (string, []string, error) {
+func (d selectedDeployment) invocation() (string, []string, error) {
+	args := d.args
+	if isDeploymentOperation(args[0]) {
+		return "", args, nil
+	}
 	prefix := d.prefix
 	args = d.normalizeAppHelp(args)
-	appOnly := len(args) > 0 && args[0] == "--"
-	if appOnly {
+	if args[0] == "--" {
 		args = args[1:]
 		if len(args) == 0 {
 			return "", nil, fmt.Errorf("expected an App name after --. Try %s", strings.TrimSpace(prefix+" -- APP --help"))
@@ -338,9 +367,6 @@ func (d selectedDeployment) invocation(args []string) (string, []string, error) 
 		if _, ok := d.Apps[args[0]]; !ok {
 			return "", nil, fmt.Errorf("unknown deployment App %q after --", args[0])
 		}
-	}
-	if !appOnly && isDeploymentOperation(args[0]) {
-		return "", args, d.validateOperation(args)
 	}
 	name := project.DefaultAppName
 	if _, ok := d.Apps[args[0]]; ok {
@@ -407,7 +433,7 @@ func (d selectedDeployment) validateOperation(args []string) error {
 	op := args[0]
 	if op == "deploy" {
 		if d.saved {
-			return managedDeployHint(d.target, args, false)
+			return managedDeployHint(d.target, args, d.unattended)
 		}
 		if slices.Contains(args[1:], "--dry-run") {
 			if d.target != "" {
@@ -429,7 +455,7 @@ func (d selectedDeployment) validateOperation(args []string) error {
 		}
 		flag, value, inline := strings.Cut(arg, "=")
 		if !slices.Contains(operationFlags(op), flag) {
-			return fmt.Errorf("unsupported deployment option %q for %s", flag, op)
+			return fmt.Errorf("%s does not support %q", op, flag)
 		}
 		if operationFlagTakesValue(flag) {
 			if !inline && i+1 < len(args) {
@@ -437,7 +463,7 @@ func (d selectedDeployment) validateOperation(args []string) error {
 				value = args[i]
 			}
 			if value == "" || strings.HasPrefix(value, "-") {
-				return fmt.Errorf("%s requires a value for %s", op, flag)
+				return fmt.Errorf("%s requires a value", flag)
 			}
 		}
 	}
