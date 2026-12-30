@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -358,11 +359,11 @@ func usesTemplHTMX(cfg *project.Config, app project.App) bool {
 	return project.NormalizeStarterKit(starterKit) == project.StarterKitTemplHTMX
 }
 
-// runTemplGenerate keeps template discovery inside the selected project without changing process state.
+// runTemplGenerate runs the generator on the host while leaving the App's cross-compilation target intact.
 func (p Pipeline) runTemplGenerate(root string) (string, error) {
 	cmd := exec.Command("go", "run", "github.com/a-h/templ/cmd/templ@v0.3.1118", "generate")
 	cmd.Dir = root
-	cmd.Env = os.Environ()
+	cmd.Env = append(os.Environ(), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		detail := strings.TrimSpace(string(output))

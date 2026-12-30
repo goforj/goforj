@@ -5,10 +5,12 @@ package deploy
 import (
 	"bytes"
 	"debug/buildinfo"
+	"debug/elf"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"goforj.dev/internal/testkit"
@@ -21,6 +23,44 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	testkit.CleanupIntegrationHarness()
 	os.Exit(code)
+}
+
+// TestDeploymentRenderTemplCrossCompilation checks host execution of templ and Linux packaging together.
+func TestDeploymentRenderTemplCrossCompilation(t *testing.T) {
+	dir := t.TempDir()
+	testkit.RenderProjectWithForj(t, dir, testkit.RenderProjectRequest{
+		Config: project.Config{
+			ProjectName:  "TemplPortable",
+			GoModuleName: "example.com/templportable",
+			Render: project.RenderConfig{
+				GoForjVersion: "fixture-version",
+				StarterKit:    project.StarterKitTemplHTMX,
+				Components:    project.Components{CLI: true, WebAPI: true, WebUI: true},
+			},
+		},
+	})
+	arch, machine := "amd64", elf.EM_X86_64
+	if runtime.GOARCH == "amd64" {
+		arch, machine = "arm64", elf.EM_AARCH64
+	}
+	cmd := exec.CommandContext(t.Context(), testkit.EnsureIntegrationForjBinary(t), "deploy:render", "--arch", arch)
+	cmd.Dir, cmd.Env = dir, testkit.IntegrationGoProcessEnv(t, nil)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("render templ deployment for linux/%s: %v\n%s", arch, err, out)
+	}
+	files, err := filepath.Glob(filepath.Join(dir, deploymentDir, "image-*", "app"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("expected one packaged App, got %v: %v", files, err)
+	}
+	binary, err := elf.Open(files[0])
+	if err != nil {
+		t.Fatalf("packaged App is not ELF: %v", err)
+	}
+	defer binary.Close()
+	if binary.Machine != machine {
+		t.Fatalf("packaged App targets %s, expected %s", binary.Machine, machine)
+	}
+	t.Logf("packaged linux/%s ELF (%s) on %s/%s", arch, binary.Machine, runtime.GOOS, runtime.GOARCH)
 }
 
 // TestDeploymentRenderFromSource exercises Linux packaging without requiring Docker in CI.
