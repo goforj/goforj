@@ -28,7 +28,7 @@ func TestDeploymentCommandHelp(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	for name, examples := range map[string][]string{
 		"use":             {"forj use production", "forj use production ps", "exit", "APP_ENV"},
-		"deploy":          {"forj deploy --dry-run", "forj use --help", "forj use production --help", "--publish 9000:7000/udp", "--ingress native", "--ingress pooled", "forj deploy:unroute"},
+		"deploy":          {"forj deploy --dry-run", "forj use --help", "forj use production --help", "--publish 9000:7000/udp", "choices: loopback, external", "forj deploy:unroute"},
 		"deploy:render":   {"forj deploy:render --arch amd64", "deploy/production", ".env", "run forj deploy.", "volume checks"},
 		"deploy:status":   {"forj deploy:status --json", "forj deploy:status --logs"},
 		"deploy:rollback": {"forj deploy:status", "migrations"},

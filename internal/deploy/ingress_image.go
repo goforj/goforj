@@ -11,24 +11,17 @@ import (
 	"time"
 )
 
-// ingressModule pins each module independently because Go omits nested modules from source archives.
+// ingressModule pins the source and module manifest used for every managed ingress build.
 type ingressModule struct {
 	path, version, sum, modSum string
 }
 
-// Keep the HTTPS and transport builds on one revision until there is a native release.
+// nativeIngress keeps HTTPS and transport builds on the same verified source revision.
 var nativeIngress = ingressModule{
 	path:    "github.com/goforj/ingress",
-	version: "v0.1.1-0.20261229023119-5e4b50079f41",
-	sum:     "h1:xTCJtToyYe+PEm865t50C8BtbbFVUhOJGPHKdmpw75o=",
-	modSum:  "h1:+HmuhSdsl3E4YqyS4TzlhP6IyRBwIM7EjIGlv/luL/Y=",
-}
-
-var pooledIngress = ingressModule{
-	path:    "github.com/goforj/ingress/pooled",
-	version: "v0.0.0-20261229023119-5e4b50079f41",
-	sum:     "h1:r+ycVtwfsG86mDtRE3FlpVeMH9oUlwgPUb6KrgmmJeg=",
-	modSum:  "h1:sOT1+dRj9M+zurOxASHniSb6y3pGnfqGhGnGaCoUj2Y=",
+	version: "v0.3.0",
+	sum:     "h1:SdI9NRQPfYtgVmvxNmHY7iO3WGV0q0lYQ4KuVVbnu/I=",
+	modSum:  "h1:64+bwrQ280aO+AgsakHLIMUOoooqP5PCm5pHbgwBKQs=",
 }
 
 // packagePortProxy cross-compiles the same native ingress for direct deployments and offline transfers.
@@ -60,7 +53,6 @@ func packagePortProxy(ctx context.Context, dir, arch string) (string, error) {
 	// A private workstation umask must not prevent the container's unprivileged user from executing the binary.
 	const dockerfile = `FROM scratch
 COPY --chmod=0555 app /ingress
-ENV INGRESS_ENGINE=go
 USER 65532:65532
 STOPSIGNAL SIGQUIT
 HEALTHCHECK --interval=3s --timeout=2s --retries=5 CMD ["/ingress","health"]
@@ -91,11 +83,11 @@ func (m ingressModule) download(ctx context.Context) (string, error) {
 	return module.Dir, nil
 }
 
-// buildNativeIngress uses the pinned project's Docker targets, including their CA roots for ACME.
-func buildNativeIngress(ctx context.Context, dockerArgs []string, arch, target string) (string, error) {
+// buildNativeIngress builds the pinned Dockerfile, including its CA roots for ACME.
+func buildNativeIngress(ctx context.Context, dockerArgs []string, arch string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	deploymentProgress.Actionf("Building %s GoForj Ingress preview for linux/%s", target, arch)
+	deploymentProgress.Actionf("Building GoForj Ingress for linux/%s", arch)
 	source, err := nativeIngress.download(ctx)
 	if err != nil {
 		return "", err
@@ -105,35 +97,20 @@ func buildNativeIngress(ctx context.Context, dockerArgs []string, arch, target s
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	if target == "pooled" {
-		pooled, err := pooledIngress.download(ctx)
-		if err != nil {
-			return "", err
-		}
-		// Recreate the pinned Go workspace without modifying either read-only module cache entry.
-		staging := filepath.Join(dir, "src")
-		if err := os.CopyFS(staging, os.DirFS(source)); err != nil {
-			return "", fmt.Errorf("stage ingress source: %w", err)
-		}
-		if err := os.CopyFS(filepath.Join(staging, "pooled"), os.DirFS(pooled)); err != nil {
-			return "", fmt.Errorf("stage pooled ingress module: %w", err)
-		}
-		source = staging
-	}
 
 	// Concurrent Projects can bootstrap the same host. Never resolve a mutable tag after building.
 	path := filepath.Join(dir, "image.id")
-	if _, err := proxyDocker(ctx, dockerArgs, "build", "--target", target, "--platform", "linux/"+arch, "--iidfile", path, source); err != nil {
-		return "", fmt.Errorf("build %s GoForj Ingress: %w", target, err)
+	if _, err := proxyDocker(ctx, dockerArgs, "build", "--platform", "linux/"+arch, "--iidfile", path, source); err != nil {
+		return "", fmt.Errorf("build GoForj Ingress: %w", err)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("read %s ingress image ID: %w", target, err)
+		return "", fmt.Errorf("read ingress image ID: %w", err)
 	}
 	id := strings.TrimSpace(string(raw))
 	digest, ok := strings.CutPrefix(id, "sha256:")
 	if !ok || !validDockerID(digest) {
-		return "", fmt.Errorf("Docker returned an invalid %s ingress image ID", target)
+		return "", fmt.Errorf("Docker returned an invalid ingress image ID")
 	}
 	return id, nil
 }

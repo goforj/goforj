@@ -79,8 +79,8 @@ func TestDeploymentPreviewCommand(t *testing.T) {
 	}
 	check(true, "forj deploy")
 	check(false, "forj deploy --no-interaction", "--no-interaction")
-	check(false, "forj deploy --host ops@shop:2222 --domain shop.example.com --ingress native --publish 9000:7000/tcp,9000:7000/udp --provision --grant-docker-access",
-		"--host", "ops@shop:2222", "--provision", "--grant-docker-access", "--domain", "shop.example.com", "--ingress", "native",
+	check(false, "forj deploy --host ops@shop:2222 --domain shop.example.com --ingress loopback --publish 9000:7000/tcp,9000:7000/udp --provision --grant-docker-access",
+		"--host", "ops@shop:2222", "--provision", "--grant-docker-access", "--domain", "shop.example.com", "--ingress", "loopback",
 		"--publish", "9000:7000/tcp", "--publish", "9000:7000/udp")
 	check(false, "forj deploy --publish none --no-interaction --verbose", "--no-interaction", "--verbose", "--publish", "none")
 	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
@@ -170,17 +170,17 @@ func TestDeploymentAboutGuidance(t *testing.T) {
 	}
 }
 
-// TestDeploymentNativePreview keeps a managed preview offline and reusable from the next checkout command.
-func TestDeploymentNativePreview(t *testing.T) {
+// TestDeploymentManagedPreview keeps a managed preview offline and reusable from the next checkout command.
+func TestDeploymentManagedPreview(t *testing.T) {
 	t.Setenv("FORJ_INGRESS_IMAGE", "")
 	for _, mode := range []string{"native", "pooled"} {
 		t.Run(mode, func(t *testing.T) {
 			writePreviewFixture(t, "cli, web_api")
-			output := deploymentPreviewOutput(t, "--domain", "shop.example.com", "--ingress", mode)
-			if !strings.Contains(output, "https://shop.example.com via "+mode+" GoForj Ingress (preview)") {
+			output := deploymentPreviewOutput(t, "--domain", "shop.example.com")
+			if !strings.Contains(output, "https://shop.example.com (ports 80 and 443)") || strings.Count(output, "GoForj Ingress") != 1 {
 				t.Fatal(output)
 			}
-			if strings.Contains(output, "GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS only") != (mode == "pooled") {
+			if strings.Contains(output, "HTTP/1.1") || strings.Contains(output, "pooled") || strings.Contains(output, "--ingress native") {
 				t.Fatal(output)
 			}
 			if err := os.MkdirAll(deploymentDir, 0700); err != nil {
@@ -193,7 +193,7 @@ func TestDeploymentNativePreview(t *testing.T) {
 			}
 			raw := deploymentPreviewOutput(t, "--json")
 			var report deploymentPreview
-			if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Ingress != mode || report.Domain != saved.Domain || report.Host != "deploy@host" {
+			if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Ingress != "loopback" || report.Domain != saved.Domain || report.Host != "deploy@host" {
 				t.Fatal(raw, err)
 			}
 		})
@@ -283,7 +283,7 @@ func TestDeploymentAuxiliaryCommands(t *testing.T) {
 		t.Fatalf("missing resource defaults or skipped Apps: %+v", report)
 	}
 	output := deploymentPreviewOutput(t, "--domain", "demo.test")
-	for _, want := range []string{"importer (CLI only)", "in-memory cache", "in-process queue", "in-process events", "local storage", "forj use production about", "new host uses native GoForj Ingress"} {
+	for _, want := range []string{"importer (CLI only)", "in-memory cache", "in-process queue", "in-process events", "local storage", "forj use production about", "https://demo.test (ports 80 and 443)\n  Proxy      Reuse the host proxy or start GoForj Ingress"} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("missing %q in %s", want, output)
 		}

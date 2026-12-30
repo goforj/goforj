@@ -121,7 +121,7 @@ func forgetDomain() error {
 		return err
 	}
 	binding["domain"] = ""
-	if mode, _ := binding["ingress"].(string); goIngress(mode) {
+	if mode, _ := binding["ingress"].(string); legacyIngressMode(mode) {
 		binding["ingress"] = ""
 	}
 	data, err := yaml.Marshal(binding)

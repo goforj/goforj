@@ -141,7 +141,7 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 			return fmt.Errorf("read saved ports: %w", err)
 		}
 	}
-	if status.Ingress == "" {
+	if status.Ingress == "" || legacyIngressMode(status.Ingress) {
 		status.Ingress = "loopback"
 	}
 	if h.Previous.Project == target.Project && h.Previous.Daemon == h.Active.Daemon {

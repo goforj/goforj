@@ -29,13 +29,26 @@ func TestWorkflowSettings(t *testing.T) {
 		}
 	}
 	out.Reset()
-	target := deploymentTarget{Host: "ops@host:2222", Domain: "shop.example.com", Ingress: "native", Publish: "9000:app:3000/tcp"}
+	target := deploymentTarget{Host: "ops@host:2222", Domain: "shop.example.com", Ingress: "loopback", Publish: "9000:app:3000/tcp"}
 	target.printWorkflowSettings(&out)
-	for key, value := range map[string]string{"FORJ_HOST": target.Host, "FORJ_DOMAIN": target.Domain, "FORJ_INGRESS": target.Ingress, "FORJ_PUBLISH": target.Publish} {
+	for key, value := range map[string]string{"FORJ_HOST": target.Host, "FORJ_DOMAIN": target.Domain, "FORJ_PUBLISH": target.Publish} {
 		if !strings.Contains(strings.Join(strings.Fields(out.String()), " "), "Variable "+key+" "+value) {
 			t.Errorf("missing %s in %s", key, out.String())
 		}
 	}
+	for _, mode := range []string{"native", "pooled", "loopback"} {
+		out.Reset()
+		deploymentTarget{Domain: "shop.example.com", Ingress: mode}.printWorkflowSettings(&out)
+		if strings.Contains(out.String(), "FORJ_INGRESS") {
+			t.Fatalf("obsolete routing choice in workflow settings: %s", out.String())
+		}
+	}
+	out.Reset()
+	deploymentTarget{Ingress: "external"}.printWorkflowSettings(&out)
+	if !strings.Contains(out.String(), "FORJ_INGRESS         external") {
+		t.Fatal(out.String())
+	}
+
 }
 
 // TestDeploymentWorkflow checks that every trigger releases exactly the checkout selected by the event.
@@ -116,8 +129,8 @@ printf '%s\n' "$@"
 exit "$RESULT"`
 	for _, tc := range []struct{ name, domain, ingress, ports, result, extra string }{
 		{name: "private", result: "0"},
-		{"pooled", "api.example.com", "pooled", "", "0", "--domain\napi.example.com\n--ingress=pooled\n"},
-		{"native", "shop.example.com", "native", "9000:7000,9000:game:7000/udp", "0", "--domain\nshop.example.com\n--ingress=native\n--publish=9000:7000,9000:game:7000/udp\n"},
+		{"managed", "api.example.com", "", "", "0", "--domain\napi.example.com\n"},
+		{"loopback", "shop.example.com", "loopback", "9000:7000,9000:game:7000/udp", "0", "--domain\nshop.example.com\n--ingress=loopback\n--publish=9000:7000,9000:game:7000/udp\n"},
 		{"withdraw", "", "external", "none", "0", "--ingress=external\n--publish=none\n"},
 		{"failed", "", "", "9000", "1", "--publish=9000\n"},
 	} {

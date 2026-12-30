@@ -177,7 +177,7 @@ In the GitHub `production` environment, set `FORJ_HOST` to the SSH destination. 
 
 Store the full contents of `deploy/production/.env` as the `FORJ_PRODUCTION_ENV` secret. For a new stack, run `forj deploy` once to create it. For an existing stack, use the original file from your backup. The generated Bash step removes its temporary file on success and failure. If you add a managed database, put its password in the secret before the next run. The CLI names any missing keys and stops before contacting the host. Restore the original password for an existing database.
 
-To require a specific Go HTTPS engine, set `FORJ_INGRESS` to `native` or `pooled` alongside `FORJ_DOMAIN`. Clear both variables when you withdraw the domain. For an external proxy, set `FORJ_INGRESS` to `external` and leave `FORJ_DOMAIN` unset.
+Set `FORJ_DOMAIN` for managed HTTPS. Clear it when you withdraw the domain. For an external proxy, set `FORJ_INGRESS` to `external` and leave `FORJ_DOMAIN` unset.
 
 For [TCP or UDP](#publish-tcp-and-udp-ports), set the `FORJ_PUBLISH` variable to the complete list, for example `9000:7000/tcp,9000:7000/udp`. Set it to `none` to withdraw those ports. A checkout with no publication settings stops if it finds an existing port proxy on the host.
 
@@ -211,27 +211,19 @@ Point your domain at the Docker host and allow incoming connections on ports 80 
 forj deploy --host deploy@shop.example.com --domain shop.example.com
 ```
 
-On a fresh host, `--domain` starts **native GoForj Ingress** on ports 80 and 443. The CLI verifies the [pinned source](https://github.com/goforj/ingress/commit/5e4b50079f418e4969d5f5e1b693a10bdd039f21) and builds the image on the Docker host. The first build needs network access for the Go builder and dependencies. Later deployments reuse the proxy. Protect the `forj-ingress-data` volume. It holds route configuration, certificate keys and ACME state for every Project on the host.
+On a fresh host, `--domain` starts **GoForj Ingress** on ports 80 and 443. The CLI verifies the [pinned source](https://github.com/goforj/ingress/tree/v0.3.0) and builds the image on the Docker host. The first build needs network access for the Go builder and dependencies. Later deployments reuse the proxy. Protect the `forj-ingress-data` volume. It holds route configuration, certificate keys and ACME state for every Project on the host.
 
 Only the default HTTP App joins this Project's dedicated ingress network. Other Projects can share HTTPS by supplying their own `--domain`. Go switches routes without restarting the listener. Active requests can finish on the original upstream.
 
-| First deployment | What happens |
-| --- | --- |
-| `forj deploy --domain shop.example.com` | Use standard Go on a new host or reuse the installed managed proxy. |
-| `forj deploy --domain shop.example.com --ingress native` | Require standard Go. Stop if the host uses another engine. |
-| `forj deploy --domain shop.example.com --ingress pooled` | Require the pooled HTTP/1.1 preview. Stop if the host uses another engine. |
+**Existing hosts keep their proxy.** An NGINX v0.1.0 reload can interrupt requests to any App, including POSTs. [Move the shared proxy to GoForj Ingress](https://github.com/goforj/ingress/blob/v0.3.0/docs/migrate-nginx.md) during maintenance. Check the App's records before retrying an unanswered write.
 
-The pooled preview accepts GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS. Other HTTP/1.1 methods return 405. Check the [connection limits](https://github.com/goforj/ingress/blob/5e4b50079f418e4969d5f5e1b693a10bdd039f21/README.md#pooled-http11) before choosing it for a shared host.
+If you already have a trusted Go image on the Docker host, set `FORJ_INGRESS_IMAGE` to its name for the first deployment. This overrides the verified build. The CLI checks the image label and starts the inspected image ID without pulling it. Leave the variable unset on later deployments.
 
-**Existing hosts keep their proxy.** An NGINX v0.1.0 reload can interrupt requests to any App, including POSTs. [Move the shared proxy to native Go](https://github.com/goforj/ingress/blob/5e4b50079f418e4969d5f5e1b693a10bdd039f21/docs/migrate-nginx.md) during maintenance. Check the App's records before retrying an unanswered write.
+GoForj Ingress uses CertMagic to request and renew Let's Encrypt certificates by default. Register only domains you control. Automatic issuance accepts the [Let's Encrypt subscriber agreement](https://letsencrypt.org/repository/).
 
-If you already have a trusted Go image on the Docker host, set `FORJ_INGRESS_IMAGE` to its name for the first deployment and omit `--ingress`. This overrides the verified build. The CLI checks the image label and starts the inspected image ID without pulling it. Leave the variable unset on later deployments. The verified `--ingress pooled` build requires this variable to be unset.
+**Most hosts need no TLS configuration.** For Cloudflare DNS validation, a specific challenge type or a certificate you already have, set [the host's HTTPS policy](https://github.com/goforj/ingress/blob/v0.3.0/docs/https.md) before registering the domain. New managed Go proxies mount `/etc/forj` read-only from the Docker host. Only the proxy needs the keys. Keep them out of the Project and its production environment.
 
-Both Go images use CertMagic to request and renew Let's Encrypt certificates by default. Register only domains you control. Automatic issuance accepts the [Let's Encrypt subscriber agreement](https://letsencrypt.org/repository/).
-
-**Most hosts need no TLS configuration.** For Cloudflare DNS validation, a specific challenge type or a certificate you already have, set [the host's HTTPS policy](https://github.com/goforj/ingress/blob/5e4b50079f418e4969d5f5e1b693a10bdd039f21/docs/https.md) before registering the domain. New managed Go proxies mount `/etc/forj` read-only from the Docker host. Only the proxy needs the keys. Keep them out of the Project and its production environment.
-
-The host operator can edit `/etc/forj/ingress.yml` and run `docker kill --signal HUP forj-ingress` on that host. Check `docker logs --tail 20 forj-ingress` for the result. A rejected reload keeps the last working settings. Earlier Go previews require a [planned upgrade](https://github.com/goforj/ingress/blob/5e4b50079f418e4969d5f5e1b693a10bdd039f21/docs/migrate-nginx.md#update-an-existing-go-image) and new orders for managed certificates.
+The host operator can edit `/etc/forj/ingress.yml` and run `docker kill --signal HUP forj-ingress` on that host. Check `docker logs --tail 20 forj-ingress` for the result. A rejected reload keeps the last working settings. Use a [maintenance window](https://github.com/goforj/ingress/blob/v0.3.0/docs/migrate-nginx.md#update-an-existing-go-image) to update an installed proxy. Both v0.2.0 images reuse their CertMagic cache with the same volume and issuer. Previews that used `/data/go-acme` need new certificate orders.
 
 After the App starts, `forj deploy` checks the certificate served by GoForj Ingress for up to eight seconds. When the check succeeds, `--json` includes the issuer and expiry in `certificate`. A healthy deployment can finish while the certificate is pending. Check again with `forj deploy:status`. The check runs inside the ingress container, so verify the public endpoint from a client that uses public DNS.
 
@@ -315,7 +307,7 @@ Omit `--publish` to reuse the saved list on the next deploy from this checkout. 
 
 Without a Compose override, GoForj checks for other Docker containers using the requested host ports before building. If a port is taken, change the host side of the mapping. For example, `--publish 9001:7000/udp` keeps the App's port at 7000. Docker can still reject a binding at startup if a host process or a concurrent deployment takes the port.
 
-GoForj builds a [pinned native Go ingress preview](https://github.com/goforj/ingress/commit/5e4b50079f418e4969d5f5e1b693a10bdd039f21) alongside the App. Keep BuildKit enabled for the port proxy image. Compose runs it as `forj-ports` on a private network with the selected Apps. It has no Docker socket, certificates or App environment file. Changes to the published set can interrupt that Project's raw connections. They leave the shared HTTPS proxy and other Projects running.
+GoForj builds a [pinned GoForj Ingress](https://github.com/goforj/ingress/tree/v0.3.0) alongside the App. Keep BuildKit enabled for the port proxy image. Compose runs it as `forj-ports` on a private network with the selected Apps. It has no Docker socket, certificates or App environment file. Changes to the published set can interrupt that Project's raw connections. They leave the shared HTTPS proxy and other Projects running.
 
 For a portable bundle, pass the full list to `forj deploy:render`. This command never copies a checkout's saved public ports into a new bundle automatically.
 
@@ -486,10 +478,10 @@ Use a fresh checkout of the deployed revision and keep the same Project name. Th
 2. Restore the original `deploy/production/.env` in the new checkout, along with any `compose.override.yaml`. Restore the App's files and databases from a consistent backup. Keep the names, ownership, permissions and labels of named volumes. If an offline render created your credentials, preserve the `dev.goforj.volume` label from the same backup as the data. GoForj checks it against the private file. A deployment can create an empty volume if the original is missing.
 3. If you are replacing the entire GoForj Ingress host, restore `forj-ingress-data` and any host TLS settings, keys and token files under `/etc/forj` before starting ingress. This volume holds routes, certificate keys and ACME state for **every** Project on that host. Keep the backup private. Do not overwrite a shared proxy when moving one app.
 
-If you need a new certificate, point DNS at the replacement host and make ports 80 and 443 reachable before requesting it. For a host that previously used native Go Ingress, run these commands from the new checkout. Use the replacement SSH destination and the original domain.
+If you need a new certificate, point DNS at the replacement host and make ports 80 and 443 reachable before requesting it. For a host that previously used GoForj Ingress, run these commands from the new checkout. Use the replacement SSH destination and the original domain.
 
 ```sh
-forj deploy --host deploy@replacement.example.com --domain shop.example.com --ingress native
+forj deploy --host deploy@replacement.example.com --domain shop.example.com
 forj deploy:status
 forj use production about
 ```

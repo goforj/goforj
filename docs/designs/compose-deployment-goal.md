@@ -276,7 +276,7 @@ The test verified 1,029 HTTPS responses during replacement and recovery. An earl
 With `9ba0ff47`, a fresh Project needed one command and no manual image build to select the native preview.
 
 ```sh
-forj deploy --host deploy@shop.example.com --domain shop.example.com --ingress native
+forj deploy --host deploy@shop.example.com --domain shop.example.com
 ```
 
 The CLI verified [ingress 55c7aad](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3), built its native target and selected the resulting image by ID on Linux arm64 and Debian amd64 over SSH. A test adapter checked the bootstrap arguments and used an isolated network, private ACME directory and disposable storage in place of the public sockets and shared volume. Both deployments verified TLS and reused the proxy on the next `forj deploy`. These checks used a private issuer.
@@ -305,13 +305,13 @@ With bounded discovery retries, both commands succeeded on Linux arm64 and Debia
 
 The same test passed with the released v0.1.0 image on Debian and with `--ingress pooled` on both architectures. The pooled test verified both Go modules at [55c7aad](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3). A repeat deployment kept the same proxy container. An attempt to switch to `native` failed while both Apps continued serving traffic.
 
-### Pooled HTTP/1.1 and recovery
+### Historical pooled HTTP/1.1 and recovery
 
-On an isolated Docker host without a managed proxy, load a trusted image built with `--target pooled`. The [HTTPS test](../../scripts/test-compose-deployment.sh) uses a private issuer and checks the HTTP/1.1 method limit before testing recovery.
+Before the single-image workflow, the HTTPS test accepted a pooled image and checked its HTTP/1.1 method limit before testing recovery. The current [HTTPS test](../../scripts/test-compose-deployment.sh) accepts one trusted GoForj Ingress image and uses a private issuer.
 
 ```sh
-scripts/test-compose-deployment.sh --pooled forj-ingress:pooled
-scripts/test-compose-deployment.sh --pooled forj-ingress:pooled deploy@lab.example.com
+scripts/test-compose-deployment.sh forj-ingress:local
+scripts/test-compose-deployment.sh forj-ingress:local deploy@lab.example.com
 ```
 
 The client verified 435 HTTPS responses on Linux arm64 and 1,021 on Debian amd64 over SSH during replacement, failed startup and rollback. A repeat deployment kept the healthy App container. The test also restored a disconnected network and withdrew HTTPS while TCP stayed available. Passing the standard Go image to `--pooled` failed the method check as expected.
@@ -364,8 +364,8 @@ These requests exercised the greeting route. A separate Debian run inserted 1,80
 Use a disposable Docker host and a trusted GoForj Ingress image for the [HTTPS test](../../scripts/test-compose-deployment.sh).
 
 ```sh
-scripts/test-compose-deployment.sh --sqlite forj-ingress:native
-scripts/test-compose-deployment.sh --sqlite forj-ingress:native deploy@lab.example.com
+scripts/test-compose-deployment.sh --sqlite forj-ingress:local
+scripts/test-compose-deployment.sh --sqlite forj-ingress:local deploy@lab.example.com
 ```
 
 The test rejects a migration and an App that exits before readiness. It runs `forj use production up` after each failure and checks that the original container still serves its response. Restoring the generated files leaves the database schema in place. Releases with migrations still require an explicit recovery plan.
@@ -375,7 +375,7 @@ The test rejects a migration and an App that exits before readiness. It runs `fo
 On December 26, 2026, two disposable Debian 13 amd64 guests started without Docker. The first command below deployed a generated HTTP Project at `a0964e09` from macOS arm64. The account had passwordless sudo. The public domain pointed to the lab host, which forwarded TCP ports 80 and 443 to the guest. The commands use example destinations.
 
 ```sh
-forj deploy --host deploy@first.example.com --provision --grant-docker-access --domain shop.example.com --ingress native --json
+forj deploy --host deploy@first.example.com --provision --grant-docker-access --domain shop.example.com --json
 forj deploy:status
 forj use production about
 ```
@@ -469,3 +469,13 @@ With Cloudflare and Let's Encrypt staging, a temporary hostname passed DNS-01. T
 The CLI built the native and pooled images from independently verified Go modules at the same revision. The offline port bundles contained Linux binaries for the requested AMD64 and ARM64 architectures.
 
 The local Compose test served 1,706 HTTPS responses per Project while two Projects shared the proxy. After a forced image promotion failure, recreating the second App used its original image ID. The test also recovered an interrupted rollback with a stopped sibling, blocked changes from a stale checkout and withdrew HTTPS and TCP independently. The public demo kept its existing proxy throughout these checks.
+
+### One Ingress image for new hosts
+
+GoForj verifies [Ingress v0.3.0](https://github.com/goforj/ingress/releases/tag/v0.3.0) for managed HTTPS and the port proxy. A domain is enough to start or reuse the shared proxy. The [upgrade notes](../../UPGRADING.md#managed-https-deployment) cover older CLI flags, saved domains and existing hosts.
+
+In the [two-Project deployment test](https://github.com/goforj/ingress/blob/v0.3.0/bench/deploy/records/unified/report.md), the development CLI built the candidate from pinned source on an isolated Linux amd64 daemon. A second Project reused it. Clients verified 1,055,000 responses without a miss or retry through an upgrade, a rejected release and a rollback. The test used a private issuer.
+
+A separate [15-minute traffic test](https://github.com/goforj/ingress/blob/v0.3.0/bench/soaks/unified-15m/report.md) reached 60,842 verified exchanges, three backend switches and one certificate renewal through a private issuer. The client reported zero traffic errors and completed 99.905% of its schedule.
+
+The [Compose test](../../scripts/test-compose-deployment.sh) on Linux arm64 verified 991 HTTPS responses per Project during deployment and recovery with the same candidate. It detected a disconnected proxy despite a valid certificate, reconnected the network on repeat deploy, restored the previous image after failed promotion and withdrew Shop's HTTPS and TCP routes independently while Ledger stayed online.

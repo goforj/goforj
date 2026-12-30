@@ -15,8 +15,8 @@ import (
 	"goforj.dev/internal/provision"
 )
 
-// goIngress reports whether the operator explicitly chose a Go proxy for managed HTTPS.
-func goIngress(mode string) bool {
+// legacyIngressMode recognizes saved routing values from earlier CLI versions.
+func legacyIngressMode(mode string) bool {
 	return mode == "native" || mode == "pooled"
 }
 
@@ -32,20 +32,21 @@ func (c *Cmd) resolveTarget(target deploymentTarget) error {
 		if c.Domain == "" && c.Ingress != "loopback" && c.Ingress != "external" {
 			return errors.New("the saved domain belongs to a different host. Specify --domain for this host or --ingress loopback to keep HTTP private")
 		}
-		// An engine choice belongs to one shared proxy, just like the saved domain.
+		// Saved routing belongs to the original host, just like the saved domain.
 		target.Domain, target.Ingress = "", ""
 	}
 	if c.Ingress == "" {
 		c.Ingress = target.Ingress
+		if legacyIngressMode(c.Ingress) {
+			// Preserve the saved domain and reuse its host proxy without an engine selection.
+			c.Ingress = "loopback"
+		}
 	}
 	if c.Domain == "" {
 		c.Domain = target.Domain
 	}
-	if goIngress(c.Ingress) && c.Domain == "" {
-		return fmt.Errorf("--ingress %[1]s requires a managed domain. Use forj deploy --domain shop.example.com --ingress %[1]s", c.Ingress)
-	}
-	if c.Ingress == "pooled" && os.Getenv("FORJ_INGRESS_IMAGE") != "" {
-		return errors.New("unset FORJ_INGRESS_IMAGE to use the verified --ingress pooled build")
+	if c.Ingress != "" && c.Ingress != "loopback" && c.Ingress != "external" {
+		return errors.New("--ingress must be loopback or external. Use --domain for managed HTTPS")
 	}
 	if c.Ingress == "external" && c.Domain != "" {
 		if target.Domain != "" {

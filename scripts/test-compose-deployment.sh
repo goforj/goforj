@@ -2,14 +2,13 @@
 # Exercise the source CLI and real Compose against an isolated ACME issuer.
 set -euo pipefail
 umask 077
-variant=native
 sqlite=false
-while [[ ${1:-} == --pooled || ${1:-} == --sqlite ]]; do
-  if [[ $1 == --sqlite ]]; then sqlite=true; else variant=pooled; fi
+while [[ ${1:-} == --sqlite ]]; do
+  sqlite=true
   shift
 done
 if [[ $# != 1 && ( $# != 2 || -z ${2:-} ) ]]; then
-  echo "Usage: $0 [--pooled] [--sqlite] TRUSTED_INGRESS_IMAGE [USER@HOST]" >&2
+  echo "Usage: $0 [--sqlite] TRUSTED_INGRESS_IMAGE [USER@HOST]" >&2
   exit 2
 fi
 cd "$(dirname "$0")/.."
@@ -27,17 +26,13 @@ first_deploy() {
   fi
 }
 image=$(docker image inspect --format '{{.Id}}' -- "$1")
-owner=nginx-v1
+owner=go-v1
 https=(--domain shop.lab.test)
-if [[ $(docker image inspect --format '{{index .Config.Labels "dev.goforj.ingress"}}' "$image") == go-v1 ]]; then
-  owner=go-v1
-  https+=(--ingress "$variant")
-elif [[ "$variant" == pooled ]]; then
-  echo "--pooled requires a GoForj Ingress image built with --target pooled." >&2
+if [[ $(docker image inspect --format '{{index .Config.Labels "dev.goforj.ingress"}}' "$image") != go-v1 ]]; then
+  echo "Use a trusted GoForj Ingress image." >&2
   exit 2
 fi
 labels=(--label "dev.goforj.proxy=$owner")
-if [[ "$variant" == pooled ]]; then labels+=(--label dev.goforj.ingress.variant=pooled); fi
 existing=$(docker ps -aq --filter 'name=^/forj-(ingress|proxy)$')
 if [[ -n "$existing" ]]; then
   echo "Use an isolated Docker daemon without forj-ingress or forj-proxy." >&2
@@ -224,15 +219,6 @@ read_admin() {
   docker exec "$(service_id "$project" admin)" wget -T 5 -qO- http://127.0.0.1:3001/api/v1/hello
 }
 test "$(read_app)" = 'Hello, World!'
-if [[ "$variant" == pooled ]]; then
-  # Confirm that the supplied image actually uses the pooled HTTP/1.1 handler.
-  response=$(docker exec "$issuer" curl --max-time 5 -sS --http1.1 --cacert "$ca" -X REPORT -w ' %{http_code}' "$url")
-  if [[ "$response" != 'unsupported method 405' ]]; then
-    echo "Expected the pooled HTTP/1.1 method limit. Check the image was built with --target pooled." >&2
-    exit 1
-  fi
-  echo "Verified the pooled HTTP/1.1 method limit."
-fi
 forj deploy:status --json >"$work/serving.json"
 grep -Fq '"ingress":"managed"' "$work/serving.json"
 grep -Fq '"certificate":{' "$work/serving.json"
@@ -618,7 +604,7 @@ YAML
     forj deploy:status >"$work/unroute-status.log"
     grep -Fq 'forj deploy:unroute' "$work/unroute-status.log"
     forj deploy --dry-run --json >"$work/unroute-next.json"
-    if grep -Eq '"domain":|"ingress":"(native|pooled)"' "$work/unroute-next.json"; then
+    if grep -Eq '"domain":|"ingress":"managed"' "$work/unroute-next.json"; then
       echo "An interrupted drain would republish the withdrawn domain." >&2
       exit 1
     fi
@@ -640,7 +626,7 @@ echo "Verified that withdrawing Shop kept Ledger serving from the same running c
 test "$(docker exec "$edge" ingress list)" = '[]'
 test -n "$(service_id)"
 forj deploy --dry-run --json >"$work/unrouted.json"
-if grep -Eq '"domain":|"ingress":"(native|pooled)"' "$work/unrouted.json"; then
+if grep -Eq '"domain":|"ingress":"managed"' "$work/unrouted.json"; then
   echo "The next deploy would reuse a withdrawn HTTPS route." >&2
   exit 1
 fi

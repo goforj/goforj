@@ -108,7 +108,7 @@ func TestDeploymentCertificateUnavailableReport(t *testing.T) {
 	deploymentProgress = console.New(console.Config{Stdout: &out, Stderr: &out})
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	stack := deploymentStack{Name: "shop", Domain: "shop.test", proxyEngine: "native"}
+	stack := deploymentStack{Name: "shop", Domain: "shop.test", proxyEngine: "GoForj Ingress"}
 	if err := (Cmd{}).report(ctx, &deploymentPlan{deploymentStack: &stack}, deploymentEngine{}); err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,6 @@
 # Shared ingress for Compose deployments
 
-**Fresh managed deployments use [GoForj Ingress v0.1.0](https://github.com/goforj/ingress/releases/tag/v0.1.0) with NGINX. Existing managed Caddy hosts keep their proxy and certificate data.** NGINX served the most HTTP/1.1 requests in the median run, had the lowest measured CPU and memory use at 10,000 requests per second, and handled ACME in the standard image. HAProxy had similar throughput and slightly better HTTP/1.1 tail latency at that load. At 10,000 requests per second, NGINX used roughly half the memory of HAProxy in both protocol tests.
+New managed deployments use GoForj Ingress, built from verified source by `forj deploy --domain example.com`. Existing managed Go, NGINX and Caddy hosts keep their proxy and certificate data. The comparisons below record the earlier NGINX selection. See [the deployment guide](../context/compose-deployment.md#share-https-across-projects) for the current workflow.
 
 Keep one managed implementation for new installations. Run `forj deploy --domain example.com`. GoForj owns domain reservations and publishes routes using the stable App network aliases. Each Project has its own ingress network. A host with its own proxy can use `--ingress external`. This design needs no Docker socket in the proxy, extra controller or per-Project proxy.
 

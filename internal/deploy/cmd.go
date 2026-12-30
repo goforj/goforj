@@ -133,15 +133,15 @@ Examples
   forj use production about
   forj use production logs -f
 
-New HTTPS hosts use native GoForj Ingress. With --domain, use --ingress native
-or --ingress pooled to require a specific engine. Use forj deploy:unroute
-to withdraw HTTPS. Switching to --ingress loopback keeps a saved domain public.`)
+New HTTPS hosts use GoForj Ingress. Existing hosts keep their managed proxy.
+Use forj deploy:unroute to withdraw HTTPS. Switching to --ingress loopback
+keeps a saved domain public.`)
 	cmd.Flag(&c.DryRun).Help("Preview without builds, file changes or host access")
 	cmd.Flag(&c.NoInteraction).Help("Use the saved target or Docker context without prompts")
 	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port]. Skips setup prompts")
 	cmd.Flag(&c.Revision).Help("Require a clean checkout at this full Git commit ID")
 	cmd.Flag(&c.Domain).Help("Serve the default App over HTTPS on ports 80 and 443")
-	cmd.Flag(&c.Ingress).In("loopback", "external", "native", "pooled").Help("Set HTTP routing or require a specific HTTPS engine")
+	cmd.Flag(&c.Ingress).In("loopback", "external").Help("Bind HTTP to loopback (default) or use an external proxy")
 	deploymentPublishFlag(cmd, &c.Publish)
 	cmd.Flag(&c.Provision).Help("With --host, install Docker or a missing Compose plugin")
 	cmd.Flag(&c.GrantDockerAccess).Help("With --provision, grant root-equivalent Docker access")

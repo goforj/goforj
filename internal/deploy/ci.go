@@ -110,7 +110,7 @@ func (target deploymentTarget) printWorkflowSettings(out io.Writer) {
 	if target.Domain != "" {
 		fmt.Fprintln(out, "  Variable  FORJ_DOMAIN          "+target.Domain)
 	}
-	if target.Ingress != "" && target.Ingress != "loopback" {
+	if target.Ingress == "external" {
 		fmt.Fprintln(out, "  Variable  FORJ_INGRESS         "+target.Ingress)
 	}
 	if target.Publish != "" {

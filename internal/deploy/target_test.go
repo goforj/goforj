@@ -160,10 +160,8 @@ func TestDeploymentResolveTarget(t *testing.T) {
 	}{
 		{deploymentTarget{Domain: "old.example.com"}, Cmd{Ingress: "external"}, "forj deploy:unroute"},
 		{deploymentTarget{Ingress: "external"}, Cmd{Domain: "new.example.com"}, "--ingress loopback"},
-		{deploymentTarget{}, Cmd{Ingress: "native"}, "--domain"},
-		{deploymentTarget{Ingress: "native"}, Cmd{}, "--domain"},
-		{deploymentTarget{}, Cmd{Ingress: "pooled"}, "--ingress pooled requires a managed domain"},
-		{deploymentTarget{Ingress: "pooled"}, Cmd{}, "--domain"},
+		{deploymentTarget{}, Cmd{Ingress: "native"}, "--ingress must be"},
+		{deploymentTarget{}, Cmd{Ingress: "pooled"}, "--ingress must be"},
 		{deploymentTarget{Domain: "not a domain"}, Cmd{}, "DNS name"},
 		{deploymentTarget{Host: "not a host"}, Cmd{}, "SSH host"},
 	} {
@@ -172,8 +170,11 @@ func TestDeploymentResolveTarget(t *testing.T) {
 		}
 	}
 	t.Setenv("FORJ_INGRESS_IMAGE", "local:custom")
-	if err := new(Cmd).resolveTarget(deploymentTarget{Ingress: "pooled", Domain: "shop.example.com"}); err == nil || !strings.Contains(err.Error(), "unset FORJ_INGRESS_IMAGE") {
-		t.Fatalf("expected conflicting proxy choice, got %v", err)
+	for _, mode := range []string{"native", "pooled"} {
+		cmd := new(Cmd)
+		if err := cmd.resolveTarget(deploymentTarget{Ingress: mode, Domain: "shop.example.com"}); err != nil || cmd.Ingress != "loopback" || cmd.Domain != "shop.example.com" {
+			t.Fatalf("saved domain lost: %+v %v", cmd, err)
+		}
 	}
 	cmd := Cmd{Host: "explicit@host", Ingress: "loopback", Domain: "New.Example.Com."}
 	if err := cmd.resolveTarget(deploymentTarget{Host: "saved@host", Ingress: "external"}); err != nil || cmd.Domain != "new.example.com" || cmd.Host != "explicit@host" || cmd.Ingress != "loopback" {

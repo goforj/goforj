@@ -169,8 +169,8 @@ func TestDeploymentChangingHost(t *testing.T) {
 		{"new", "", "loopback", "", "loopback", false},
 		{"new", "", "external", "", "external", false},
 		{"new", "new.example.org", "", "new.example.org", "", false},
-		{"old", "", "", "shop.example.com", "native", false},
-		{"", "", "", "shop.example.com", "native", false},
+		{"old", "", "", "shop.example.com", "loopback", false},
+		{"", "", "", "shop.example.com", "loopback", false},
 	} {
 		cmd := Cmd{Host: tc.host, Domain: tc.domain, Ingress: tc.ingress}
 		err := cmd.resolveTarget(target)

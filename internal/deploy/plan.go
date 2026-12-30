@@ -309,13 +309,9 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 		fmt.Fprintf(&b, "\n  App        %s (%s)\n", name, strings.Join(app.Roles, ", "))
 		switch app.HTTP {
 		case "https":
-			proxy := "GoForj Ingress"
-			if goIngress(p.Ingress) {
-				proxy = p.Ingress + " GoForj Ingress (preview)"
-			}
-			fmt.Fprintf(&b, "  HTTPS      https://%s via %s on ports 80 and 443\n", p.Domain, proxy)
-			if p.Ingress == "pooled" {
-				fmt.Fprintln(&b, "  HTTP/1.1   GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS only")
+			fmt.Fprintf(&b, "  HTTPS      https://%s (ports 80 and 443)\n", p.Domain)
+			if !p.keepHTTPS {
+				fmt.Fprintln(&b, "  Proxy      Reuse the host proxy or start GoForj Ingress")
 			}
 		case "external":
 			fmt.Fprintf(&b, "  HTTP       Internal port %s for an external proxy\n", app.InternalPort)
@@ -341,12 +337,8 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 	if hasDefaults {
 		fmt.Fprintf(&b, "\nProduction settings can override defaults. Check with %s after deployment.\n", deploymentAbout("forj use production", p.Apps))
 	}
-	if p.Domain != "" && !goIngress(p.Ingress) {
-		if p.keepHTTPS {
-			fmt.Fprintf(&b, "\n%s\n", p.savedRouteHint())
-		} else {
-			fmt.Fprintln(&b, "\nGoForj reuses the host's managed proxy. A new host uses native GoForj Ingress by default.")
-		}
+	if p.keepHTTPS {
+		fmt.Fprintf(&b, "\n%s\n", p.savedRouteHint())
 	}
 	if len(report.Listeners) != 0 {
 		fmt.Fprintln(&b, "\nPublic ports on all IPv4 interfaces of the Docker host")

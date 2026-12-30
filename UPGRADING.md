@@ -4,6 +4,12 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 When a release moves generated code into a framework package, remove each stock local copy as part of the upgrade. Follow the [component migration guides](docs/upgrades/) at the target tag to identify the old files, switch App-owned callers, and rerender. Keep any adapters the guide identifies. If a copy has custom behavior, port it and its tests first, or document the specific reason it must stay.
 
+## Managed HTTPS deployment
+
+New hosts use one GoForj Ingress image with `forj deploy --domain shop.example.com`. Remove `--ingress native` and `--ingress pooled` from scripts. Clear the corresponding `FORJ_INGRESS` value in CI and keep `FORJ_DOMAIN` for managed HTTPS. The remaining `--ingress` values are `loopback` and `external`.
+
+Existing deployment bindings retain their saved domain. The CLI reads earlier engine values as private HTTP routing with managed HTTPS and saves the current routing value on the next successful deployment. Existing managed proxies keep their image, routes and certificate data. Changing a host-wide proxy requires a separate maintenance procedure.
+
 ## Authentication in new Projects
 
 New Projects use `github.com/goforj/auth/authapp`. Applications with `internal/auth/service.go` keep their local implementation and wiring on render. Leave it in place until you have tested the migration on a copy of your database.
