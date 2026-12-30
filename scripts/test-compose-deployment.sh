@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercise the source CLI and real Compose against an isolated ACME issuer.
-set -euo pipefail
+set -Eeuo pipefail
 umask 077
 sqlite=false
 while [[ ${1:-} == --sqlite ]]; do
@@ -61,8 +61,10 @@ if [[ -n "$existing" ]]; then
 fi
 
 work=$(mktemp -d /tmp/forj-deployment.XXXXXXXX)
-name=shop$(echo "${work##*.}" | tr '[:upper:]' '[:lower:]')
-ledger=ledger${name#shop}
+suffix=$(echo "${work##*.}" | tr '[:upper:]' '[:lower:]')
+# Exercise both DNS limits throughout deploy, recovery and rollback.
+name=shop-with-a-long-project-name-for-ingress-routing-$suffix
+ledger=ledger$suffix
 project=$name-production
 bundle=$work/shop/deploy/production
 net=$name-edge
@@ -115,7 +117,7 @@ cleanup_project() {
 }
 cleanup_deployment() {
   local result=$? id
-  trap - EXIT
+  trap - EXIT ERR
   set +e
   # Some shells run the EXIT trap with the last command's status after a parse failure.
   if ! $completed && [[ $result == 0 ]]; then result=1; fi
@@ -290,6 +292,8 @@ grep -Fq '"ingress":"managed"' "$work/serving.json"
 grep -Fq '"certificate":{' "$work/serving.json"
 grep -Fq '"live_state":"current"' "$work/serving.json"
 grep -Fq '"route_state":"connected"' "$work/serving.json"
+web=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["upstream"].split(":")[0])' <"$work/serving.json")
+[[ ${#project} -gt 59 && ${#web} -le 63 && -n $web ]]
 
 first=$(service_id)
 test -n "$first"
@@ -299,15 +303,34 @@ service_fingerprint() {
   docker image inspect --format '{{.Created}} {{json .RootFS.Layers}} {{index .Config.Labels "com.docker.compose.service"}}' "$(docker inspect --format '{{.Image}}' "$1")"
 }
 service_fingerprint "$first" >"$work/first-container"
+# runtime_image compares the platform manifest. BuildKit can attach fresh
+# provenance to an identical build, changing the parent image index digest.
+runtime_image() {
+  docker inspect --format '{{with .ImageManifestDescriptor}}{{.Digest}}{{else}}{{.Image}}{{end}}' "$1" 2>/dev/null ||
+    docker inspect --format '{{.Image}}' "$1"
+}
 expect_migration() {
-  local current
+  local current app image
   current=$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=migrate_app)
   test -n "$current"
   test "$current" != "${migration_id:-}"
-  test "$(docker inspect --format '{{.State.ExitCode}} {{.Image}}' "$current")" = "0 $(docker inspect --format '{{.Image}}' "$(service_id)")"
+  app=$(service_id)
+  image=$(runtime_image "$app")
+  if [[ $(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$current") != "exited 0" ||
+        ! $image =~ ^sha256:[0-9a-f]{64}$ || $(runtime_image "$current") != "$image" ]]; then
+    docker inspect --format 'Service {{.Name}} state={{.State.Status}} exit={{.State.ExitCode}} image={{.Image}}' "$current" "$app" >&2
+    return 1
+  fi
   migration_id=$current
 }
-if $sqlite; then expect_migration; fi
+if $sqlite; then
+  expect_migration
+  migrated_at=$(docker inspect --format '{{.State.StartedAt}}' "$migration_id")
+  forj use production --no-interaction start app
+  forj use production --no-interaction restart
+  test "$(docker inspect --format '{{.State.StartedAt}}' "$migration_id")" = "$migrated_at"
+  echo "Verified that start and restart left the completed migration alone."
+fi
 expect_original_app() {
   local current
   current=$(service_id)
@@ -740,14 +763,14 @@ YAML
     test "$(read_app)" = 'Port check'
     docker exec -d "$(service_id)" busybox nc -l -p 3100 -w 15
     docker exec "$edge" ingress register --project "$project" --domain shop.lab.test \
-      --upstream "$project-web:3100" >"$work/stale-route.json"
+      --upstream "$web:3100" >"$work/stale-route.json"
     forj deploy:status --json >"$work/stale-port.json"
     grep -Fq '"route_state":"wrong-port"' "$work/stale-port.json"
     rollback_release
     test "$(read_app)" = 'Hello, World!'
     forj deploy:status --json >"$work/repaired-port.json"
     grep -Fq '"route_state":"connected"' "$work/repaired-port.json"
-    grep -Fq "\"upstream\":\"$project-web:3000\"" "$work/repaired-port.json"
+    grep -Fq "\"upstream\":\"$web:3000\"" "$work/repaired-port.json"
     git show "$revision:$controller" >"$controller"
     echo "Verified rollback repaired a stale HTTPS port with a private Compose override."
   fi

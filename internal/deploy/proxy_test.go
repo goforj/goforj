@@ -79,6 +79,27 @@ func TestDeploymentRouteDNSBoundary(t *testing.T) {
 	}
 }
 
+// TestRoutePublicationAlias checks that both proxy commands target the alias registered on the App network.
+func TestRoutePublicationAlias(t *testing.T) {
+	fakeHost(t, `"exec forj-proxy"|"exec forj-ingress") printf '%s\n' "$@" >route-args;;`)
+	stack := handoffStack()
+	stack.Name = strings.Repeat("x", 60)
+	if err := stack.route(stack.Domain); err != nil {
+		t.Fatal(err)
+	}
+	aliases := stack.Services["app"]["networks"].(map[string]any)["ingress"].(map[string]any)["aliases"].([]string)
+	for _, legacy := range []bool{true, false} {
+		stack.legacyProxy = legacy
+		if err := stack.proxyRoute(t.Context(), nil, "publish"); err != nil {
+			t.Fatal(err)
+		}
+		args, err := os.ReadFile("route-args")
+		if err != nil || !strings.Contains(string(args), "\n"+aliases[0]+":3000\n") {
+			t.Fatalf("legacy=%v missing the App network alias: %s, %v", legacy, args, err)
+		}
+	}
+}
+
 // TestDeploymentExternalIngress checks that changing ingress never changes credentials or worker visibility.
 func TestDeploymentExternalIngress(t *testing.T) {
 	stack := newDeploymentStack("shop-production")
