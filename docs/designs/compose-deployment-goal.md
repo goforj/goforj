@@ -31,6 +31,7 @@ A second run on the Linux amd64 SSH node verified that `--host` starts a new Pro
 
 ## Lab observations
 
+- **Interrupted migrations (`8bf93d84`).** On a SQLite target, we paused `migrate_app` before it ran the migration and sent SIGTERM to the CLI. A second deploy and `down` both refused the change. The original App kept serving and both container IDs stayed the same. After the migration finished, deployment succeeded. In a separate run, the same App stayed healthy after a migration exited with status 19. Once we corrected the failure, the first retry ran a new migration container to completion with status 0.
 - **Interrupted activation.** A Docker CLI wrapper paused after Compose started a healthy replacement for a private HTTP App, before the CLI recorded the release. We verified the new response, sent SIGINT to the process group, then repeated the test with SIGTERM sent only to the parent. Both runs exited with an error, restored `Hello, World!` and released the Project lock. Status reported `d72c0ec2408e` as the live and saved release.
 - **First deployment.** A fresh Debian guest started without Docker. Explicit provisioning installed Docker Engine, Buildx and Compose, then started the App. A separate terminal test on the prepared host used one `forj deploy` command and two answers, an SSH host and an empty domain. It saved `deploy.yaml` and printed the private SSH tunnel. A wrong project name at the `down` prompt canceled the operation and the App stayed healthy.
 - **Shared ingress.** GoForj Ingress v0.3.0 served two Projects during replacement, failure and recovery. The multi-App runs verified 1,896 and 1,620 HTTPS responses per Project. After the traffic check, the fixture routed Shop to a temporary listener on port 3100. Status reported `wrong-port`. Rolling back with a private Compose override restored service on port 3000 and the expected HTTPS response. Withdrawing one route left the other Project running in its original container. The fixture uses an isolated ACME issuer and validates TLS with its root certificate.
@@ -47,7 +48,7 @@ Run from the framework root. The live tests need a disposable Docker daemon. Set
 
 ```sh
 go test -race -count=1 ./cli ./internal/compose ./internal/deploy/... ./internal/provision/...
-go test -race -count=1 ./internal/deploy -run '^Test(DeploymentInterrupt|DeploymentHostLock|CanceledHostRecovery)$'
+go test -race -count=1 ./internal/deploy -run '^Test(DeploymentInterrupt|DeploymentHostLock|CanceledHostRecovery|InterruptedMigration|PendingMigrationRetry)$'
 go test -v ./internal/deploy/hoststate -run '^Test(Get|Put)AllCalls$' -count=1
 go test -tags=integration ./internal/deploy -run '^TestDeploymentRender(FromSource|TemplCrossCompilation)$' -count=1
 go test ./internal/deploy ./internal/generate -run '^Test(ProductionDatabase|RevisionDatabaseDrivers|ProjectDatabaseDrivers)' -count=1
