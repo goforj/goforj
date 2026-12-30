@@ -26,6 +26,8 @@ func (q PostQuery) Titled(title string) PostQuery {
 
 With GoForj ORM v0.4.1 or later, if only `*Code` implements both `sql.Scanner` and `driver.Valuer`, pass decoded keys to filters and `orm.Constraint.Value`. For example, if `Value` adds the prefix `stored-`, use `Code("a")` to match `stored-a`. In `Where` or a policy constraint, pass the plain string `"stored-a"` if you already encoded it. The ORM encodes `Code("stored-a")` as `"stored-stored-a"`, which can match a different row.
 
+For PostgreSQL counts, keep typed Boolean filters such as `p.Published.Eq(flag)`. Check `internal/resources/database/connections_gen.go` for the `goforj.dev/orm/plugins/pgx` import. With that adapter, PostgreSQL logs can show `TRUE` or `FALSE` for repeated counts. An ORM logger keeps values bound. Generated Projects with the Metrics component install one for database metrics and query traces. If the value must stay bound, use the session returned by `db.WithoutAutomaticStatementReuse()`. Leave the generated registration intact.
+
 ## Store a field as JSON, compressed data, or ciphertext
 
 Check `go list -m goforj.dev goforj.dev/orm` in the Project. Native field storage needs ORM v0.7.0 or later and a framework maker that runs ormgen v0.5.0 or later. Refreshing Atlas alone does not update either dependency.

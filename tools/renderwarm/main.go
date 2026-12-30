@@ -75,6 +75,7 @@ import (
 	_ "goforj.dev/notification/driver/webhook"
 	_ "goforj.dev/openapiui"
 	_ "goforj.dev/orm"
+	_ "goforj.dev/orm/plugins/pgx"
 	_ "goforj.dev/otlp"
 	_ "goforj.dev/project/resource"
 	_ "goforj.dev/queue"

@@ -226,6 +226,15 @@ func discoverDBDrivers(input generationInput, names []string) (dbDriverPlan, err
 			compiled[canonicalDBDriver(active.driver)] = struct{}{}
 		}
 	}
+	manifest, err := readGenerationModule(input.projectDir)
+	if err != nil {
+		return dbDriverPlan{}, err
+	}
+	if pg, ok := drivers["postgres"]; ok && manifest != nil &&
+		(manifest.replacement("goforj.dev/orm") != nil || manifest.replacement("github.com/jackc/pgx/v5") != nil) {
+		pg.ImportPath = "github.com/jackc/pgx/v5/stdlib"
+		drivers["postgres"] = pg
+	}
 	out := make([]dbDriverSpec, 0, len(drivers))
 	for _, driver := range drivers {
 		out = append(out, driver)
@@ -262,7 +271,7 @@ func recordDBDriver(drivers map[string]dbDriverSpec, driver string) bool {
 	case "postgres", "postgresql":
 		drivers["postgres"] = dbDriverSpec{
 			Alias:       "stdlib",
-			ImportPath:  "github.com/jackc/pgx/v5/stdlib",
+			ImportPath:  pgxAdapter,
 			SwitchCases: []string{"postgres", "postgresql"},
 			Constructor: `"pgx"`,
 		}

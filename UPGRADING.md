@@ -4,6 +4,20 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 When a release moves generated code into a framework package, remove each stock local copy as part of the upgrade. Follow the [component migration guides](docs/upgrades/) at the target tag to identify the old files, switch App-owned callers, and rerender. Keep any adapters the guide identifies. If a copy has custom behavior, port it and its tests first, or document the specific reason it must stay.
 
+## Database driver updates
+
+Run `forj generate --db` with the upgraded CLI to refresh database imports and their module requirements. This also picks up GoForj SQLite v1.0.1 in Projects that already import the driver. A normal `forj build` can leave existing pins in place when generated imports are unchanged.
+
+### PostgreSQL Boolean counts
+
+When a Project builds with PostgreSQL support, the generated driver registration now imports `goforj.dev/orm/plugins/pgx`. Keep using typed filters such as `p.Published.Eq(flag)`. Check `internal/resources/database/connections_gen.go` after `forj build`. Projects with an active replacement for the ORM or pgx in `go.mod` keep the standard pgx registration.
+
+The adapter applies to eligible pgx pools in the process. The first count binds the value. For repeated counts with one Boolean equality, PostgreSQL can plan separately for `TRUE` and `FALSE`. Database logs can show these values. To keep values bound, use the session returned by `db.WithoutAutomaticStatementReuse()`. Writes and transactions keep their usual bindings.
+
+Sessions with an ORM logger also keep values bound. Generated Projects with the Metrics component attach a logger for database metrics and query traces, even when console query logging is off.
+
+The adapter can retain up to 12 prepared statements per physical connection. See [Boolean counts with pgx](https://github.com/goforj/orm/blob/v0.14.0/SESSIONS.md#count-boolean-values-with-pgx) for the statement limits and driver checks.
+
 ## Authentication in new Projects
 
 New Projects use `github.com/goforj/auth/authapp`. Applications with `internal/auth/service.go` keep their local implementation and wiring on render. Leave it in place until you have tested the migration on a copy of your database.

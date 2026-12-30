@@ -28,6 +28,7 @@ module_for_import() {
     go.opentelemetry.io/otel/sdk/*) echo "go.opentelemetry.io/otel/sdk" ;;
     go.opentelemetry.io/proto/otlp/*) echo "go.opentelemetry.io/proto/otlp" ;;
     charm.land/lipgloss/v2/*) echo "charm.land/lipgloss/v2" ;;
+    goforj.dev/orm/plugins/pgx) echo "goforj.dev/orm/plugins/pgx" ;;
     goforj.dev/search/driver/blevesearch) echo "goforj.dev/search/driver/blevesearch" ;;
     goforj.dev/search/*) echo "goforj.dev/search" ;;
     goforj.dev/events/eventscore) echo "goforj.dev/events/eventscore" ;;
@@ -167,7 +168,8 @@ override_version_for_module() {
     github.com/goforj/auth/authapp) echo "v0.0.0-20261222224623-8bbeaf589874" ;;
     github.com/goforj/authz) echo "v0.3.1" ;;
     github.com/goforj/authz/rbac/ormrbac) echo "v0.1.0" ;;
-    goforj.dev/orm) echo "v0.10.3" ;;
+    goforj.dev/orm) echo "v0.14.0" ;;
+    goforj.dev/orm/plugins/pgx) echo "v0.1.0" ;;
     goforj.dev/feature) echo "v0.3.0" ;;
     goforj.dev/notification) echo "v0.2.1" ;;
     goforj.dev/search|goforj.dev/search/driver/blevesearch) echo "v0.3.0" ;;
@@ -286,9 +288,9 @@ done < "$go_files_file"
       }
     ' "$path"
   done < "$go_files_file" | grep -v '/internal/'
-  # The database generator selects the SQLite driver outside the embedded templates.
+  # The database generator selects SQL drivers outside the embedded templates.
   echo "goforj.dev/sqlite"
-  echo "github.com/jackc/pgx/v5/stdlib"
+  echo "goforj.dev/orm/plugins/pgx"
   echo "github.com/go-sql-driver/mysql"
   # Feature managers are generated from Go source templates outside the .tmpl inventory.
   echo "goforj.dev/feature"

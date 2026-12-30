@@ -140,6 +140,9 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		{module: "github.com/goforj/authz", version: "v0.3.1"},
 		{module: "github.com/goforj/authz/rbac/ormrbac", version: "v0.1.0"},
 		{module: "goforj.dev/metrics", version: "v0.3.0"},
+		{module: "goforj.dev/orm", version: "v0.14.0"},
+		{module: "goforj.dev/orm/plugins/pgx", version: "v0.1.0"},
+		{module: "goforj.dev/sqlite", version: "v1.0.1"},
 		{module: "goforj.dev/search", version: "v0.3.0"},
 		{module: "goforj.dev/search/driver/blevesearch", version: "v0.3.0"},
 		{module: "goforj.dev/cache", version: "v0.10.2"},
@@ -333,7 +336,7 @@ func TestIsDownloadedFramework(t *testing.T) {
 // TestDatabaseRendersPinORM prevents tidy from searching the parent framework for a nested module.
 func TestDatabaseRendersPinORM(t *testing.T) {
 	for _, components := range []project.Components{{DatabaseSQLite: true}, {DatabaseMySQL: true}, {DatabasePostgres: true}, {DemoApp: true}} {
-		if !slices.Contains(SyncCoreLibraries(components), "goforj.dev/orm@v0.10.3") {
+		if !slices.Contains(SyncCoreLibraries(components), "goforj.dev/orm@v0.14.0") {
 			t.Errorf("missing native ORM requirement before tidy for %+v", components)
 		}
 	}

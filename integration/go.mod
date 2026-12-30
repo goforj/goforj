@@ -15,7 +15,7 @@ require (
 	github.com/pkg/sftp v1.13.13
 	github.com/testcontainers/testcontainers-go v0.45.0
 	goforj.dev v0.0.0
-	goforj.dev/sqlite v1.0.0
+	goforj.dev/sqlite v1.0.1
 	golang.org/x/crypto v0.62.0
 )
 

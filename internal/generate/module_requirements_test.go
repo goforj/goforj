@@ -520,3 +520,66 @@ func TestGenerationRetrySaveError(t *testing.T) {
 		t.Fatalf("expected both failures, got %v", err)
 	}
 }
+
+// TestDatabasePluginPinsBeforeTidy protects existing Projects upgrading from the standalone pgx stdlib import.
+func TestDatabasePluginPinsBeforeTidy(t *testing.T) {
+	for _, command := range []bool{false, true} {
+		root := t.TempDir()
+		writeModuleRequirementsFixture(t, root, map[string]string{
+			"go.mod":                "module example.com/database\n\ngo 1.27.0\n\nrequire goforj.dev/orm v0.10.3\n",
+			".goforj.yml":           "project_name: Database\nmodule_name: example.com/database\nrender:\n  components: [cli, database_postgres]\n",
+			".env":                  "DB_DRIVER=postgres\nDB_ANALYTICS_DRIVER=postgresql\n",
+			DatabaseConnectionsPath: "package database\nimport _ \"github.com/jackc/pgx/v5/stdlib\"\n",
+		})
+		called := false
+		tidy := func(string) error {
+			called = true
+			versions := moduleRequirementsFixtureVersions(readModuleRequirementsFixture(t, root))
+			if versions["goforj.dev/orm"] != "v0.14.0" || versions["goforj.dev/orm/plugins/pgx"] != "v0.1.0" {
+				t.Fatalf("tidy saw unpinned PostgreSQL runtime: %v", versions)
+			}
+			return nil
+		}
+		if command {
+			restore := useGenerationTestRoot(t, root)
+			err := (&Cmd{DB: true}).run(tidy)
+			restore()
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else if _, err := generateProjectFiles(root, GenerationSelection{Database: true}, tidy); err != nil {
+			t.Fatal(err)
+		}
+		if !called {
+			t.Fatal("dependency refresh skipped after upgrading PostgreSQL import")
+		}
+	}
+}
+
+// TestPGXAdapterReplacementScope limits conflicts to version-specific forks that tidy could bypass.
+func TestPGXAdapterReplacementScope(t *testing.T) {
+	const base = "module example.org/app\n\ngo 1.27.0\nrequire goforj.dev/orm/plugins/pgx v0.1.0\n"
+	const old = "require goforj.dev/orm v0.10.3\n"
+	const fork = "replace goforj.dev/orm v0.10.3 => ../fork\n"
+	const all = "replace goforj.dev/orm => ../all\n"
+	for _, tc := range []struct {
+		name, directives string
+		conflict         bool
+	}{
+		{"unversioned", old + all, false},
+		{"adapter fork", old + fork + "replace goforj.dev/orm/plugins/pgx => ../plugin\n", false},
+		{"inactive version", "require goforj.dev/orm v0.14.0\n" + fork, false},
+		{"missing requirement", fork, false},
+		{"at minimum", "require goforj.dev/orm v0.14.0\nreplace goforj.dev/orm v0.14.0 => ../fork\n", false},
+		{"specific overrides wildcard", old + all + fork, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeModuleRequirementsFixture(t, dir, map[string]string{"go.mod": base + tc.directives})
+			_, err := readGenerationModule(dir)
+			if (err != nil) != tc.conflict || (err != nil && !strings.Contains(err.Error(), "override the replacement")) {
+				t.Fatalf("conflict = %t, got %v", tc.conflict, err)
+			}
+		})
+	}
+}
