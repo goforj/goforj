@@ -73,7 +73,7 @@ func TestHandoffImages(t *testing.T) {
 		t.Fatalf("rollback lost ownership of the inspected image: %v, cleanup %v", images, tags)
 	}
 	images, tags = migratedHTTPStack().handoffImages(deploymentRelease{Apps: []string{"app"}})
-	if len(tags) != 1 || !slices.Equal(images, []handoffImage{{"migrate_app", tags[0]}, {"app", tags[0]}}) {
+	if len(tags) != 1 || !slices.Equal(images, []handoffImage{{"app", tags[0]}}) {
 		t.Fatalf("migration and App must run the same build: %v, cleanup %v", images, tags)
 	}
 }

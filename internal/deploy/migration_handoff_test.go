@@ -22,6 +22,23 @@ func migratedHTTPStack() deploymentStack {
 	return s
 }
 
+// TestDeploymentSharedMigrationImage prevents parallel builds from producing different images for one App.
+func TestDeploymentSharedMigrationImage(t *testing.T) {
+	s := migratedHTTPStack()
+	app, migration := s.Services["app"], s.Services["migrate_app"]
+	if app["build"] != "./image" || app["image"] != "shop-app" || migration["image"] != app["image"] {
+		t.Fatalf("expected a shared local image, got App %v and migration %v", app, migration)
+	}
+	if _, duplicate := migration["build"]; duplicate {
+		t.Fatal("migration has an independent build")
+	}
+	for _, service := range []map[string]any{app, migration} {
+		if service["platform"] != "linux/amd64" || service["pull_policy"] != "never" {
+			t.Fatalf("service could use another image: %v", service)
+		}
+	}
+}
+
 // TestMigratedHandoffEligibility keeps coupled schemas and background roles on the existing path.
 func TestMigratedHandoffEligibility(t *testing.T) {
 	s := migratedHTTPStack()
@@ -87,8 +104,6 @@ case "$*" in
 "exec forj-ingress ingress drain --domain shop.example.com") step drain;;
 "image tag forj.local/handoff:"*" shop-forj-ports")
  /usr/bin/grep -Fq "\"forj-ports\":{\"image\":\"$3\"" "$ROOT/service";step promote-ports;;
-"image tag forj.local/handoff:"*" shop-migrate_app")
- /usr/bin/grep -Fq "\"image\":\"$3\"" "$ROOT/service";step promote-migration;;
 "image tag forj.local/handoff:"*" shop-app")
  /usr/bin/grep -Fq "\"image\":\"$3\"" "$ROOT/service";step promote;;
 "compose -p shop -f compose.yaml up --detach --wait --no-build --no-deps $RUNTIME")
@@ -104,13 +119,13 @@ case "$*" in
 esac`
 	const prep = "list find build migrate inspect wait "
 	const ready = prep + "candidate find ready "
-	const complete = ready + "switch drain promote-migration promote activate publish drain stop remove untag"
+	const complete = ready + "switch drain promote activate publish drain stop remove untag"
 	for _, tc := range []struct {
 		name, fail, steps string
 		restore           bool
 	}{
 		{"success", "", complete, false},
-		{"managed database and ports", "", strings.Replace(complete, "promote-migration", "promote-ports promote-migration", 1), false},
+		{"managed database and ports", "", strings.Replace(complete, "promote", "promote-ports promote", 1), false},
 		{"build", "build", "list find build untag", true},
 		{"connection added during route lookup", "edit-find", "list find", true},
 		{"production file removed during route lookup", "missing-env", "list find", true},
@@ -120,8 +135,8 @@ esac`
 		{"migration", "schema", prep + "logs untag", true},
 		{"start candidate", "candidate", prep + "candidate untag", true},
 		{"unhealthy", "ready", ready + "state stop remove untag", true},
-		{"promotion", "promote-migration", ready + "switch drain promote-migration recover untag", true},
-		{"activation", "activate", ready + "switch drain promote-migration promote activate recover untag", false},
+		{"promotion", "promote", ready + "switch drain promote recover untag", true},
+		{"activation", "activate", ready + "switch drain promote activate recover untag", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()

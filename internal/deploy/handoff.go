@@ -191,9 +191,6 @@ func (s deploymentStack) handoffImages(next deploymentRelease) ([]handoffImage, 
 			tags = append(tags, tag)
 		}
 	}
-	for _, service := range s.Migrations {
-		images = append(images, handoffImage{service, app})
-	}
 	return append(images, handoffImage{project.DefaultAppName, app}), tags
 }
 
@@ -374,10 +371,18 @@ func (s deploymentStack) handoffCommand(ctx context.Context, args []string, imag
 	services := s.handoffInputs.Overrides
 	if len(images) > 0 {
 		services = make(map[string]map[string]any)
+		useImage := func(service, tag string) {
+			spec := map[string]any{"image": tag, "pull_policy": "never"}
+			maps.Copy(spec, s.handoffInputs.Overrides[service])
+			services[service] = spec
+		}
 		for _, image := range images {
-			spec := map[string]any{"image": image.tag, "pull_policy": "never"}
-			maps.Copy(spec, s.handoffInputs.Overrides[image.service])
-			services[image.service] = spec
+			useImage(image.service, image.tag)
+			if image.service == project.DefaultAppName {
+				for _, service := range s.Migrations {
+					useImage(service, image.tag)
+				}
+			}
 		}
 	}
 	if len(services) > 0 {

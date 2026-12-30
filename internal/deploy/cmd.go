@@ -665,13 +665,17 @@ func (p deploymentPlan) render() error {
 	return nil
 }
 
-// setImage keeps migrations and the long-running service on the same binary and platform.
+// setImage gives each App one build so its migration runs the exact image that will serve traffic.
 func (s *deploymentStack) setImage(name, image, arch string) {
-	for _, service := range []string{name, "migrate_" + name} {
-		if spec, ok := s.Services[service]; ok {
-			spec["build"] = image
-			spec["platform"] = "linux/" + arch
-		}
+	app := s.Services[name]
+	app["build"] = image
+	app["platform"] = "linux/" + arch
+	if migration, ok := s.Services["migrate_"+name]; ok {
+		app["image"] = s.Name + "-" + name
+		app["pull_policy"] = "never"
+		migration["image"] = app["image"]
+		migration["platform"] = app["platform"]
+		migration["pull_policy"] = "never"
 	}
 }
 
