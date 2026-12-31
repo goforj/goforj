@@ -392,6 +392,144 @@ func TestCleanupUnconfirmed(t *testing.T) {
 	}
 }
 
+// TestInterruptedUploadCleanup forces shell termination before upload traps can
+// run, then checks the next locked writer can reclaim space without losing data.
+func TestInterruptedUploadCleanup(t *testing.T) {
+	shell, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("requires a POSIX shell")
+	}
+	for _, upload := range []struct {
+		name, script, ingest, temporary string
+	}{
+		{"state", stateWriteScript, `dd iflag=fullblock of="$tmp.data" bs=65536 count=$((size / 65536 + 1)) 2>/dev/null`, "$tmp.data"},
+		{"blob", blobWriteScript, `dd iflag=fullblock of="$tmp" bs=65536 count=131073 2>/dev/null`, "$tmp"},
+	} {
+		t.Run(upload.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "blobs"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			committed := []string{"state.json", "blobs/" + strings.Repeat("a", 64)}
+			unknown := []string{".state.notes", ".state.12345", ".state.1234567", ".state.12345!", ".state.123456.backup", "blobs/.blob.notes", "blobs/.blob.1234567", "blobs/.blob.12345!"}
+			for _, name := range append(committed, unknown...) {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte("preserved"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, name := range []string{".state.LINK12", "blobs/.blob.LINK12"} {
+				if err := os.Symlink(filepath.Join(dir, "state.json"), filepath.Join(dir, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Mkdir(filepath.Join(dir, ".state.DIR123"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			// A shell builtin barrier makes the forced kill deterministic on
+			// platforms without Alpine's dd flags and leaves no child process.
+			ingest := `printf partial > "` + upload.temporary + `"
+printf ready
+IFS= read -r barrier`
+			script := strings.Replace(upload.script, upload.ingest, ingest, 1)
+			if script == upload.script {
+				t.Fatal("upload ingestion barrier was not installed")
+			}
+			script = strings.ReplaceAll(abandonedUploadCleanupScript+script, "/state", filepath.ToSlash(dir))
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			input, writer := io.Pipe()
+			defer input.Close()
+			defer writer.Close()
+			ready := make(chan struct{})
+			cmd := exec.CommandContext(ctx, shell, "-eu", "-c", script, "test", strings.Repeat("b", 64), "100")
+			cmd.Stdin = io.MultiReader(strings.NewReader("100 "+strings.Repeat("b", 64)+"\n"), input)
+			cmd.Stdout = signalWriter{ready: ready}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-ready:
+			case <-time.After(5 * time.Second):
+				cancel()
+				writer.Close()
+				_ = cmd.Wait()
+				t.Fatal("upload did not reach interruption barrier")
+			}
+			cancel()
+			writer.Close()
+			if err := cmd.Wait(); err == nil {
+				t.Fatal("interrupted writer succeeded")
+			}
+			patterns := []string{".state.??????", ".state.??????.data", "blobs/.blob.??????"}
+			var abandoned []string
+			for _, pattern := range patterns {
+				paths, err := filepath.Glob(filepath.Join(dir, pattern))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, path := range paths {
+					info, err := os.Lstat(path)
+					if err == nil && info.Mode().IsRegular() && strings.HasPrefix(filepath.Base(path), "."+upload.name+".") && !strings.Contains(filepath.Base(path), "!") {
+						abandoned = append(abandoned, path)
+					}
+				}
+			}
+			want := 1
+			if upload.name == "state" {
+				want = 2
+			}
+			if len(abandoned) != want {
+				t.Fatalf("forced termination left %d scratch files, want %d", len(abandoned), want)
+			}
+			cleanup := strings.ReplaceAll(abandonedUploadCleanupScript, "/state", filepath.ToSlash(dir))
+			if output, err := exec.CommandContext(t.Context(), shell, "-eu", "-c", cleanup).CombinedOutput(); err != nil {
+				t.Fatalf("reclaim abandoned upload: %v: %s", err, output)
+			}
+			for _, path := range abandoned {
+				if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("abandoned file remains: %s: %v", path, err)
+				}
+			}
+			for _, name := range append(committed, unknown...) {
+				data, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil || string(data) != "preserved" {
+					t.Errorf("changed retained file %s: %v", name, err)
+				}
+			}
+			for _, name := range []string{".state.LINK12", "blobs/.blob.LINK12", ".state.DIR123"} {
+				if _, err := os.Lstat(filepath.Join(dir, name)); err != nil {
+					t.Errorf("changed unknown file %s: %v", name, err)
+				}
+			}
+		})
+	}
+}
+
+// TestUploadCleanupRejectsLinkedDirectory prevents scratch cleanup from following
+// a directory link into files outside the deployment state volume.
+func TestUploadCleanupRejectsLinkedDirectory(t *testing.T) {
+	shell, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("requires a POSIX shell")
+	}
+	dir, outside := t.TempDir(), t.TempDir()
+	path := filepath.Join(outside, ".blob.123456")
+	if err := os.WriteFile(path, []byte("preserved"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "blobs")); err != nil {
+		t.Fatal(err)
+	}
+	script := strings.ReplaceAll(abandonedUploadCleanupScript, "/state", filepath.ToSlash(dir))
+	if err := exec.CommandContext(t.Context(), shell, "-eu", "-c", script).Run(); err == nil {
+		t.Fatal("accepted linked blob directory")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "preserved" {
+		t.Fatal("cleanup followed directory link", err)
+	}
+}
+
 // TestDigestLoop requires the final newline so short Docker streams fail closed.
 func TestDigestLoop(t *testing.T) {
 	shell, err := exec.LookPath("sh")
@@ -415,6 +553,7 @@ func TestPutAllCalls(t *testing.T) {
 			log := filepath.Join(dir, "calls")
 			t.Setenv("HOSTSTATE_TEST_CALLS", log)
 			t.Setenv("HOSTSTATE_TEST_MISSING", fmt.Sprint(missing))
+			t.Setenv("HOSTSTATE_TEST_PREFIX", "umask 077\n"+abandonedUploadCleanupScript)
 			script := `#!/bin/sh
 printf '%s %s\n' "$1" "$2" >> "$HOSTSTATE_TEST_CALLS"
 case "$1 $2" in
@@ -423,7 +562,11 @@ case "$1 $2" in
   if [ "$i" -lt "$HOSTSTATE_TEST_MISSING" ]; then printf '%s\n' "$digest"; fi
   i=$((i+1))
  done ;;
- 'create --pull=missing') printf '%064d\n' 1 ;;
+ 'create --pull=missing')
+  while [ "$1" != '-c' ]; do shift; done
+  shift
+  case "$1" in "$HOSTSTATE_TEST_PREFIX"*) ;; *) exit 1;; esac
+  printf '%064d\n' 1 ;;
  'start --attach') cat >/dev/null ;;
  'rm --force') exit 0 ;;
  *) exit 1 ;;

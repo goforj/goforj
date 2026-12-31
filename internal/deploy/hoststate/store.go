@@ -94,6 +94,8 @@ func (s Store) runHelper(ctx context.Context, readonly bool, input io.Reader, ou
 	mount := "type=volume,src=forj-deploy-state-" + s.Project + ",dst=/state"
 	if readonly {
 		mount += ",readonly"
+	} else {
+		script = abandonedUploadCleanupScript + script
 	}
 
 	// Creation must finish before cancellation can trigger cleanup: otherwise a
@@ -144,6 +146,27 @@ func (s Store) runHelper(ctx context.Context, readonly bool, input io.Reader, ou
 	}
 	return nil
 }
+
+// abandonedUploadCleanupScript reclaims only upload scratch files while the host
+// lock excludes writers. A preceding helper must be confirmed gone before that
+// lock is released, so cleanup also covers forced termination without a trap.
+// Run before allocating new files so an interrupted upload cannot exhaust space
+// needed for its replacement. Unknown files and symlinks remain untouched.
+const abandonedUploadCleanupScript = `for p in /state/.state.?????? /state/.state.??????.data; do
+ name=${p##*/}
+ suffix=${name#.state.}
+ suffix=${suffix%.data}
+ case "$suffix" in *[!a-zA-Z0-9]*) continue;; esac
+ if [ ! -L "$p" ] && [ -f "$p" ]; then rm -f "$p"; fi
+done
+test ! -L /state/blobs
+for p in /state/blobs/.blob.??????; do
+ name=${p##*/}
+ suffix=${name#.blob.}
+ case "$suffix" in *[!a-zA-Z0-9]*) continue;; esac
+ if [ ! -L "$p" ] && [ -f "$p" ]; then rm -f "$p"; fi
+done
+`
 
 // removeHelper confirms the exact helper is gone before its caller can unlock.
 func (s Store) removeHelper(ctx context.Context, id string) error {
@@ -298,7 +321,12 @@ func (s Store) putMissing(ctx context.Context, digest, path string) error {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxBlob {
 		return errors.New("invalid deployment blob file")
 	}
-	return s.helper(ctx, io.LimitReader(file, maxBlob+1), nil, `chmod 700 /state
+	return s.helper(ctx, io.LimitReader(file, maxBlob+1), nil, blobWriteScript, digest, strconv.FormatInt(info.Size(), 10))
+}
+
+// blobWriteScript publishes a complete verified blob without replacing committed
+// content until the stream has passed its size and digest checks.
+const blobWriteScript = `chmod 700 /state
 test ! -L /state/blobs
 mkdir -p /state/blobs
 chmod 700 /state/blobs
@@ -311,8 +339,7 @@ test "$(sha256sum "$tmp" | cut -d ' ' -f 1)" = "$1"
 chmod 600 "$tmp"
 sync "$tmp"
 mv -f "$tmp" /state/blobs/$1
-sync /state/blobs`, digest, strconv.FormatInt(info.Size(), 10))
-}
+sync /state/blobs`
 
 // boundedWriter limits host output before it can fill the local filesystem.
 type boundedWriter struct {
@@ -330,7 +357,7 @@ func (w *boundedWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// Prune removes only canonical blob files absent from the caller's retained set.
+// Prune reclaims abandoned uploads and canonical blobs absent from the retained set.
 func (s Store) Prune(ctx context.Context, keep []string) error {
 	for _, digest := range keep {
 		if !blobDigest.MatchString(digest) {
