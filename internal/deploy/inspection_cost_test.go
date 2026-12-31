@@ -60,3 +60,34 @@ func BenchmarkInspectionCommand(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkReleaseInspection includes validation on each command. It measures
+// parsing and local preparation, excluding Docker startup and SSH latency.
+func BenchmarkReleaseInspection(b *testing.B) {
+	for _, operation := range []string{"status", "runtime"} {
+		b.Run(operation, func(b *testing.B) {
+			saved := fixtureHTTPRecord()
+			target := destination{project: saved.Project, name: saved.Target, module: saved.Module}
+			b.ReportAllocs()
+			for b.Loop() {
+				record := saved
+				if err := record.validate(target, saved.Daemon); err != nil {
+					b.Fatal(err)
+				}
+				active := record.History.Active
+				switch operation {
+				case "status":
+					var status deploymentStatus
+					status.resolveAccess(b.Context(), "", active)
+					if status.noHTTP {
+						b.Fatal("lost HTTP endpoint")
+					}
+				case "runtime":
+					if _, err := active.composeBinding(""); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
+	}
+}

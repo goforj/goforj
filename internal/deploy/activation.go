@@ -9,8 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-
-	"goforj.dev/internal/compose"
 )
 
 // releaseActivation carries controller-only choices through migration and
@@ -51,7 +49,7 @@ func runOnHost(host string, verbose bool) releaseRunner {
 // composeBinding pins generated settings and migration diagnostics to the
 // requested release, even when recovery starts in another checkout.
 func (r deploymentRelease) composeBinding(host string) (composeDeployment, error) {
-	binding, err := compose.ParseBinding([]byte(r.Binding))
+	binding, err := r.parsedBinding()
 	if err != nil {
 		return composeDeployment{}, err
 	}

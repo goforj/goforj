@@ -1,6 +1,8 @@
 package deploy
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -18,6 +20,14 @@ func fixtureHostRecord() hostRecord {
 		History: deploymentHistory{Active: r}, Environment: []byte("KEY=value"),
 		Artifacts: map[string]artifact{"image-" + digest: {Binary: digest, Dockerfile: "FROM scratch"}},
 	}
+}
+
+// fixtureHTTPRecord adds a routable App to the host fixture without Docker or SSH.
+func fixtureHTTPRecord() hostRecord {
+	s := fixtureHostRecord()
+	build := strings.Repeat("a", 64)
+	s.History.Active.Manifest = deploymentHeader + "name: shop\nservices:\n  app:\n    build: ./image-" + build + "\n    labels:\n      dev.goforj.build: " + build + "\n    environment: {API_HTTP_PORT: '3000'}\n"
+	return s
 }
 
 // TestHostRecordValidation rejects corrupt or redirected host state before it can choose local paths or a daemon.
@@ -150,5 +160,57 @@ func TestHostRecordDependencies(t *testing.T) {
 	state.Files["operator.env"] = overrideFile{Data: []byte("VALUE=changed")}
 	if first == settingsDigest(state.Environment, state.Override, state.Files) {
 		t.Fatal("changed dependency kept the original settings identity")
+	}
+}
+
+// TestReleaseViewIsolation verifies that status and mutation commands can
+// share parsed files without changing saved state or each other's inputs.
+func TestReleaseViewIsolation(t *testing.T) {
+	record := fixtureHTTPRecord()
+	record.History.Active.Binding += "migrations: [migrate_app]\n"
+	before, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := destination{project: record.Project, name: record.Target, module: record.Module}
+	if err := record.validate(d, record.Daemon); err != nil {
+		t.Fatal(err)
+	}
+	r := record.History.Active
+	if r.view == nil {
+		t.Fatal("validated release lacks a parsed view")
+	}
+	first, err := r.composeBinding("one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Files[0] = "one.yaml"
+	first.Migrations[0] = "one"
+	delete(first.Apps, "app")
+	second, err := r.parsedBinding()
+	if err != nil || second.Host != "" || second.Files[0] != "compose.yaml" || second.Migrations[0] != "migrate_app" || second.Apps["app"].Binary != "/app" {
+		t.Fatalf("shared binding was modified: %+v, %v", second, err)
+	}
+	stack, err := r.ingressStack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stack.Services["app"]["environment"].(map[string]string)["API_HTTP_PORT"] = "4000"
+	manifest, err := r.parsedManifest()
+	if err != nil || manifest.Services["app"].Environment["API_HTTP_PORT"] != "3000" {
+		t.Fatal("routing edits changed the saved release")
+	}
+	after, err := json.Marshal(record)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("loading a release changed its wire format: %v", err)
+	}
+
+	r.Binding = "bad: ["
+	r.Manifest = "services: ["
+	if _, err := r.parsedBinding(); err == nil {
+		t.Fatal("trusted stale binding after replacing its source")
+	}
+	if _, err := r.parsedManifest(); err == nil {
+		t.Fatal("trusted stale manifest after replacing its source")
 	}
 }

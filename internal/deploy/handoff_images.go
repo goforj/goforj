@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"goforj.dev/project"
-	"gopkg.in/yaml.v3"
 )
 
 // reusesRollbackImages distinguishes a verified set of retained images from
@@ -156,8 +155,8 @@ func removeHandoffImages(ctx context.Context, args []string, images []serviceIma
 
 // promoteHandoff makes each checked image available to Compose without another build.
 func (r deploymentRelease) promoteHandoff(ctx context.Context, args []string, images []serviceImage) error {
-	var manifest releaseManifest
-	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+	manifest, err := r.parsedManifest()
+	if err != nil {
 		return fmt.Errorf("read release image names: %w", err)
 	}
 	for _, image := range images {

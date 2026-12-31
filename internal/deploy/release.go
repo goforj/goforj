@@ -13,11 +13,13 @@ import (
 	"strings"
 
 	"goforj.dev/internal/atomicfile"
+	"goforj.dev/internal/compose"
 	"gopkg.in/yaml.v3"
 )
 
 // deploymentRelease stores generated descriptors only. The host record holds private settings separately.
 type deploymentRelease struct {
+	view           *releaseView
 	work           *releaseWork
 	artifactLabels map[string]string // Saved build label to expected image artifact.
 	imageTags      []string          // Only private references generated for this release may be retired.
@@ -52,6 +54,40 @@ type releaseManifest struct {
 		Labels      map[string]string
 		Environment map[string]string
 	}
+}
+
+// releaseView belongs to one verified host read. It is never serialized or
+// shared across commands. The original text ties each decoded file to its
+// contents even if recovery replaces a descriptor on a copy of the release.
+type releaseView struct {
+	manifestText string
+	bindingText  string
+	manifest     releaseManifest
+	binding      compose.Binding
+}
+
+// parsedManifest shares read-only service definitions across status, routing
+// and image checks. New releases and portable bundles can arrive without a view.
+func (r deploymentRelease) parsedManifest() (releaseManifest, error) {
+	if r.view != nil && r.view.manifestText == r.Manifest {
+		return r.view.manifest, nil
+	}
+	var manifest releaseManifest
+	err := yaml.Unmarshal([]byte(r.Manifest), &manifest)
+	return manifest, err
+}
+
+// parsedBinding keeps workspace paths and command-specific edits private to
+// the caller. Otherwise a second operation could prefix an already bound path.
+func (r deploymentRelease) parsedBinding() (compose.Binding, error) {
+	if r.view == nil || r.view.bindingText != r.Binding {
+		return compose.ParseBinding([]byte(r.Binding))
+	}
+	b := r.view.binding
+	b.Files = slices.Clone(b.Files)
+	b.Migrations = slices.Clone(b.Migrations)
+	b.Apps = maps.Clone(b.Apps)
+	return b, nil
 }
 
 // inputs fingerprints the files that Compose will consume, including the
@@ -253,8 +289,8 @@ func (r deploymentRelease) checkBuildFiles() error {
 	if _, err := os.Stat(filepath.Join(r.work.directory(), "compose.override.yaml")); !os.IsNotExist(err) {
 		return err
 	}
-	var manifest releaseManifest
-	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+	manifest, err := r.parsedManifest()
+	if err != nil {
 		return fmt.Errorf("read saved Compose manifest: %w", err)
 	}
 	for _, app := range r.runtimeServices() {

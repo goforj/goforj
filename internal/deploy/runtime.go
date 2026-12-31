@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 
-	"goforj.dev/internal/compose"
 	"gopkg.in/yaml.v3"
 )
 
@@ -55,7 +54,7 @@ func (h *hostDeployment) runtime(ctx context.Context, d selectedDeployment, out 
 		}
 		r = h.record.Pending.Release
 	}
-	binding, err := compose.ParseBinding([]byte(r.Binding))
+	binding, err := r.parsedBinding()
 	if err != nil {
 		return nil, err
 	}

@@ -6,7 +6,6 @@ import (
 
 	"goforj.dev/internal/compose"
 	"goforj.dev/internal/deploy/hoststate"
-	"gopkg.in/yaml.v3"
 )
 
 // checkArtifacts checks the normal recovery path in one remote call. An
@@ -27,8 +26,8 @@ func (h *hostDeployment) checkRetainedArtifacts(ctx context.Context, r deploymen
 	if ctx.Err() != nil || errors.Is(blobErr, hoststate.ErrCleanupUnconfirmed) {
 		return blobErr
 	}
-	var manifest releaseManifest
-	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+	manifest, err := r.parsedManifest()
+	if err != nil {
 		return blobErr
 	}
 	images := r.managedImages(manifest, h.record.Artifacts)

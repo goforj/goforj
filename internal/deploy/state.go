@@ -168,9 +168,14 @@ func (s *hostRecord) validate(d destination, daemon string) error {
 		if err := (composeDeployment{Binding: b}).validate(); err != nil {
 			return err
 		}
-		if err := r.bindImages(s.Artifacts, proofs); err != nil {
+		manifest, err := r.parsedManifest()
+		if err != nil {
+			return fmt.Errorf("read saved build references: %w", err)
+		}
+		if err := r.bindImages(manifest, s.Artifacts, proofs); err != nil {
 			return err
 		}
+		r.view = &releaseView{manifestText: r.Manifest, bindingText: r.Binding, manifest: manifest, binding: b}
 	}
 	return nil
 }
@@ -247,7 +252,7 @@ func (h *hostDeployment) checkLockedState(ctx context.Context) error {
 		if !saved.release.Migrates {
 			continue
 		}
-		b, err := compose.ParseBinding([]byte(saved.release.Binding))
+		b, err := saved.release.parsedBinding()
 		if err != nil {
 			return fmt.Errorf("read %s migration services: %w", saved.name, err)
 		}

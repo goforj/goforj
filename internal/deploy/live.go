@@ -166,7 +166,11 @@ func (r deploymentRelease) verifyServices(services []serviceStatus) error {
 	// A partial down may have removed some services. Check every surviving replica
 	// against the saved manifest without weakening the full-set check for rollback.
 	if state == "incomplete" && r.ID != "" {
-		if err := checkServiceBuilds([]byte(r.Manifest), services); err != nil {
+		manifest, err := r.parsedManifest()
+		if err != nil {
+			return fmt.Errorf("read deployment service labels: %w", err)
+		}
+		if err := manifest.checkServiceBuilds(services); err != nil {
 			return fmt.Errorf("%w. Check %s", err, deploymentCommand(r.target, "deploy:status"))
 		}
 		return nil
@@ -225,6 +229,11 @@ func checkServiceBuilds(raw []byte, services []serviceStatus) error {
 	if err := yaml.Unmarshal(raw, &manifest); err != nil {
 		return fmt.Errorf("read deployment service labels: %w", err)
 	}
+	return manifest.checkServiceBuilds(services)
+}
+
+// checkServiceBuilds enforces the same label checks for a host release and a portable bundle.
+func (manifest releaseManifest) checkServiceBuilds(services []serviceStatus) error {
 	for _, service := range services {
 		if service.State == "missing" {
 			continue
@@ -302,8 +311,12 @@ func (h deploymentHistory) verifyLiveRollback(id, state string, pending bool, se
 // matchesReleases recognizes interrupted activation in either direction.
 // Each surviving service must belong to the same App in a recorded release.
 func matchesReleases(services []serviceStatus, first, second deploymentRelease) bool {
-	var active, previous releaseManifest
-	if yaml.Unmarshal([]byte(first.Manifest), &active) != nil || yaml.Unmarshal([]byte(second.Manifest), &previous) != nil {
+	active, err := first.parsedManifest()
+	if err != nil {
+		return false
+	}
+	previous, err := second.parsedManifest()
+	if err != nil {
 		return false
 	}
 	expected := append(slices.Clone(first.runtimeServices()), second.runtimeServices()...)

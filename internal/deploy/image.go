@@ -14,7 +14,6 @@ import (
 
 	"goforj.dev/internal/build"
 	"goforj.dev/internal/compose"
-	"gopkg.in/yaml.v3"
 )
 
 const artifactLabel = "dev.goforj.artifact"
@@ -42,11 +41,7 @@ func (m releaseManifest) imageName(project, service string) string {
 
 // bindImages derives verification and cleanup data from the saved manifest.
 // Keeping it out of the serialized record preserves release IDs and rollback history.
-func (r *deploymentRelease) bindImages(stored map[string]artifact, proofs map[string]string) error {
-	var manifest releaseManifest
-	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
-		return fmt.Errorf("read saved build references: %w", err)
-	}
+func (r *deploymentRelease) bindImages(manifest releaseManifest, stored map[string]artifact, proofs map[string]string) error {
 	services := r.runtimeServices()
 	names, err := manifest.buildNames(services)
 	if err != nil {
@@ -253,8 +248,8 @@ func (d composeDeployment) unverifiedImages(ctx context.Context, manifest releas
 // repairImages checks local tags before downloading any executable. An
 // interrupted deployment or an external retag can leave only one App stale.
 func (r deploymentRelease) repairImages(ctx context.Context, d composeDeployment, out io.Writer) error {
-	var manifest releaseManifest
-	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+	manifest, err := r.parsedManifest()
+	if err != nil {
 		return fmt.Errorf("read saved image references: %w", err)
 	}
 	// Operator-owned build contexts travel with the saved Compose override.
@@ -288,15 +283,15 @@ func (r deploymentRelease) prepareManagedImages(ctx context.Context, d composeDe
 	if r.work == nil {
 		return nil, nil
 	}
-	var manifest releaseManifest
-	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+	manifest, err := r.parsedManifest()
+	if err != nil {
 		return nil, fmt.Errorf("read saved image references: %w", err)
 	}
 	images := r.managedImages(manifest, r.work.artifacts)
 	if len(images) == 0 {
 		return nil, nil
 	}
-	err := r.repairImageSet(ctx, d, manifest, images, func(cmd *exec.Cmd) error {
+	err = r.repairImageSet(ctx, d, manifest, images, func(cmd *exec.Cmd) error {
 		return activateDeployment(ctx, cmd, verbose)
 	})
 	return images, err

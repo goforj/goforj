@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"goforj.dev/project"
-	"gopkg.in/yaml.v3"
 )
 
 // inspectUnboundRoute checks for an unfinished withdrawal or a route added by another checkout.
@@ -248,8 +247,8 @@ func deploymentServices(raw string, apps []string) ([]serviceStatus, error) {
 // resolveAccess pairs live loopback mappings with the last release's HTTP ports for text and JSON.
 // Missing or older manifests still allow service inspection without guessing a URL.
 func (s *deploymentStatus) resolveAccess(ctx context.Context, host string, release deploymentRelease) {
-	var manifest releaseManifest
-	if yaml.Unmarshal([]byte(release.Manifest), &manifest) != nil {
+	manifest, err := release.parsedManifest()
+	if err != nil {
 		return
 	}
 	// Network membership alone cannot prove that the route reaches the saved listener.

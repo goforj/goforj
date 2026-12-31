@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"goforj.dev/internal/deploy/hoststate"
-	"gopkg.in/yaml.v3"
 )
 
 // releaseWork holds private Compose inputs for a single invocation. Portable
@@ -98,8 +97,8 @@ func (r deploymentRelease) buildNames() ([]string, error) {
 	if r.Project == "" {
 		return nil, nil
 	}
-	var manifest releaseManifest
-	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+	manifest, err := r.parsedManifest()
+	if err != nil {
 		return nil, fmt.Errorf("read saved build references: %w", err)
 	}
 	return manifest.buildNames(r.runtimeServices())

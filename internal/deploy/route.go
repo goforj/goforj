@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
 	"goforj.dev/project"
-	"gopkg.in/yaml.v3"
 )
 
 // ingressRoute keeps transport listeners out of the one-domain-per-Project checks.
@@ -114,8 +114,8 @@ func projectRoute(ctx context.Context, args []string, project string) (ingressRo
 
 // ingressStack recovers the listener from the saved manifest, independent of the current checkout.
 func (r deploymentRelease) ingressStack() (*deploymentStack, error) {
-	var manifest releaseManifest
-	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+	manifest, err := r.parsedManifest()
+	if err != nil {
 		return nil, fmt.Errorf("read release listener: %w", err)
 	}
 	port := manifest.Services[project.DefaultAppName].Environment["API_HTTP_PORT"]
@@ -126,7 +126,7 @@ func (r deploymentRelease) ingressStack() (*deploymentStack, error) {
 	stack.work = r.work
 	stack.Domain = r.Domain
 	for name, service := range manifest.Services {
-		stack.Services[name] = map[string]any{"environment": service.Environment}
+		stack.Services[name] = map[string]any{"environment": maps.Clone(service.Environment)}
 	}
 	return &stack, nil
 }
