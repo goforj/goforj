@@ -85,13 +85,31 @@ func TestSettingsDestination(t *testing.T) {
 	if err := os.Symlink(dir, link); err != nil {
 		t.Fatal(err)
 	}
-	for _, out := range []string{"", "-", "settings", filepath.Join(dir, "settings"), filepath.Join(link, "settings"), filepath.Join(dir, "missing", "settings")} {
+	for _, out := range []string{"", "-", "settings", dir, link, filepath.Join(dir, ".git", "child"), filepath.Join(dir, "settings"), filepath.Join(link, "settings"), filepath.Join(dir, "missing", "settings")} {
 		if err := (&SettingsCmd{Out: out}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "--out") {
 			t.Fatalf("unexpected result for %q: %v", out, err)
 		}
 	}
 	if _, err := os.Stat("docker.log"); !os.IsNotExist(err) {
 		t.Fatal("invalid output path contacted Docker")
+	}
+}
+
+// TestSettingsDestinationTaken preserves a directory created while the host was being read.
+func TestSettingsDestinationTaken(t *testing.T) {
+	h := fakeHost(t, "")
+	dir, err := settingsDestination(filepath.Join(t.TempDir(), "saved"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.record.saveSettings(dir); err == nil || !strings.Contains(err.Error(), "--out") {
+		t.Fatalf("concurrent create returned %v", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) > 0 {
+		t.Fatalf("changed the other directory: %v, %v", entries, err)
 	}
 }
 

@@ -29,7 +29,7 @@ func TestTargetHelp(t *testing.T) {
 	if printTargetHelp(&out) != "production" {
 		t.Fatal("active target was not reported")
 	}
-	for _, want := range []string{"Current target: production", "Always local:", "make:*", "backup:*", "route:list", "forj use local", "deploy:rollback use the selected target", "--target NAME"} {
+	for _, want := range []string{"Current target: production", "Always local:", "make:*", "backup:*", "route:list", "forj use local", "Selected target: deploy, deploy:status", "deploy:settings", "deploy:unroute", "deploy:rollback", "--target NAME"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("help missing %q: %s", want, out.String())
 		}

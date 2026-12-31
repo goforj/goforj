@@ -26,7 +26,8 @@ func (c *SettingsCmd) Define(cmd *command.Command) {
   forj deploy:settings --target production --out "$HOME/shop-settings"
 
 Choose a new directory outside Git and GoForj Projects. Protect this copy
-like a password. Back up App files, databases and Ingress data separately.
+like a password. Check deploy:status for routes and published ports.
+Back up App files, databases and Ingress data separately.
 
 To change a setting, edit the saved .env and submit the complete file.
   forj deploy --target production --env-file "$HOME/shop-settings/.env"`)
@@ -72,6 +73,11 @@ func settingsDestination(out string) (string, error) {
 		return "", fmt.Errorf("check the parent directory for --out: %w", err)
 	}
 	dir = filepath.Join(parent, filepath.Base(dir))
+	if _, err := os.Lstat(dir); err == nil {
+		return "", fmt.Errorf("%s already exists. Choose a new --out directory", dir)
+	} else if !os.IsNotExist(err) {
+		return "", fmt.Errorf("check --out: %w", err)
+	}
 	for current := parent; ; current = filepath.Dir(current) {
 		for _, marker := range []string{".git", ".goforj.yml"} {
 			if _, err := os.Lstat(filepath.Join(current, marker)); err == nil {
@@ -93,10 +99,7 @@ func (s hostRecord) saveSettings(dir string) (result error) {
 		return errors.New("host settings differ from the recorded release. Check the deployment before saving a recovery copy")
 	}
 	if err := os.Mkdir(dir, 0700); err != nil {
-		if os.IsExist(err) {
-			return fmt.Errorf("%s already exists. Choose a new --out directory", dir)
-		}
-		return err
+		return fmt.Errorf("create private --out directory: %w", err)
 	}
 	defer func() {
 		if result != nil {

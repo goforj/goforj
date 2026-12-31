@@ -48,7 +48,7 @@ func printTargetHelp(out io.Writer) string {
 	}
 	fmt.Fprintln(out, "  Run forj use NAME COMMAND once or switch back with forj use local.")
 	if selection.Binding == "" && err == nil {
-		fmt.Fprintln(out, "  deploy, deploy:status and deploy:rollback use the selected target.")
+		fmt.Fprintln(out, "  Selected target: deploy, deploy:status, deploy:settings, deploy:unroute, deploy:rollback")
 		fmt.Fprintln(out, "  Pass --target NAME to choose another.")
 	}
 	if err != nil {
