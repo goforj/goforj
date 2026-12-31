@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rogpeppe/go-internal/lockedfile"
 	"goforj.dev/internal/provision"
 	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
@@ -116,14 +117,11 @@ func (c Config) Save(name string, t Target) error {
 	if err := validateTarget(name, t); err != nil {
 		return err
 	}
-	lock, err := os.OpenFile("deploy.yaml.lock", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	unlock, err := lockConfig()
 	if err != nil {
 		return fmt.Errorf("lock deploy.yaml for addition: %w", err)
 	}
-	defer os.Remove("deploy.yaml.lock")
-	if err := lock.Close(); err != nil {
-		return err
-	}
+	defer unlock()
 	cfg, doc, mode, err := load()
 	if err != nil {
 		return err
@@ -163,6 +161,16 @@ func (c Config) Save(name string, t Target) error {
 		return err
 	}
 	return atomicWrite("deploy.yaml", out.Bytes(), mode)
+}
+
+// lockConfig uses the Project's ignored tool storage so process death cannot strand a writer.
+// The lock file must stay in place so waiting processes continue to share one OS lock.
+func lockConfig() (func(), error) {
+	dir := filepath.Join("_data", "forj")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	return lockedfile.MutexAt(filepath.Join(dir, "deploy-targets.lock")).Lock()
 }
 
 // validateTarget prevents an incomplete shared target from selecting the default daemon.

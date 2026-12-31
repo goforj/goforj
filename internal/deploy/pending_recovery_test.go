@@ -23,7 +23,10 @@ func TestStagedDestination(t *testing.T) {
 				t.Fatal(err)
 			}
 			if mode == "locked" {
-				if err := os.WriteFile("deploy.yaml.lock", nil, 0600); err != nil {
+				if err := os.MkdirAll("_data", 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join("_data", "forj"), nil, 0600); err != nil {
 					t.Fatal(err)
 				}
 			} else if mode == "CI" {

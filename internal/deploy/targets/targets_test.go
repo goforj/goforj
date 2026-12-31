@@ -185,7 +185,7 @@ func TestSavePreservesExistingSettings(t *testing.T) {
 	}
 }
 
-// TestSaveNewAndInvalid covers creation, concurrent writers and invalid existing files.
+// TestSaveNewAndInvalid covers creation, blocked storage and invalid existing files.
 func TestSaveNewAndInvalid(t *testing.T) {
 	setupProject(t)
 	cfg := Config{}
@@ -195,13 +195,25 @@ func TestSaveNewAndInvalid(t *testing.T) {
 	if err := cfg.Save("local", Target{Host: "one"}); err == nil {
 		t.Fatal("saved reserved target")
 	}
-	if err := os.WriteFile("deploy.yaml.lock", nil, 0600); err != nil {
+	if err := os.RemoveAll("_data"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("_data", nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := cfg.Save("stage", Target{Host: "one"}); err == nil {
-		t.Fatal("ignored writer lock")
+		t.Fatal("ignored blocked lock storage")
 	}
-	if err := os.Remove("deploy.yaml.lock"); err != nil {
+	if err := os.Remove("_data"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join("_data", "forj", "deploy-targets.lock"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Save("stage", Target{Host: "one"}); err == nil {
+		t.Fatal("ignored invalid lock file")
+	}
+	if err := os.RemoveAll("_data"); err != nil {
 		t.Fatal(err)
 	}
 	writeConfig(t, "unknown: {}")
