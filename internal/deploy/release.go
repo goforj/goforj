@@ -169,7 +169,7 @@ func (r deploymentRelease) servicesReady(services []serviceStatus) bool {
 }
 
 // restore prefers retained images and uses saved builds only when recovery must rebuild.
-func (r deploymentRelease) restore(ctx context.Context, args []string, images []handoffImage, run releaseRunner) error {
+func (r deploymentRelease) restore(ctx context.Context, args []string, images []serviceImage, run releaseRunner) error {
 	if err := r.checkInputs(); err != nil {
 		return err
 	}
@@ -194,9 +194,9 @@ func (r deploymentRelease) restore(ctx context.Context, args []string, images []
 // deploy leaves the previous bundle usable when ingress rejects a candidate before Compose starts.
 func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *deploymentStack, next deploymentRelease, verbose bool, run releaseRunner) error {
 	started := false
-	err := stack.activateRouted(ctx, args, h.Active, next, verbose, func(images []handoffImage, prepared *exec.Cmd) (activationErr error) {
+	err := stack.activateRouted(ctx, args, h.Active, next, verbose, func(images []serviceImage, prepared *exec.Cmd) (activationErr error) {
 		action := "deploy"
-		var previous []handoffImage
+		var previous []serviceImage
 		if len(images) > 0 {
 			if h.Active.compatible(next) {
 				// Unverified or incomplete live identities use the checked saved-source recovery path.
@@ -226,7 +226,7 @@ func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *dep
 }
 
 // recoverActivation returns the original failure even when the last healthy release recovers.
-func (h deploymentHistory) recoverActivation(ctx context.Context, args []string, images []handoffImage, next deploymentRelease, run releaseRunner, err error) error {
+func (h deploymentHistory) recoverActivation(ctx context.Context, args []string, images []serviceImage, next deploymentRelease, run releaseRunner, err error) error {
 	if err == nil || errors.Is(err, errComposeExitUnconfirmed) || !h.Active.compatible(next) {
 		return err
 	}

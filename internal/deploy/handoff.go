@@ -2,7 +2,6 @@ package deploy
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,7 +16,6 @@ import (
 
 	"goforj.dev/internal/compose"
 	"goforj.dev/project"
-	"gopkg.in/yaml.v3"
 )
 
 // handoffExclusion explains the same decision to the preview and the operator
@@ -67,7 +65,7 @@ func (s deploymentStack) handoffRetryCommand() string {
 }
 
 // activateRouted keeps the public route independent of Compose's stop-before-start replacement.
-func (s deploymentStack) activateRouted(ctx context.Context, args []string, previous, next deploymentRelease, verbose bool, activate func(images []handoffImage, prepared *exec.Cmd) error) error {
+func (s deploymentStack) activateRouted(ctx context.Context, args []string, previous, next deploymentRelease, verbose bool, activate func(images []serviceImage, prepared *exec.Cmd) error) error {
 	regular := func() error {
 		if err := next.checkInputs(); err != nil {
 			return err
@@ -125,7 +123,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	if id == "" && previous.sameTarget(next) && previous.Manifest == next.Manifest {
 		return regular()
 	}
-	var images []handoffImage
+	var images []serviceImage
 	var migrated *exec.Cmd
 	if id == "" {
 		if len(s.Migrations) > 0 || s.work != nil {
@@ -189,189 +187,6 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	})
 }
 
-// handoffImage pairs a Compose service with its private build until the HTTP readiness check passes.
-type handoffImage struct {
-	service string
-	tag     string
-}
-
-// reusesRollbackImages distinguishes a verified set of retained images from
-// a rollback probe that built just the temporary HTTP image.
-func (s deploymentStack) reusesRollbackImages() bool {
-	return s.rollbackState != nil && len(s.rollbackState.images) > 0
-}
-
-// handoffImages isolates partial builds. The migration shares the HTTP image, and rollback
-// owns the tag it already inspected. Only newly allocated tags need cleanup here.
-func (s deploymentStack) handoffImages(next deploymentRelease) ([]handoffImage, []string) {
-	if s.reusesRollbackImages() {
-		return s.rollbackState.images, nil
-	}
-	var images []handoffImage
-	var tags []string
-	var app string
-	if s.rollbackState != nil {
-		app = s.rollbackState.image
-	} else {
-		app = newHandoffTag()
-		tags = append(tags, app)
-	}
-	for _, service := range next.runtimeServices() {
-		if service != project.DefaultAppName {
-			tag := newHandoffTag()
-			images = append(images, handoffImage{service, tag})
-			tags = append(tags, tag)
-		}
-	}
-	return append(images, handoffImage{project.DefaultAppName, app}), tags
-}
-
-// retainHandoffImages pins verified container image IDs because Compose tags can change independently of the live release.
-func (r deploymentRelease) retainHandoffImages(ctx context.Context, args []string, images []handoffImage) ([]handoffImage, error) {
-	if !validDockerID(r.ID) {
-		return nil, errors.New("previous release has no verified build identity")
-	}
-	ids, err := proxyDocker(ctx, args, "ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project="+r.Project,
-		"--filter", "label=com.docker.compose.oneoff=False")
-	if err != nil || ids == "" {
-		return nil, errors.Join(err, errors.New("previous release containers are unavailable"))
-	}
-	const format = `{"image":{{json .Image}},` +
-		`"project":{{json (index .Config.Labels "com.docker.compose.project")}},` +
-		`"service":{{json (index .Config.Labels "com.docker.compose.service")}},` +
-		`"build":{{json (index .Config.Labels "dev.goforj.build")}},` +
-		`"artifact":{{json (index .Config.Labels "` + artifactLabel + `")}},` +
-		`"state":{{json .State.Status}},` +
-		`"oneoff":{{json (index .Config.Labels "com.docker.compose.oneoff")}}}`
-	query := append([]string{"inspect", "--type", "container", "--format", format, "--"}, strings.Fields(ids)...)
-	raw, err := proxyDocker(ctx, args, query...)
-	if err != nil {
-		return nil, err
-	}
-	var services []serviceStatus
-	byService := make(map[string]string)
-	for line := range strings.Lines(raw) {
-		var row struct{ Image, Project, Service, Build, Artifact, State, Oneoff string }
-		if err := json.Unmarshal([]byte(line), &row); err != nil {
-			return nil, err
-		}
-		digest, ok := strings.CutPrefix(row.Image, "sha256:")
-		if row.Project != r.Project || row.Oneoff != "False" || !ok || !validDockerID(digest) ||
-			byService[row.Service] != "" && byService[row.Service] != row.Image {
-			return nil, errors.New("previous release container images are inconsistent")
-		}
-		byService[row.Service] = row.Image
-		services = append(services, serviceStatus{Service: row.Service, State: row.State, build: row.Build, artifact: row.Artifact})
-	}
-	if id, state := r.identifyRelease(services); state != "" || id != r.ID {
-		return nil, errors.New("previous release container identities do not match the saved release")
-	}
-	var previous []handoffImage
-	for _, image := range images {
-		if byService[image.service] == "" {
-			removeHandoffImages(ctx, args, previous)
-			return nil, fmt.Errorf("previous release has no verified image for %s", image.service)
-		}
-		saved := handoffImage{service: image.service, tag: "forj.local/recovery:" + rand.Text()}
-		if _, err := proxyDocker(ctx, args, "image", "tag", byService[image.service], saved.tag); err != nil {
-			removeHandoffImages(ctx, args, previous)
-			return nil, fmt.Errorf("retain previous image for %s: %w", image.service, err)
-		}
-		previous = append(previous, saved)
-	}
-	return previous, nil
-}
-
-// restoreHandoffImages prefers verified original images and rebuilds checked saved inputs if image restoration fails.
-func (r deploymentRelease) restoreHandoffImages(ctx context.Context, args []string, images []handoffImage, run releaseRunner) error {
-	if len(images) == 0 {
-		if err := r.fetchBuilds(ctx); err != nil {
-			return err
-		}
-		return run(ctx, r, "deploy")
-	}
-	err := r.promoteHandoff(ctx, args, images)
-	if err == nil {
-		err = run(ctx, r, "up")
-	}
-	if err == nil || errors.Is(err, errComposeExitUnconfirmed) {
-		return err
-	}
-	// Reuse the original recovery deadline and recheck inputs before a fallback build.
-	fallback := r.checkInputs()
-	if fallback == nil {
-		fallback = r.fetchBuilds(ctx)
-	}
-	if fallback == nil {
-		fallback = run(ctx, r, "deploy")
-	}
-	if fallback != nil {
-		return errors.Join(err, fallback)
-	}
-	return nil
-}
-
-// needsHandoffRecovery keeps the replacement serving until a failed recovery
-// or an unconfirmed Compose write can be reconciled with the Docker host.
-func needsHandoffRecovery(err error) bool {
-	return errors.Is(err, errRecoveryIncomplete) || errors.Is(err, errComposeExitUnconfirmed)
-}
-
-// finishHandoffRecovery preserves exact image references whenever recovery cannot complete safely.
-func finishHandoffRecovery(ctx context.Context, args []string, images []handoffImage, activationErr error) error {
-	if needsHandoffRecovery(activationErr) && len(images) > 0 {
-		var refs []string
-		for _, image := range images {
-			refs = append(refs, image.service+"="+image.tag)
-		}
-		return errors.Join(activationErr, fmt.Errorf("retained previous images on the Docker host: %s", strings.Join(refs, ", ")))
-	}
-	removeHandoffImages(ctx, args, images)
-	return activationErr
-}
-
-// removeHandoffImages releases retained image references after promotion or recovery finishes.
-func removeHandoffImages(ctx context.Context, args []string, images []handoffImage) {
-	var tags []string
-	for _, image := range images {
-		tags = append(tags, image.tag)
-	}
-	if len(tags) > 0 {
-		removeHandoffTags(ctx, args, tags...)
-	}
-}
-
-// promoteHandoff makes each checked image available to Compose without another build.
-func (r deploymentRelease) promoteHandoff(ctx context.Context, args []string, images []handoffImage) error {
-	var manifest releaseManifest
-	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
-		return fmt.Errorf("read release image names: %w", err)
-	}
-	for _, image := range images {
-		destination := manifest.imageName(r.Project, image.service)
-		if image.tag == destination {
-			continue
-		}
-		if _, err := proxyDocker(ctx, args, "image", "tag", image.tag, destination); err != nil {
-			return fmt.Errorf("promote image for %s: %w", image.service, err)
-		}
-	}
-	return nil
-}
-
-// newHandoffTag separates the candidate from all operator and Compose image names.
-func newHandoffTag() string {
-	return "forj.local/handoff:" + rand.Text()
-}
-
-// removeHandoffTags releases the private names in one Docker call, even after a partial build.
-func removeHandoffTags(ctx context.Context, args []string, tags ...string) {
-	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-	defer cancel()
-	// The completed migration container may still reference this private tag.
-	_, _ = proxyDocker(clean, args, append([]string{"image", "rm", "--force", "--no-prune"}, tags...)...)
-}
-
 // replaceBehindHandoff keeps the candidate alive until both the replacement and route are confirmed.
 func (s deploymentStack) replaceBehindHandoff(ctx context.Context, args []string, id, name string, activate func() error) error {
 	if err := s.drainHandoff(ctx, args, name); err != nil {
@@ -415,7 +230,7 @@ func (s deploymentStack) activeUpstream(ctx context.Context, args []string) (str
 }
 
 // handoffCommand prevents Compose run --build from replacing the service tag before readiness.
-func (s deploymentStack) handoffCommand(ctx context.Context, args []string, images []handoffImage, options ...string) *exec.Cmd {
+func (s deploymentStack) handoffCommand(ctx context.Context, args []string, images []serviceImage, options ...string) *exec.Cmd {
 	base := []string{"compose", "-p", s.Name, "-f", "compose.yaml"}
 	services := s.handoffInputs.Overrides
 	if len(images) > 0 {
@@ -453,7 +268,7 @@ func (s deploymentStack) handoffCommand(ctx context.Context, args []string, imag
 
 // prepareMigratedHandoff builds the candidate under a private tag, keeping the active App intact
 // until both migration and readiness succeed. Promotion uses the normal service tag.
-func (s deploymentStack) prepareMigratedHandoff(ctx context.Context, args []string, images []handoffImage, builds []string, verbose bool) (*exec.Cmd, error) {
+func (s deploymentStack) prepareMigratedHandoff(ctx context.Context, args []string, images []serviceImage, builds []string, verbose bool) (*exec.Cmd, error) {
 	plan := compose.MigrationPlan{
 		Inputs:        s.handoffInputs,
 		BuildServices: builds,
@@ -471,7 +286,7 @@ func (s deploymentStack) prepareMigratedHandoff(ctx context.Context, args []stri
 }
 
 // startHandoff builds independent images together before routing any requests to the candidate.
-func (s deploymentStack) startHandoff(ctx context.Context, args []string, images []handoffImage, next deploymentRelease, verbose bool) error {
+func (s deploymentStack) startHandoff(ctx context.Context, args []string, images []serviceImage, next deploymentRelease, verbose bool) error {
 	deploymentProgress.Actionf("Checking replacement for %s before switching HTTPS", s.Domain)
 	name, label := s.handoffIdentity()
 	options := []string{"run"}
@@ -515,7 +330,7 @@ func handoffLogs(ctx context.Context, args []string, id string) error {
 }
 
 // checkRollbackApp asks the saved binary which processes it starts before allowing a second instance.
-func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, image string, retained []handoffImage) bool {
+func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, image string, retained []serviceImage) bool {
 	// The about report's "app" field is an operator-defined display name.
 	// The generated service pins FORJ_APP to the process whose roles we need.
 	env, _ := s.Services[project.DefaultAppName]["environment"].(map[string]string)
@@ -529,7 +344,7 @@ func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, i
 		options = append(options, "--build")
 	}
 	options = append(options, "--rm", "--no-deps", "-T", project.DefaultAppName, "about", "--json")
-	cmd := s.handoffCommand(ctx, args, []handoffImage{{project.DefaultAppName, image}}, options...)
+	cmd := s.handoffCommand(ctx, args, []serviceImage{{project.DefaultAppName, image}}, options...)
 	raw, err := cmd.Output()
 	var report struct {
 		Build struct{ Components []string }

@@ -76,7 +76,7 @@ esac;;`)
 				wantErr = "deployment blob checksum mismatch"
 			}
 			ctx := compose.WithDockerContext(t.Context(), "fixture")
-			var images []handoffImage
+			var images []serviceImage
 			var err error
 			if wantErr == "" {
 				images, err = r.prepareRollbackImages(ctx, "")
@@ -125,7 +125,7 @@ case "$*" in
 esac;;`)
 	stack := handoffStack()
 	stack.work = &releaseWork{dir: t.TempDir()}
-	images := []handoffImage{{"app", "forj.local/release:app"}, {"worker", "forj.local/release:worker"}}
+	images := []serviceImage{{"app", "forj.local/release:app"}, {"worker", "forj.local/release:worker"}}
 	if !stack.checkRollbackApp(t.Context(), nil, images[0].tag, images) {
 		t.Fatal("could not inspect the retained HTTP image")
 	}
@@ -157,7 +157,7 @@ func TestRollbackUsesPreparedImages(t *testing.T) {
 	r := h.record.History.Active
 	stack := newDeploymentStack(r.Project)
 	stack.work = r.work
-	stack.rollbackState = &rollbackSwitch{images: []handoffImage{{"app", "forj.local/release:saved"}}}
+	stack.rollbackState = &rollbackSwitch{images: []serviceImage{{"app", "forj.local/release:saved"}}}
 	calls := 0
 	err := (deploymentHistory{Active: r}).deploy(t.Context(), nil, &stack, r, false, func(ctx context.Context, _ deploymentRelease, action string) error {
 		calls++

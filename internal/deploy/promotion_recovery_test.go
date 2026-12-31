@@ -416,9 +416,9 @@ esac`
 				t.Fatal(err)
 			}
 			args := []string{"--host", "ssh://fixture"}
-			images := []handoffImage{{service: "worker"}, {service: "app"}}
+			images := []serviceImage{{service: "worker"}, {service: "app"}}
 			if mode == "unknown-service" {
-				images = append(images, handoffImage{service: "other"})
+				images = append(images, serviceImage{service: "other"})
 			}
 			saved, err := release.retainHandoffImages(t.Context(), args, images)
 			valid := mode == "valid" || mode == "replicas"
@@ -484,7 +484,7 @@ func TestHandoffRecoveryFallback(t *testing.T) {
 				}
 			}
 			release := deploymentRelease{Project: "shop", Apps: []string{"app"}, Inputs: fixtureReleaseInputs(t), Manifest: deploymentHeader + "services:\n  app: {build: ./" + build + "}\n", Binding: deploymentHeader}
-			images := []handoffImage{{service: "app", tag: "forj.local/recovery:original"}}
+			images := []serviceImage{{service: "app", tag: "forj.local/recovery:original"}}
 			var deadline time.Time
 			builds := 0
 			upFailure := errors.New("original image start failed")
@@ -631,7 +631,7 @@ esac
 			if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
 				t.Fatal(err)
 			}
-			images := []handoffImage{{service: "app", tag: "forj.local/recovery:original"}}
+			images := []serviceImage{{service: "app", tag: "forj.local/recovery:original"}}
 			ctx, cancel := context.WithCancel(compose.WithDockerContext(t.Context(), "fixture"))
 			cancel()
 			upFailure := errors.New("retained image could not start")

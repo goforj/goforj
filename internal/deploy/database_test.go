@@ -141,7 +141,7 @@ func TestDatabaseInputsAfterRender(t *testing.T) {
 			t.Fatal(err)
 		}
 		images, _ := stack.handoffImages(deploymentRelease{Apps: []string{"app"}})
-		for _, staged := range [][]handoffImage{images, nil} {
+		for _, staged := range [][]serviceImage{images, nil} {
 			config(stack.handoffCommand(t.Context(), nil, staged, "config", "--format", "json"), tc.want, tc.present)
 		}
 	}

@@ -244,7 +244,7 @@ func TestOverrideTrafficWarning(t *testing.T) {
 	active := deploymentRelease{Domain: stack.Domain}
 	next := deploymentRelease{Inputs: fixtureReleaseInputs(t)}
 	stop := errors.New("stop before starting Compose")
-	err := stack.activateRouted(t.Context(), nil, active, next, false, func([]handoffImage, *exec.Cmd) error {
+	err := stack.activateRouted(t.Context(), nil, active, next, false, func([]serviceImage, *exec.Cmd) error {
 		if !strings.Contains(out.String(), "a Compose override is active. Replacing the App can interrupt requests") {
 			t.Errorf("no explanation before activation: %q", out.String())
 		}

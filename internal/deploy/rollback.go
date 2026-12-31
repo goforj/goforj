@@ -23,7 +23,7 @@ func (r deploymentRelease) rollbackLabel() string {
 // rollbackSwitch distinguishes a temporary App carrying traffic from one waiting for retirement.
 type rollbackSwitch struct {
 	image     string
-	images    []handoffImage
+	images    []serviceImage
 	candidate string
 	promoted  bool
 	repair    func(context.Context) error
@@ -292,7 +292,7 @@ func (h deploymentHistory) applyRollback(ctx context.Context, host string, args 
 
 // prepareRollbackImages repairs only missing managed images before changing live services.
 // Operator image policies and older recipes keep their original build behavior.
-func (r deploymentRelease) prepareRollbackImages(ctx context.Context, host string) ([]handoffImage, error) {
+func (r deploymentRelease) prepareRollbackImages(ctx context.Context, host string) ([]serviceImage, error) {
 	if r.work == nil {
 		return nil, r.fetchBuilds(ctx)
 	}

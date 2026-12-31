@@ -19,6 +19,13 @@ import (
 
 const artifactLabel = "dev.goforj.artifact"
 
+// serviceImage ties a Compose service to a private build tag during startup,
+// HTTPS handoff, image repair and rollback.
+type serviceImage struct {
+	service string
+	tag     string
+}
+
 // releaseImageName keeps builds isolated even when Compose would give two
 // project/service pairs the same tag (shop-qa/east-app and shop-qa-east/app).
 func releaseImageName(project, service, build string) string {
@@ -197,20 +204,20 @@ func imageRecipe(dockerfile, binaryDigest string) string {
 
 // managedImages permits reuse only for private tags with a verifiable build
 // identity. Old recipes and operator-owned images keep their build policy.
-func (r deploymentRelease) managedImages(manifest releaseManifest, artifacts map[string]artifact) []handoffImage {
+func (r deploymentRelease) managedImages(manifest releaseManifest, artifacts map[string]artifact) []serviceImage {
 	// --no-build applies to every service. A ports or environment override
 	// leaves the generated images intact, but even one operator build needs
 	// Compose to resolve the complete project.
 	if len(r.overrides) != 0 {
 		return nil
 	}
-	var images []handoffImage
+	var images []serviceImage
 	for _, name := range r.runtimeServices() {
 		service := manifest.Services[name]
 		if service.Image != releaseImageName(r.Project, name, service.Build) || manifest.artifactLabel(name, artifacts) == "" {
 			return nil
 		}
-		images = append(images, handoffImage{service: name, tag: service.Image})
+		images = append(images, serviceImage{service: name, tag: service.Image})
 	}
 	return images
 }
@@ -222,13 +229,13 @@ func (m releaseManifest) artifactLabel(service string, artifacts map[string]arti
 
 // unverifiedImages shares the same read-only image check between status,
 // activation and rollback. A tag alone cannot prove which build it contains.
-func (d composeDeployment) unverifiedImages(ctx context.Context, manifest releaseManifest, artifacts map[string]artifact, images []handoffImage) []handoffImage {
+func (d composeDeployment) unverifiedImages(ctx context.Context, manifest releaseManifest, artifacts map[string]artifact, images []serviceImage) []serviceImage {
 	tags := make([]string, len(images))
 	for i, image := range images {
 		tags[i] = image.tag
 	}
 	labels := d.imageLabels(ctx, tags)
-	var missing []handoffImage
+	var missing []serviceImage
 	for _, image := range images {
 		label := manifest.artifactLabel(image.service, artifacts)
 		if label == "" || labels[image.tag] != label {
@@ -260,9 +267,9 @@ func (r deploymentRelease) repairImages(ctx context.Context, d composeDeployment
 	if err != nil {
 		return err
 	}
-	images := make([]handoffImage, len(services))
+	images := make([]serviceImage, len(services))
 	for i, service := range services {
-		images[i] = handoffImage{service: service, tag: tags[i]}
+		images[i] = serviceImage{service: service, tag: tags[i]}
 	}
 	return r.repairImageSet(ctx, d, manifest, images, func(cmd *exec.Cmd) error {
 		return runComposeChange(ctx, cmd, out)
@@ -272,7 +279,7 @@ func (r deploymentRelease) repairImages(ctx context.Context, d composeDeployment
 // prepareManagedImages prevents identical builds from replacing healthy
 // containers. Builders can publish a new image ID even for identical layers.
 // Only generated, privately tagged images are eligible for this shortcut.
-func (r deploymentRelease) prepareManagedImages(ctx context.Context, d composeDeployment, verbose bool) ([]handoffImage, error) {
+func (r deploymentRelease) prepareManagedImages(ctx context.Context, d composeDeployment, verbose bool) ([]serviceImage, error) {
 	if r.work == nil {
 		return nil, nil
 	}
@@ -292,7 +299,7 @@ func (r deploymentRelease) prepareManagedImages(ctx context.Context, d composeDe
 
 // repairImageSet rebuilds and rechecks only the unverified tags before Compose
 // can start a migration or replace an App. Resolve tag collisions before building.
-func (r deploymentRelease) repairImageSet(ctx context.Context, d composeDeployment, manifest releaseManifest, images []handoffImage, run func(*exec.Cmd) error) error {
+func (r deploymentRelease) repairImageSet(ctx context.Context, d composeDeployment, manifest releaseManifest, images []serviceImage, run func(*exec.Cmd) error) error {
 	expected := make(map[string]string, len(images))
 	for _, image := range images {
 		label := manifest.artifactLabel(image.service, r.work.artifacts)
