@@ -371,3 +371,47 @@ func TestDeploymentWebhookPendingRedelivery(t *testing.T) {
 		t.Fatalf("unreadable marker status %d", status)
 	}
 }
+
+// TestDeliverySubmoduleUpdate exercises two successive tips of a local origin.
+// Only the accepted tip can move the listener and its pinned dependency.
+func TestDeliverySubmoduleUpdate(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	git := revisionGit(t)
+	commit := func(dir string) string {
+		t.Helper()
+		git("-C", dir, "add", ".")
+		git("-C", dir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "-qm", "test: update fixture")
+		return git("-C", dir, "rev-parse", "HEAD")
+	}
+	git("init", "-qb", "main", "library")
+	writeOverrideInput(t, "library", "dependency.go", "package first\n")
+	firstModule := commit("library")
+	git("init", "-qb", "main", "origin")
+	git("-C", "origin", "submodule", "add", "-q", "../library", "apps/shop/library")
+	first := commit("origin")
+	git("clone", "-q", "--recurse-submodules", "origin", "listener")
+	// Only the new origin knows the updated dependency commit.
+	git("clone", "-q", "library", "moved")
+	writeOverrideInput(t, "moved", "dependency.go", "package second\n")
+	secondModule := commit("moved")
+	git("-C", "origin", "submodule", "set-url", "apps/shop/library", "../moved")
+	git("-C", "origin/apps/shop/library", "fetch", "-q", "origin")
+	git("-C", "origin/apps/shop/library", "checkout", "-q", secondModule)
+	second := commit("origin")
+	t.Chdir("listener/apps/shop")
+	listener := ListenCmd{Branch: "main"}
+	if ok, err := listener.checkoutDelivery(t.Context(), first); err != nil || ok || git("-C", "library", "rev-parse", "HEAD") != firstModule {
+		t.Fatalf("superseded event changed the checkout: %v, %v", ok, err)
+	}
+	if ok, err := listener.checkoutDelivery(t.Context(), second); err != nil || !ok || git("-C", "library", "rev-parse", "HEAD") != secondModule {
+		t.Fatalf("listener failed to follow the pinned dependency: %v, %v", ok, err)
+	}
+	if err := verifyDeploymentRevision(t.Context(), second); err != nil {
+		t.Fatal(err)
+	}
+	writeOverrideInput(t, "library", "dependency.go", "package local\n")
+	if ok, err := listener.checkoutDelivery(t.Context(), second); ok || err == nil || !strings.Contains(err.Error(), "local changes") {
+		t.Fatalf("listener accepted a dirty submodule: %v, %v", ok, err)
+	}
+}

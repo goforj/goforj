@@ -258,26 +258,8 @@ func (c *ListenCmd) deliver(ctx context.Context, rev string) (runErr error) {
 			runErr = errors.Join(runErr, ctx.Err())
 		}
 	}()
-	if err := c.checkBranch(ctx); err != nil {
-		return err
-	}
-	run := func(program string, args ...string) error {
-		cmd := exec.CommandContext(ctx, program, args...)
-		cmd.Stderr, cmd.Stdout = os.Stderr, os.Stderr
-		return cmd.Run()
-	}
-	if err := run("git", "fetch", "--no-tags", "origin", "refs/heads/"+c.Branch); err != nil {
-		return err
-	}
-	tip, err := exec.CommandContext(ctx, "git", "rev-parse", "--verify", "FETCH_HEAD").Output()
-	if err != nil {
-		return err
-	}
-	if strings.TrimSpace(string(tip)) != rev {
-		deploymentProgress.Infof("Ignoring superseded revision %s", rev)
-		return nil
-	}
-	if err := run("git", "merge", "--ff-only", "--no-overwrite-ignore", rev); err != nil {
+	current, err := c.checkoutDelivery(ctx, rev)
+	if err != nil || !current {
 		return err
 	}
 	d, err := c.destination()
@@ -286,6 +268,43 @@ func (c *ListenCmd) deliver(ctx context.Context, rev string) (runErr error) {
 	}
 	cmd := Cmd{Target: d.name, Revision: rev, NoInteraction: true}
 	return cmd.deployTo(ctx, d)
+}
+
+// checkoutDelivery advances the dedicated listener clone only to the signed
+// branch tip. Resolve submodule commits after the tip check so an older event
+// cannot fetch its own dependencies or change the working tree.
+func (c *ListenCmd) checkoutDelivery(ctx context.Context, rev string) (bool, error) {
+	if err := c.checkBranch(ctx); err != nil {
+		return false, err
+	}
+	git := func(args ...string) error {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		cmd.Stderr, cmd.Stdout = os.Stderr, os.Stderr
+		return cmd.Run()
+	}
+	if err := git("fetch", "--no-tags", "--no-recurse-submodules", "origin", "refs/heads/"+c.Branch); err != nil {
+		return false, err
+	}
+	tip, err := exec.CommandContext(ctx, "git", "rev-parse", "--verify", "FETCH_HEAD").Output()
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(string(tip)) != rev {
+		deploymentProgress.Infof("Ignoring superseded revision %s", rev)
+		return false, nil
+	}
+	if err := git("merge", "--ff-only", "--no-overwrite-ignore", rev); err != nil {
+		return false, err
+	}
+	// Follow reviewed URL changes in .gitmodules as well as new commits.
+	if err := git("submodule", "sync", "--recursive", "--", "."); err != nil {
+		return false, fmt.Errorf("sync the listener's dependency URLs with git submodule sync --recursive before redelivering: %w", err)
+	}
+	if err := git("submodule", "update", "--init", "--recursive", "--checkout", "--", "."); err != nil {
+		return false, fmt.Errorf("update the listener checkout with git submodule update --init --recursive before redelivering: %w", err)
+	}
+	return true, nil
 }
 
 // destination rejects branch changes that redirect subsequent webhook events.
