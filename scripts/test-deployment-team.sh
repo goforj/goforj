@@ -34,22 +34,33 @@ work=$(mktemp -d /tmp/forj-team.XXXXXXXX)
 suffix=$(echo "${work##*.}" | tr '[:upper:]' '[:lower:]')
 shop=teamshop$suffix
 ledger=teamledger$suffix
-projects=("$shop-production" "$ledger-production")
+bundle=teambundle$suffix
+bundle_lock=forj-deploy-lock-$bundle-production
+projects=("$shop-production" "$ledger-production" "$bundle-production")
 for project in "${projects[@]}"; do
   if [[ -n $(docker ps -aq --filter "label=com.docker.compose.project=$project") ]] ||
      [[ -n $(docker network ls -q --filter "label=com.docker.compose.project=$project") ]] ||
      [[ -n $(docker volume ls -q --filter "label=com.docker.compose.project=$project") ]] ||
-     docker volume inspect "forj-deploy-state-$project" >/dev/null 2>&1; then
+     docker volume inspect "forj-deploy-state-$project" >/dev/null 2>&1 ||
+     docker volume inspect "forj-deploy-lock-$project" >/dev/null 2>&1; then
     echo "Refusing to reuse existing resources for fixture $project" >&2
     exit 1
   fi
 done
+
+# fixture_lock checks ownership before removing the simulated competing writer.
+fixture_lock() {
+  [[ $(docker volume inspect --format '{{index .Labels "dev.goforj.deploy.owner"}}' "$bundle_lock" 2>/dev/null) == "$bundle" ]]
+}
 
 # cleanup removes only resources bearing an exact fixture project label or state name.
 cleanup() {
   local result=$? project id listener_pid
   trap - EXIT
   set +e
+  if fixture_lock; then
+    docker volume rm "$bundle_lock" >/dev/null || result=1
+  fi
   # The PID records a private process group, including a deploy interrupted mid-build.
   if [[ -f $work/webhook.pid ]]; then
     read -r listener_pid <"$work/webhook.pid"
@@ -207,6 +218,39 @@ expect_body "$shop" 'Original team release'
 expect_body "$ledger" 'Untouched ledger'
 ledger_before=$(app_id "$ledger")
 docker volume inspect "forj-deploy-state-$shop-production" >/dev/null
+
+# A client file cannot back a running service after the release workspace is removed.
+(
+  cd "$work/a-shop"
+  shop_before=$(app_id "$shop")
+  override=deploy/production/compose.override.yaml
+  cp "$override" "$work/original.yaml"
+  for key in configs secrets volumes; do
+    if [[ $key == volumes ]]; then
+      printf "services: {app: {volumes: ['./operator.env:/etc/app/settings:ro']}}\n" >"$override"
+    else
+      printf 'services: {app: {%s: [sample]}}\n%s: {sample: {file: operator.env}}\n' "$key" "$key" >"$override"
+    fi
+    if forj deploy --target production --no-interaction --json >"$work/$key.log" 2>&1; then
+      echo "Unexpectedly activated a temporary $key mount" >&2
+      exit 1
+    fi
+    grep -Fq "services.app.$key" "$work/$key.log"
+    test "$(app_id "$shop")" = "$shop_before"
+  done
+  mv "$work/original.yaml" "$override"
+  expect_body "$shop" 'Original team release'
+  forj use production --no-interaction stop app
+  forj use production --no-interaction start app
+  for ((attempt = 0; attempt < 30; attempt++)); do
+    [[ $(app_id "$shop") == "$shop_before" ]] && break
+    sleep 1
+  done
+  test "$(app_id "$shop")" = "$shop_before"
+  expect_body "$shop" 'Original team release'
+  echo 'Verified refused client mounts left the original container healthy and restartable.'
+)
+
 if [[ $destination_key == host ]]; then
   # Losing the shared file must not turn the same SSH command into consent.
   (
@@ -380,4 +424,27 @@ mkdir -p "$work/settings-ci-rollback"
 expect_body "$shop" 'Original team release'
 expect_body "$ledger" 'Untouched ledger'
 test "$(app_id "$ledger")" = "$ledger_before"
-echo "PASS: $original -> $updated -> $original. Fresh CI deployment and rollback, signed webhook deployment, host-backed team recovery and Project isolation."
+
+# Exercise real SQLite App commands in an independent, generated portable bundle.
+forj new --name "$bundle" --module "example.com/$bundle" --path "$work/$bundle" \
+  --components cli,web_api,database_sqlite --atlas skip --no-global --no-interaction
+(
+  cd "$work/$bundle"
+  forj deploy:render --arch "$(docker version --format '{{.Server.Arch}}')" --ingress external
+  cd deploy/production
+  forj deploy
+  docker volume create --label "dev.goforj.deploy.owner=$bundle" --label dev.goforj.deploy.operation=deploy "$bundle_lock" >/dev/null
+  fixture_lock
+  if forj migrate >"$work/busy-migrate.log" 2>&1; then
+    echo 'A portable migration ran while another operation held the deployment lock' >&2
+    exit 1
+  fi
+  grep -Fq 'deployment lock held' "$work/busy-migrate.log"
+  expect_environment production "$work/portable-about.json"
+  fixture_lock
+  docker volume rm "$bundle_lock" >/dev/null
+  forj migrate
+  test -z "$(docker volume ls -q --filter "name=^$bundle_lock$")"
+  echo 'Verified portable inspection, write exclusion, successful retry and lock release.'
+)
+echo "PASS: $original -> $updated -> $original. Fresh CI deployment and rollback, signed webhook deployment, host-backed team recovery, portable writes and Project isolation."

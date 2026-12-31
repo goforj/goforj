@@ -540,7 +540,7 @@ jobs:
   integration:
     name: integration
     if: ${{ always() }}
-    needs: [integration-shards, checks, migration-editor, mysql-readiness]
+    needs: [integration-shards, checks, migration-editor, mysql-readiness, deployment-team]
     runs-on: ubuntu-latest
     steps:
       - name: require every integration shard
@@ -549,9 +549,10 @@ jobs:
           CHECK_RESULT: ${{ needs.checks.result }}
           READINESS_RESULT: ${{ needs.mysql-readiness.result }}
           EDITOR_RESULT: ${{ needs.migration-editor.result }}
+          TEAM_RESULT: ${{ needs.deployment-team.result }}
         run: |
-          if [[ "$SHARD_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success || "$READINESS_RESULT" != success ]]; then
-            echo "Integration shards: $SHARD_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT. Database readiness: $READINESS_RESULT."
+          if [[ "$SHARD_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success || "$READINESS_RESULT" != success || "$TEAM_RESULT" != success ]]; then
+            echo "Integration shards: $SHARD_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT. Database readiness: $READINESS_RESULT. Team deployment: $TEAM_RESULT."
             exit 1
           fi
 

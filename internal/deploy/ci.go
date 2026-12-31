@@ -36,7 +36,8 @@ The build workflow in .github/workflows must accept pushes to the selected branc
   forj deploy:ci --on release
   forj deploy:ci --target staging --branch staging
 
-Review and commit ` + deploymentWorkflowPath + `.
+Review and commit .github/workflows/forj-deploy.yml for production, or
+.github/workflows/forj-deploy-<target>.yml for a named target.
 Use a trusted self-hosted runner labeled forj-deploy and commit deploy.yaml with
 the selected destination. The target defaults to the active selection, the only
 shared target, or production for a new Project. Pass --target to choose explicitly.
@@ -61,7 +62,7 @@ func (c *CICmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	path, project, err := deploymentWorkflowLocation(ctx)
+	path, project, err := deploymentWorkflowLocation(ctx, destination.name)
 	if err != nil {
 		return err
 	}
@@ -70,17 +71,15 @@ func (c *CICmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if c.On == "success" {
-		if err := c.checkWorkflow(path); err != nil {
-			return err
-		}
+	if err := c.checkWorkflow(path, project); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("%s already exists. To regenerate, move it aside first.\n  mv -i %s forj-deploy.yml.backup\nThen rerun the same forj deploy:ci command and reapply your customizations before committing", path, clioutput.ShellQuote(filepath.ToSlash(path)))
+		return occupiedWorkflowPath(path)
 	}
 	if err != nil {
 		return err
@@ -131,28 +130,61 @@ func printWorkflowSettings(out io.Writer, name string, target targets.Target) {
 	fmt.Fprintln(out)
 }
 
+// occupiedWorkflowPath keeps unrelated deployments enabled if they use the requested filename.
+func occupiedWorkflowPath(path string) error {
+	return fmt.Errorf("%s already exists. To keep that workflow enabled, give it a different .yml filename inside .github/workflows and rerun forj deploy:ci", path)
+}
+
+// deploymentWorkflowExists only suggests regeneration for a matching target and Project.
+func deploymentWorkflowExists(path string) error {
+	return fmt.Errorf("%s already exists. Keep other targets in separate files under .github/workflows. To regenerate this same deployment, move its workflow aside first.\n  mv -i %s %s\nThen rerun the same forj deploy:ci command and reapply your customizations before committing", path, clioutput.ShellQuote(filepath.ToSlash(path)), clioutput.ShellQuote(filepath.Base(path)+".backup"))
+}
+
+// deploymentWorkflowTargetPath reserves the original workflow filename for production.
+func deploymentWorkflowTargetPath(target string) string {
+	if target == "" || target == "production" {
+		return deploymentWorkflowPath
+	}
+	return ".github/workflows/forj-deploy-" + target + ".yml"
+}
+
 // deploymentWorkflowLocation keeps Actions files at the Git worktree root and deployment in the Project.
-func deploymentWorkflowLocation(ctx context.Context) (string, string, error) {
+func deploymentWorkflowLocation(ctx context.Context, target string) (string, string, error) {
+	workflow := filepath.FromSlash(deploymentWorkflowTargetPath(target))
 	prefix, err := deploymentGitPrefix(ctx)
 	if err != nil || prefix == "" {
 		// Projects can generate workflows before Git is initialized or installed.
-		return filepath.FromSlash(deploymentWorkflowPath), "", nil
+		return workflow, "", nil
 	}
 	project := strings.TrimSuffix(prefix, "/")
 	if !filepath.IsLocal(project) || strings.ContainsAny(project, "$`\r\n") {
 		return "", "", errors.New("Project path must be inside the Git worktree and contain no Actions expressions or shell substitutions")
 	}
-	path, err := filepath.Rel(filepath.FromSlash(project), filepath.FromSlash(deploymentWorkflowPath))
+	path, err := filepath.Rel(filepath.FromSlash(project), workflow)
 	return path, project, err
 }
 
-// checkWorkflow catches a missing build gate before creating a file that would never run.
-func (c CICmd) checkWorkflow(path string) error {
+// checkWorkflow refuses duplicate deployments even when their files have been
+// renamed or a build gate changed since the workflow was first generated.
+func (c CICmd) checkWorkflow(path, project string) error {
+	workflows, err := localWorkflows(path)
+	if err != nil {
+		return err
+	}
+	for _, workflow := range workflows {
+		if workflow.deploys(project, c.Target) {
+			return deploymentWorkflowExists(workflow.path)
+		}
+	}
 	if _, err := os.Lstat(path); err == nil {
-		// Let the exclusive create report the existing file, even on a changed trigger.
+		return occupiedWorkflowPath(path)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if c.On != "success" {
 		return nil
 	}
-	matched, example, err := discoverPushWorkflow(path, c.Branch, c.Workflow)
+	matched, example, err := workflows.push(c.Branch, c.Workflow)
 	if err != nil || matched {
 		return err
 	}
@@ -170,38 +202,91 @@ func (c CICmd) checkWorkflow(path string) error {
 	return fmt.Errorf("no workflow named %q in %s listens for pushes to %q. %s\nTo deploy on every push without waiting for a build, run\n  forj deploy:ci --on push%s", c.Workflow, filepath.Dir(path), c.Branch, hint, suffix)
 }
 
-// discoverPushWorkflow shares local build discovery between CI generation and listener setup.
-func discoverPushWorkflow(path, branch, name string) (bool, string, error) {
+// localWorkflow reads only the trigger and deployment steps needed to help
+// the operator. GitHub's environment label can be renamed or have a URL.
+type localWorkflow struct {
+	path string
+	Name string
+	On   any
+	Jobs map[string]struct {
+		Steps []struct {
+			Run       string
+			Directory string `yaml:"working-directory"`
+		}
+	}
+}
+
+// deploys recognizes the generated command, including after edits to the
+// workflow name or environment. An empty target matches any generated deploy.
+func (w localWorkflow) deploys(project, target string) bool {
+	for _, job := range w.Jobs {
+		for _, step := range job.Steps {
+			if !strings.Contains(step.Run, `forj deploy "${args[@]}"`) {
+				continue
+			}
+			_, args, ok := strings.Cut(step.Run, "args=(--target ")
+			if !ok {
+				continue
+			}
+			actual, _, ok := strings.Cut(args, " --revision ")
+			if ok && (target == "" || actual == target && filepath.Clean(step.Directory) == filepath.Clean(project)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// workflowCatalog keeps duplicate detection and build suggestions on one
+// snapshot, even in repositories with a workflow per target.
+type workflowCatalog []localWorkflow
+
+// localWorkflows indexes regular YAML files beside the deployment workflow.
+func localWorkflows(path string) (workflowCatalog, error) {
 	dir := filepath.Dir(path)
 	entries, err := os.ReadDir(dir)
 	if err != nil && !os.IsNotExist(err) {
-		return false, "", err
+		return nil, err
 	}
-	var example string
+	var workflows workflowCatalog
 	for _, entry := range entries {
-		if filepath.Join(dir, entry.Name()) == path {
-			continue
-		}
-		ext := filepath.Ext(entry.Name())
+		file := filepath.Join(dir, entry.Name())
+		ext := filepath.Ext(file)
 		if !entry.Type().IsRegular() || (ext != ".yaml" && ext != ".yml") {
 			continue
 		}
-		path := filepath.Join(dir, entry.Name())
-		data, err := os.ReadFile(path)
+		body, err := os.ReadFile(file)
 		if err != nil {
-			return false, "", err
+			return nil, err
 		}
-		var workflow struct {
-			Name string
-			On   any
+		workflow := localWorkflow{path: file}
+		if yaml.Unmarshal(body, &workflow) == nil {
+			workflows = append(workflows, workflow)
 		}
-		if yaml.Unmarshal(data, &workflow) != nil {
+	}
+	return workflows, nil
+}
+
+// discoverPushWorkflow gives the listener the same build gate advice as deploy:ci.
+func discoverPushWorkflow(path, branch, name string) (bool, string, error) {
+	workflows, err := localWorkflows(path)
+	if err != nil {
+		return false, "", err
+	}
+	return workflows.push(branch, name)
+}
+
+// push excludes generated deployments from the list of candidate builds.
+func (workflows workflowCatalog) push(branch, name string) (bool, string, error) {
+	var example string
+	for _, workflow := range workflows {
+		if workflow.deploys("", "") {
 			continue
 		}
 		matched, err := workflowPush(workflow.On, branch)
 		if err != nil {
 			if workflow.Name == name {
-				return false, "", fmt.Errorf("inspect %s: %w", path, err)
+				return false, "", fmt.Errorf("inspect %s: %w", workflow.path, err)
 			}
 			continue
 		}

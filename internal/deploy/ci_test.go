@@ -226,7 +226,7 @@ func TestDeploymentWorkflowSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd.Workflow = "no longer here"
-	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "already exists") || !strings.Contains(err.Error(), "mv -i '.github/workflows/forj-deploy.yml' forj-deploy.yml.backup") || !strings.Contains(err.Error(), "rerun the same forj deploy:ci command") || !strings.Contains(err.Error(), "reapply your customizations") {
+	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "already exists") || !strings.Contains(err.Error(), "mv -i '.github/workflows/forj-deploy.yml' 'forj-deploy.yml.backup'") || !strings.Contains(err.Error(), "rerun the same forj deploy:ci command") || !strings.Contains(err.Error(), "reapply your customizations") {
 		t.Fatalf("lost the existing file warning: %v", err)
 	}
 }
@@ -488,7 +488,7 @@ func TestDeploymentCITargetSelection(t *testing.T) {
 			if runErr != nil {
 				t.Fatal(runErr)
 			}
-			data, err := os.ReadFile(deploymentWorkflowPath)
+			data, err := os.ReadFile(deploymentWorkflowTargetPath(tc.want))
 			if err != nil {
 				t.Fatal(err)
 			}

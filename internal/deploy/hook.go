@@ -212,7 +212,7 @@ func (c *ListenCmd) startupFeedback(ctx context.Context) {
 		return
 	}
 	deploymentProgress.Infof("Deploy after %q succeeds on a push to %s", c.Workflow, c.Branch)
-	path, _, err := deploymentWorkflowLocation(ctx)
+	path, _, err := deploymentWorkflowLocation(ctx, c.Target)
 	var matched bool
 	var example string
 	if err == nil {
