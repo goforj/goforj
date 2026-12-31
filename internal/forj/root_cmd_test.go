@@ -29,7 +29,7 @@ func TestDeploymentCommandHelp(t *testing.T) {
 	for name, examples := range map[string][]string{
 		"use":             {"forj use production", "forj ps", "forj use staging about", "forj use local"},
 		"deploy":          {"forj deploy --dry-run", "forj use --help", "forj use production --help", "--publish 9000:7000/udp", "choices: loopback, external", "forj deploy:unroute"},
-		"deploy:render":   {"forj deploy:render --arch amd64", "deploy/production", ".env", "run forj deploy.", "volume checks"},
+		"deploy:render":   {"forj deploy:render --arch amd64", "deploy/production", ".env", "run forj deploy and confirm", "forj --confirm PROJECT deploy", "volume checks"},
 		"deploy:status":   {"forj deploy:status --json", "forj deploy:status --logs"},
 		"deploy:settings": {"forj deploy:settings --target production", "--out", "--env-file", "Back up App files", "deploy:status for routes"},
 		"deploy:rollback": {"forj deploy:status", "migrations"},

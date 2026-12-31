@@ -110,6 +110,11 @@ forj logs -f
 
 Run `forj use local` to return to local development. Runtime commands use the selected target. Source commands such as `forj build`, `forj dev` and `forj make:controller` stay local. For one command without changing the selection, run `forj use production about`.
 
+See the [deployment guide](https://goforj.dev/operations/) for HTTPS, CI, webhooks and recovery.
+
+<details>
+<summary>Settings, rollback and GitHub Actions</summary>
+
 ### Settings and Recovery
 
 With the target selected, run `forj deploy:settings --out "$HOME/production-settings"` to save a private copy of the deployed settings. Use a new directory outside Git. Keep `deploy/<target>/.env` private. Share production services in `deploy/<target>/compose.override.yaml`. Use named volumes or absolute paths on the Docker host for runtime mounts. Back up App data, databases and Ingress separately.
@@ -123,6 +128,8 @@ After a push workflow named `CI` exists for `main` in `.github/workflows`, run `
 Replace `production` with your target name in `deploy.yaml`. The generated workflow uses that target with `--no-interaction` and reuses host secrets and release history. Use a trusted self-hosted runner labeled `forj-deploy` with `forj`, Docker Compose, Project build tools, and SSH access to the Docker host. Review and commit the generated workflow under `.github/workflows/`. Production uses `forj-deploy.yml`. Other targets use `forj-deploy-<target>.yml`.
 
 To deploy on every push without a build gate, create the workflow with `forj deploy:ci --target production --on push`. To switch triggers, follow the backup instructions for that target, regenerate its workflow and reapply your customizations.
+
+</details>
 
 {{ end -}}
 ## Upgrading GoForj
