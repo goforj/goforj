@@ -112,6 +112,32 @@ func TestDeploymentReadme(t *testing.T) {
 	}
 }
 
+// TestNamedOnlyDeploymentReadme covers Projects whose default App is a CLI and cannot answer deployed App commands.
+func TestNamedOnlyDeploymentReadme(t *testing.T) {
+	t.Chdir(t.TempDir())
+	config := &project.Config{
+		Render: project.RenderConfig{Components: project.Components{CLI: true}},
+		Apps: map[string]project.AppConfig{"jobs": {Components: project.Components{CLI: true, Jobs: true}}},
+	}
+	renderer := &ProjectRenderer{workspace: currentProjectRenderWorkspace(t), stats: &renderStats{}, config: config}
+	initializeDefaultResourceStateForTest(t, renderer)
+	if err := renderer.writeTemplatesOnce([]string{"README.md.tmpl"}); err != nil {
+		t.Fatal(err)
+	}
+	readme, err := os.ReadFile("README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, output := range []string{string(readme), renderer.creationSummary("Skip"), strings.Join(renderer.nextSteps(), "\n")} {
+		if !strings.Contains(output, "forj deploy --dry-run") || strings.Contains(output, "forj use production about") {
+			t.Fatalf("deployment help assumes the default App runs a service: %s", output)
+		}
+	}
+	if !strings.Contains(string(readme), "forj use production ps") {
+		t.Fatalf("missing one-off service inspection: %s", readme)
+	}
+}
+
 // TestWizardSummaryEmphasis keeps the handoff distinct from routine labeled messages.
 func TestWizardSummaryEmphasis(t *testing.T) {
 	old := console.Default()

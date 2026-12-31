@@ -82,7 +82,7 @@ func (p *ProjectRenderer) creationSummary(atlas string) string {
 			lines = append(lines, "   Grafana           "+emphasis("http://localhost:13001")+"   admin / admin")
 		}
 	}
-	if c.HasRuntime() {
+	if p.projectRenderComponents().HasRuntime() {
 		lines = append(lines, "", "   Preview production with "+emphasis("forj deploy --dry-run"))
 	}
 	return strings.Join(lines, "\n")

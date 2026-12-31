@@ -4838,7 +4838,7 @@ func (p *ProjectRenderer) nextSteps() []string {
 		if p.config.Render.Components.Grafana {
 			steps = append(steps, fmt.Sprintf("Open Grafana at %s with %s / %s", renderCommand("http://localhost:13001"), renderCommand("admin"), renderCommand("admin")))
 		}
-		if p.config.Render.Components.HasRuntime() {
+		if p.projectRenderComponents().HasRuntime() {
 			steps = append(steps, "Preview production with "+renderCommand("forj deploy --dry-run"))
 		}
 	}

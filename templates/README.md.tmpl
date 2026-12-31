@@ -87,7 +87,7 @@ Review the authorization migration before running `forj migrate`. Use the role s
 {{- end }}
 
 {{ end -}}
-{{ if .Render.Components.HasRuntime -}}
+{{ if .ProjectComponents.HasRuntime -}}
 ## Deploy with Docker Compose
 
 GoForj builds production services from `.goforj.yml`. Changes made only to the development Compose file stay local. Preview the services and ports offline, then choose a host on the first deploy.
@@ -108,7 +108,7 @@ forj ps
 forj logs -f
 ```
 
-Run `forj use local` to return to local development. Runtime commands use the selected target. Source commands such as `forj build`, `forj dev` and `forj make:controller` stay local. For one command without changing the selection, run `forj use production about`.
+Run `forj use local` to return to local development. Runtime commands use the selected target. Source commands such as `forj build`, `forj dev` and `forj make:controller` stay local. For one command without changing the selection, run `forj use production {{ if .Render.Components.HasRuntime }}about{{ else }}ps{{ end }}`.
 
 See the [deployment guide](https://goforj.dev/operations/) for HTTPS, CI, webhooks and recovery.
 
