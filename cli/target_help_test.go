@@ -32,9 +32,17 @@ func TestTargetHelp(t *testing.T) {
 	if printTargetHelp(&out) != "production" {
 		t.Fatal("active target was not reported")
 	}
-	for _, want := range []string{"Current target: production", "Always local:", "make:*", "backup:*", "route:list", "forj use local", "Selected target: deploy, deploy:status", "deploy:settings", "deploy:unroute", "deploy:rollback", "forj use NAME ps", "forj deploy --target NAME --dry-run"} {
+	for _, want := range []string{"Current target: production", "Always local", "make:*", "backup:*", "route:list", "forj use local", "deploy, deploy:status", "deploy:settings", "deploy:unroute", "deploy:rollback", "forj use NAME ps", "forj deploy --target NAME --dry-run"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("help missing %q: %s", want, out.String())
+		}
+	}
+	if !strings.HasSuffix(out.String(), "\n\n") {
+		t.Fatal("target summary runs into the command catalog")
+	}
+	for line := range strings.Lines(out.String()) {
+		if len(strings.TrimSuffix(line, "\n")) > 80 {
+			t.Errorf("target summary wraps in an 80-column terminal: %s", line)
 		}
 	}
 	if strings.Contains(out.String(), "private-") {

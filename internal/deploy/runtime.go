@@ -16,7 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const deployWarning = "This rebuilds services and may run migrations"
+const deployWarning = "This can replace running services and run database migrations"
 
 // operationWarning treats unfamiliar App commands as writes, including any
 // application-defined flags that happen to look like dry-run options.
