@@ -224,6 +224,7 @@ func TestGeneratedProjectReadmeExplainsSharedDeployments(t *testing.T) {
 		"forj use local",
 		"for this user and checkout across terminals",
 		"Runtime commands use the selected target",
+		"If `deploy.yaml` has one target, `forj deploy` still defaults to it",
 		"Source commands such as `forj build`",
 		"Production secrets and release history stay on the Docker host",
 		"deploy.yaml",
