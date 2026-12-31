@@ -277,6 +277,7 @@ func TestUseBundlePrecedence(t *testing.T) {
 // TestUseBrokenBundle avoids suggesting a fresh deployment when the existing binding cannot be read.
 func TestUseBrokenBundle(t *testing.T) {
 	t.Chdir(t.TempDir())
+	t.Setenv("CI", "")
 	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
 	if err := os.WriteFile("forj.deploy.yml", []byte("project: ["), 0600); err != nil {
 		t.Fatal(err)
