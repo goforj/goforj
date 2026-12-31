@@ -79,6 +79,35 @@ func TestReleaseArtifactIdentity(t *testing.T) {
 	}
 }
 
+// TestAppDisplayName keeps operator settings out of generated descriptors and
+// gives a named App its own default when no display name is configured.
+func TestAppDisplayName(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api, database_sqlite")
+	settings := "APP_NAME=Shop\nINVOICES_APP_NAME='Shop Receivables'\n"
+	if err := os.WriteFile("production.env", []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := planTargetInputs(".", "production", nil, "production.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, service := range []string{"app", "migrate_app", "invoices"} {
+		name := strings.TrimPrefix(service, "migrate_")
+		env := plan.Services[service]["environment"].(map[string]string)
+		if env["FORJ_APP"] != name || !slices.Equal(plan.Services[service]["env_file"].([]string), []string{".env"}) {
+			t.Fatalf("lost identity or settings for %s", service)
+		}
+		for key := range env {
+			if key == "APP_NAME" || strings.HasSuffix(key, "_APP_NAME") {
+				t.Errorf("%s overrides the production display name %s", service, key)
+			}
+		}
+		if !strings.Contains(appDockerfile(name), fmt.Sprintf("\nENV APP_NAME=%q\n", name)) {
+			t.Errorf("missing display name fallback for %s", name)
+		}
+	}
+}
+
 // TestSavedBuildOverrides keeps generated-image checks for an alias while
 // letting a replacement Dockerfile define its own executable and labels.
 func TestSavedBuildOverrides(t *testing.T) {

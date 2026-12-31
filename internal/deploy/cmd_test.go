@@ -46,7 +46,7 @@ func TestDeploymentManagedAppEnvironment(t *testing.T) {
 			stack.addApp(descriptor.App{Name: name, Runtimes: []descriptor.Runtime{{DefaultPort: 3007}}}, project.Components{WebAPI: true, DatabaseSQLite: true})
 			env := stack.Services[name]["environment"].(map[string]string)
 			want := map[string]string{
-				"FORJ_APP": name, "APP_NAME": name, "APP_ENV": "production", "APP_DEBUG": "0", "LIGHTHOUSE_ENABLED": "false",
+				"FORJ_APP": name, "APP_ENV": "production", "APP_DEBUG": "0", "LIGHTHOUSE_ENABLED": "false",
 				"API_HTTP_HOST": "0.0.0.0", "API_HTTP_PORT": "3007", "PORT": "",
 				"DB_DRIVER": "sqlite", "DB_DATABASE": "/data/_data/sqlite/app.db",
 			}

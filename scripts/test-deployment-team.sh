@@ -196,7 +196,7 @@ clone "$ledger" "$work/a-ledger"
 echo 'Developer A: deploy two independent Projects to the same host.'
 mkdir -p "$work/a-shop/deploy/production"
 printf 'services:\n  app:\n    env_file: ./operator.env\n' >"$work/a-shop/deploy/production/compose.override.yaml"
-printf 'FORJ_TEAM_MARKER=host-only\n' >"$work/a-shop/deploy/production/operator.env"
+printf 'FORJ_TEAM_MARKER=host-only\nAPP_NAME="Team Shop"\n' >"$work/a-shop/deploy/production/operator.env"
 (
   cd "$work/a-shop"
   before=$(git status --porcelain --untracked-files=all)
@@ -331,6 +331,7 @@ echo 'Developer B: select production and inspect and roll back using only host s
   # Redirecting selection must succeed without a terminal or a previous local deployment.
   forj use production </dev/null >"$work/b-use.log"
   expect_environment production "$work/b-about.json"
+  grep -Eq '"app":[[:space:]]*"Team Shop"' "$work/b-about.json"
   forj ps >"$work/b-ps.log"
   forj ps app >"$work/b-app-ps.log"
   grep -Fq "$shop-production" "$work/b-app-ps.log"

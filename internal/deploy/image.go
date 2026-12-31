@@ -166,8 +166,14 @@ func packageDeploymentApp(ctx context.Context, dir, name, arch, source, buildPat
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("build %s: %w", name, err)
 	}
+	return stageDeploymentImage(dir, contextDir, binary, appDockerfile(name))
+}
+
+// appDockerfile gives APP_NAME an image default so production settings and
+// named App overlays can supply the display name without changing FORJ_APP.
+func appDockerfile(name string) string {
 	// Keep the chmod layer out of the final image without requiring BuildKit's COPY --chmod.
-	const dockerfile = `FROM ` + compose.AlpineImage + ` AS runtime
+	return fmt.Sprintf(`FROM %s AS runtime
 RUN mkdir -p /data/_data/sqlite /data/storage && chown -R 65532:65532 /data
 WORKDIR /data
 
@@ -178,9 +184,9 @@ RUN chmod 0555 /app
 FROM runtime
 COPY --from=executable /app /app
 USER 65532:65532
+ENV APP_NAME=%q
 ENTRYPOINT ["/app"]
-`
-	return stageDeploymentImage(dir, contextDir, binary, dockerfile)
+`, compose.AlpineImage, name)
 }
 
 // imageRecipe marks the image itself with its immutable inputs. Compose applies

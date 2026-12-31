@@ -79,7 +79,7 @@ func (s *deploymentStack) addApp(app descriptor.App, c project.Components) {
 	s.Roles[service] = deploymentAppReport{Roles: roles, webUI: c.WebUI}
 	volume := service + "-data"
 	s.Volumes[volume] = deploymentVolume{}
-	env := map[string]string{"FORJ_APP": app.Name, "APP_NAME": app.Name, "APP_ENV": "production", "APP_DEBUG": "0", "LIGHTHOUSE_ENABLED": "false"}
+	env := map[string]string{"FORJ_APP": app.Name, "APP_ENV": "production", "APP_DEBUG": "0", "LIGHTHOUSE_ENABLED": "false"}
 	spec := map[string]any{
 		"restart": "unless-stopped",
 		// Rendering replaces this ownership marker with the service's build ID.
