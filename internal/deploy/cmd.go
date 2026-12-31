@@ -197,6 +197,12 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	}
 	ctx, stop := deploymentSignals(ctx)
 	defer stop()
+	if err := d.resolveRouting(c, h.record); err != nil {
+		return err
+	}
+	if err := c.reconcilePending(ctx, h); err != nil {
+		return err
+	}
 	if err := h.sourceInputs(c.EnvFile); err != nil {
 		return err
 	}
@@ -207,9 +213,6 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 			runErr = afterActivation(runErr)
 		}
 	}()
-	if err := d.resolveRouting(c, h.record); err != nil {
-		return err
-	}
 	plan, err := c.prepareRelease(ctx, h)
 	if err != nil {
 		return err
@@ -219,6 +222,39 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	}
 	applied = true
 	return c.report(ctx, plan, h)
+}
+
+// reconcilePending lets a confirmed retry finish the saved release even when
+// the current source cannot build. An unfinished release leaves the lock before
+// source preparation and is checked again by apply after compilation.
+func (c Cmd) reconcilePending(ctx context.Context, h *hostDeployment) (runErr error) {
+	if h.record.Pending == nil {
+		return nil
+	}
+	releaseLock, err := c.lockRelease(ctx, h)
+	if err != nil {
+		return err
+	}
+	defer func() { runErr = h.unlock(runErr, releaseLock) }()
+	return h.recoverPending(ctx)
+}
+
+// lockRelease rechecks the same revision and listener ownership under the
+// host lock whether the caller is recovering an activation or starting one.
+func (c Cmd) lockRelease(ctx context.Context, h *hostDeployment) (func() error, error) {
+	unlock, err := h.lock(ctx, lockDeploy)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyDeploymentRevision(ctx, c.Revision); err != nil {
+		return nil, h.unlock(err, unlock)
+	}
+	if len(c.Publish) == 0 {
+		if err := checkSavedPorts(ctx, h.engine.args, h.project, h.name); err != nil {
+			return nil, h.unlock(err, unlock)
+		}
+	}
+	return unlock, nil
 }
 
 // prepareRelease removes the isolated build checkout before changing live services.
@@ -257,7 +293,7 @@ func (c Cmd) prepareRelease(ctx context.Context, h *hostDeployment) (_ *deployme
 func (c Cmd) apply(ctx context.Context, plan *deploymentPlan, h *hostDeployment) (runErr error) {
 	engine := h.engine
 	stack := plan.deploymentStack
-	releaseLock, err := h.lock(ctx, lockDeploy)
+	releaseLock, err := c.lockRelease(ctx, h)
 	if err != nil {
 		return err
 	}
@@ -268,16 +304,8 @@ func (c Cmd) apply(ctx context.Context, plan *deploymentPlan, h *hostDeployment)
 			runErr = afterActivation(runErr)
 		}
 	}()
-	if err := verifyDeploymentRevision(ctx, c.Revision); err != nil {
-		return err
-	}
 	if err := plan.checkExistingVolumes(ctx, engine.args); err != nil {
 		return err
-	}
-	if len(c.Publish) == 0 {
-		if err := checkSavedPorts(ctx, engine.args, stack.Name, h.name); err != nil {
-			return err
-		}
 	}
 	if err := h.recoverPending(ctx); err != nil {
 		return err
