@@ -109,13 +109,19 @@ type pendingStatus struct {
 }
 
 // pendingSummary keeps text and JSON recovery advice on the inspected target.
-func (h *hostDeployment) pendingSummary(rollbackAvailable bool) *pendingStatus {
+func (h *hostDeployment) pendingSummary(rollbackAvailable bool, routeHint string) *pendingStatus {
 	p := h.record.Pending
 	if p == nil {
 		return nil
 	}
 	if !p.Rollback {
-		return &pendingStatus{Release: p.Release.summary(), Operation: "deploy", Recovery: h.firstReleaseHint()}
+		recovery := h.firstReleaseHint()
+		// A withdrawn route can still be draining after an earlier update
+		// failed. A new deploy would refuse to replace that App.
+		if routeHint != "" {
+			recovery = routeHint + " " + h.inspectionHint() + "."
+		}
+		return &pendingStatus{Release: p.Release.summary(), Operation: "deploy", Recovery: recovery}
 	}
 	recovery := h.inspectionHint()
 	if rollbackAvailable {
@@ -159,7 +165,7 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 	}
 	h := remote.record.History
 	if h.Active.Project == "" {
-		pending := remote.pendingSummary(false)
+		pending := remote.pendingSummary(false, "")
 		if c.JSON {
 			status := deploymentStatus{Target: remote.name, SchemaVersion: 1, Project: remote.project, Host: remote.label(),
 				LiveState: "unfinished", RollbackReason: "no completed release on this host", Services: []serviceStatus{}, Pending: pending}
@@ -223,7 +229,7 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 	} else {
 		status.RollbackReason = "no previous release on this host"
 	}
-	status.Pending = remote.pendingSummary(status.RollbackAvailable)
+	status.Pending = remote.pendingSummary(status.RollbackAvailable, status.routeHint)
 	if c.JSON {
 		return json.NewEncoder(os.Stdout).Encode(status)
 	}

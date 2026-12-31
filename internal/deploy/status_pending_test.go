@@ -7,6 +7,37 @@ import (
 	"testing"
 )
 
+// TestPendingDeployWithDrainingRoute preserves the withdrawal step that blocks
+// another deploy after the active release has been restored.
+func TestPendingDeployWithDrainingRoute(t *testing.T) {
+	h := fakeHost(t, `"ps --no-trunc") echo 'shop-production-ingress' ;;
+"exec forj-ingress") echo '[]' ;;`)
+	active := &h.record.History.Active
+	active.Domain = "shop.example.com"
+	h.record.Withdrawn = true
+	h.record.Pending = &pendingRelease{Release: *active, Environment: h.record.Environment}
+	h.record.Pending.Release.ID = strings.Repeat("b", 64)
+	writeFakeHost(t, h)
+	for _, structured := range []bool{false, true} {
+		out, _, err := captureUseOutput(t, func() error {
+			return (&StatusCmd{Target: "production", JSON: structured}).Run(t.Context())
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if structured {
+			var status deploymentStatus
+			if err := json.Unmarshal([]byte(out), &status); err != nil || status.Pending == nil || status.Pending.Operation != "deploy" {
+				t.Fatalf("missing pending deployment: %s, %v", out, err)
+			}
+			out = status.Pending.Recovery
+		}
+		if !strings.Contains(out, "forj deploy:unroute --target production") || strings.Contains(out, "retrying forj deploy --target production") {
+			t.Fatalf("lost route recovery: %s", out)
+		}
+	}
+}
+
 // TestDeploymentPendingStatus keeps unfinished operations distinct from committed releases.
 func TestDeploymentPendingStatus(t *testing.T) {
 	for _, operation := range []string{"first", "update", "rollback", "blocked rollback"} {

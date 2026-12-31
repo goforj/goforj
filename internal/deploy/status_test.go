@@ -703,7 +703,7 @@ func TestDeploymentRollbackHint(t *testing.T) {
 	status.Ingress = "legacy Caddy"
 	check("forj deploy:rollback")
 	h.Previous.Migrates = true
-	check("migrations")
+	check("Migrations disable automatic rollback and forj deploy:rollback")
 	h.Previous.Migrates = false
 	h.Previous.Domain = "previous.test"
 	check("no compatible")
