@@ -68,11 +68,7 @@ func (d destination) open(ctx context.Context) (context.Context, *hostDeployment
 	if err != nil {
 		return ctx, nil, err
 	}
-	engine, err := d.inspect(ctx)
-	if err != nil {
-		return ctx, nil, err
-	}
-	h, err := loadHost(ctx, d, engine)
+	h, err := d.loadHost(ctx)
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -82,9 +78,14 @@ func (d destination) open(ctx context.Context) (context.Context, *hostDeployment
 	return ctx, h, nil
 }
 
-// loadHost rejects a copied, corrupt or incompatible record before trusting any
-// release paths, Docker options or credentials from it.
-func loadHost(ctx context.Context, d destination, engine deploymentEngine) (*hostDeployment, error) {
+// loadHost requires the context returned by d.transport. It verifies the daemon
+// before reading its volume and rejects copied or incompatible records before
+// trusting any release paths, Docker options or credentials.
+func (d destination) loadHost(ctx context.Context) (*hostDeployment, error) {
+	engine, err := d.inspect(ctx)
+	if err != nil {
+		return nil, err
+	}
 	h := &hostDeployment{destination: d, engine: engine, store: hoststate.Store{Project: d.project, Args: engine.args}}
 	data, err := h.store.Load(ctx)
 	if err != nil {

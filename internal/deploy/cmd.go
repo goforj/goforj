@@ -91,19 +91,19 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	if err := verifyDeploymentRevision(ctx, c.Revision); err != nil {
 		return err
 	}
-	var err error
 	requested := *c
 	if err := d.configure(c); err != nil {
 		return err
 	}
 	c.Target = d.name
 	c.dockerContext = d.shared.Context
-	guided := c.firstRun(d.configured) && deploymentTerminal()
+	var preview *deploymentPlan
 	if c.DryRun || !d.configured {
 		if err := d.resolveRouting(c, hostRecord{}); err != nil {
 			return err
 		}
-		preview, err := c.previewPlan(ctx)
+		var err error
+		preview, err = c.previewPlan(ctx)
 		if err != nil {
 			return err
 		}
@@ -119,82 +119,14 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 			}
 			return preview.preview(os.Stdout, *c, requested.deployCommand(), requested.firstRun(d.configured))
 		}
-		if guided {
-			if err := checkDeploymentCompose(ctx); err != nil {
-				return err
-			}
-			ctx, err = d.transport(ctx)
-			if err != nil {
-				return err
-			}
-			if err := c.askDestination(ctx, preview.projectName, preview.defaultHTTP(), os.Stdin, os.Stderr); err != nil {
-				return err
-			}
-			d.shared.Host = c.Host
-		}
 	}
-	// An empty checkout must never turn the caller's ambient Docker settings
-	// into permission to replace an existing deployment on that daemon.
-	bootstrapContext := !d.configured && !guided && requested.Host == ""
-	if bootstrapContext && (requested.NoInteraction || !deploymentTerminal()) {
-		return fmt.Errorf("choose a deployment destination before continuing. Run forj deploy interactively, pass --host USER@HOST, or set targets.%s.context in deploy.yaml and use --target %s --no-interaction", d.name, d.name)
-	}
-	unattended := requested.Target != "" && requested.NoInteraction
-	confirmed := false
-	if d.configured && !unattended {
-		if err := requested.approveDeploy(d, d.label()); err != nil {
-			return err
-		}
-		confirmed = true
-	}
-	if !guided {
-		if err := checkDeploymentCompose(ctx); err != nil {
-			return err
-		}
-		ctx, err = d.transport(ctx)
-		if err != nil {
-			return err
-		}
-	}
-	if bootstrapContext {
-		if err := requested.approveDeploy(d, deploymentDockerChoice(ctx, "")); err != nil {
-			return err
-		}
-		confirmed = true
-	}
-	if c.Provision {
-		// A selected target already has a daemon. Verify it before allowing
-		// package changes, then recheck the connection after provisioning.
-		if d.selected.Daemon != "" {
-			if _, err := d.inspect(ctx); err != nil {
-				return err
-			}
-		}
-		if err := provision.Deploy(ctx, c.Host, provision.Options{Grant: c.GrantDockerAccess, Verbose: c.Verbose}, os.Stderr); err != nil {
-			return err
-		}
-	}
-	if !confirmed {
-		c.reportDestination(ctx, d.configured, guided)
-	}
-	engine, err := d.inspect(ctx)
+	ctx, h, err := c.openForDeploy(ctx, d, requested, preview)
 	if err != nil {
 		return err
-	}
-	h, err := loadHost(ctx, d, engine)
-	if err != nil {
-		return err
-	}
-	// Choosing a host during setup does not authorize replacing an existing
-	// release. A fresh clone may be missing its shared targets file.
-	if !confirmed && !unattended && h.record.hasRelease() {
-		if err := requested.approveDeploy(d, deploymentDockerChoice(ctx, c.Host)); err != nil {
-			return err
-		}
 	}
 	ctx, stop := deploymentSignals(ctx)
 	defer stop()
-	if err := d.resolveRouting(c, h.record); err != nil {
+	if err := h.resolveRouting(c, h.record); err != nil {
 		return err
 	}
 	if err := c.reconcilePending(ctx, h); err != nil {
@@ -219,6 +151,72 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	}
 	applied = true
 	return c.report(ctx, plan, h)
+}
+
+// openForDeploy checks consent before touching a configured host and again
+// when a new destination turns out to have a release. Only first deployments
+// use the offline preview to offer the SSH and HTTPS prompts.
+func (c *Cmd) openForDeploy(ctx context.Context, d destination, requested Cmd, preview *deploymentPlan) (context.Context, *hostDeployment, error) {
+	guided := c.firstRun(d.configured) && deploymentTerminal()
+	// An empty checkout must never turn the caller's ambient Docker settings
+	// into permission to replace an existing deployment on that daemon.
+	bootstrapContext := !d.configured && !guided && requested.Host == ""
+	if bootstrapContext && (requested.NoInteraction || !deploymentTerminal()) {
+		return ctx, nil, fmt.Errorf("choose a deployment destination before continuing. Run forj deploy interactively, pass --host USER@HOST, or set targets.%s.context in deploy.yaml and use --target %s --no-interaction", d.name, d.name)
+	}
+	unattended := requested.Target != "" && requested.NoInteraction
+	confirmed := false
+	if d.configured && !unattended {
+		if err := requested.approveDeploy(d, d.label()); err != nil {
+			return ctx, nil, err
+		}
+		confirmed = true
+	}
+	if err := checkDeploymentCompose(ctx); err != nil {
+		return ctx, nil, err
+	}
+	ctx, err := d.transport(ctx)
+	if err != nil {
+		return ctx, nil, err
+	}
+	if guided {
+		if err := c.askDestination(ctx, preview.projectName, preview.defaultHTTP(), os.Stdin, os.Stderr); err != nil {
+			return ctx, nil, err
+		}
+		d.shared.Host = c.Host
+	} else if bootstrapContext {
+		if err := requested.approveDeploy(d, deploymentDockerChoice(ctx, "")); err != nil {
+			return ctx, nil, err
+		}
+		confirmed = true
+	}
+	if c.Provision {
+		// A selected target already has a daemon. Verify it before allowing
+		// package changes, then recheck the connection after provisioning.
+		if d.selected.Daemon != "" {
+			if _, err := d.inspect(ctx); err != nil {
+				return ctx, nil, err
+			}
+		}
+		if err := provision.Deploy(ctx, c.Host, provision.Options{Grant: c.GrantDockerAccess, Verbose: c.Verbose}, os.Stderr); err != nil {
+			return ctx, nil, err
+		}
+	}
+	if !confirmed {
+		c.reportDestination(ctx, d.configured, guided)
+	}
+	h, err := d.loadHost(ctx)
+	if err != nil {
+		return ctx, nil, err
+	}
+	// Choosing a host during setup does not authorize replacing an existing
+	// release. A fresh clone may be missing its shared targets file.
+	if !confirmed && !unattended && h.record.hasRelease() {
+		if err := requested.approveDeploy(d, deploymentDockerChoice(ctx, c.Host)); err != nil {
+			return ctx, nil, err
+		}
+	}
+	return ctx, h, nil
 }
 
 // reconcilePending lets a confirmed retry finish the saved release even when

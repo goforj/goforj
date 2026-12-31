@@ -71,7 +71,7 @@ func TestDeployReconcilesBeforeSource(t *testing.T) {
 			if _, err := os.Stat("owner"); !os.IsNotExist(err) && scenario != "held lock" {
 				t.Fatalf("source preparation or recovery retained the lock: %v", err)
 			}
-			saved, err := loadHost(t.Context(), h.destination, h.engine)
+			_, saved, err := h.destination.open(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
