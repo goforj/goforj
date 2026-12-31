@@ -15,6 +15,16 @@ cd "$(dirname "$0")/.."
 export GOWORK=off
 unset CI FORJ_HOST FORJ_DOMAIN FORJ_INGRESS FORJ_PUBLISH FORJ_INGRESS_IMAGE
 target=${2:-}
+recovery_source_ready=false
+recovery_environment=()
+recovery_alpine=alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+if [[ -n ${FORJ_RECOVERY_SOURCE_HOST:-} ]]; then
+  if ! $sqlite || [[ -n $target || -z ${DOCKER_CONTEXT:-} || ! $FORJ_RECOVERY_SOURCE_HOST =~ ^[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+$ ]]; then
+    echo "Recovery proof requires --sqlite, an explicit local DOCKER_CONTEXT and FORJ_RECOVERY_SOURCE_HOST=user@host." >&2
+    exit 2
+  fi
+  source scripts/test-deployment-recovery.sh
+fi
 if [[ -n "$target" ]]; then
   # All fixture resources and commands use the same isolated daemon.
   unset DOCKER_CONTEXT
@@ -130,6 +140,9 @@ cleanup_deployment() {
   if [[ -n "$probe" ]]; then
     wait "$probe" || result=1
   fi
+  if $recovery_source_ready; then
+    (unset DOCKER_CONTEXT; export DOCKER_HOST="ssh://$FORJ_RECOVERY_SOURCE_HOST"; cleanup_project "$project") || result=1
+  fi
   cleanup_project "$project" || result=1
   cleanup_project "$ledger-production" || result=1
   [[ -z "$network_id" ]] || docker network rm "$network_id" >/dev/null || result=1
@@ -226,6 +239,10 @@ if $sqlite; then
   )
 fi
 
+if [[ -n ${FORJ_RECOVERY_SOURCE_HOST:-} ]]; then
+  recovery_prepare_source
+fi
+
 # Only the disposable issuer and client share this network with ingress.
 network_id=$(docker network create --internal "$net")
 cat >"$work/Caddyfile" <<'CONFIG'
@@ -251,7 +268,7 @@ edge=$(docker create --name forj-ingress "${labels[@]}" \
 docker cp "$work/ingress" "$edge:/etc/"
 docker start "$edge" >/dev/null
 
-if ! source_deploy "${https[@]}" --revision "$revision" --json >"$work/first.json" 2>"$work/first.log"; then
+if ! source_deploy "${https[@]}" ${recovery_environment[@]+"${recovery_environment[@]}"} --revision "$revision" --json >"$work/first.json" 2>"$work/first.log"; then
   cat "$work/first.log" >&2
   exit 1
 fi
@@ -259,6 +276,9 @@ cat "$work/first.log" >&2
 test ! -e "$bundle"
 docker volume inspect "forj-deploy-state-$project" >/dev/null
 forj use production </dev/null
+if [[ -n ${FORJ_RECOVERY_SOURCE_HOST:-} ]]; then
+  recovery_verify_destination
+fi
 forj about --json >"$work/selected-about.json"
 grep -Eq '"environment":[[:space:]]*"production"' "$work/selected-about.json"
 grep -Fq "\"revision\":\"$revision\"" "$work/first.json"
