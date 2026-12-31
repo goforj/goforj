@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/rogpeppe/go-internal/lockedfile"
-	"goforj.dev/internal/atomicfile"
 )
 
 // deploymentQueue uses the durable markers as its fallback when bursts outpace the worker.
@@ -47,7 +46,9 @@ func retryDeploymentQueue(ctx context.Context, drain func() error) error {
 		if err == nil || attempt == 3 {
 			return err
 		}
-		timer := time.NewTimer(time.Second << attempt)
+		delay := time.Second << attempt
+		deploymentProgress.Warnf("Deployment queue: %v. Retrying in %s (%d/3)", err, delay, attempt+1)
+		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -77,13 +78,10 @@ func (c *ListenCmd) drain(ctx context.Context, dir, revision string) error {
 	defer unlock()
 	revisions := []string{revision}
 	if revision == "" {
-		entries, err := os.ReadDir(dir)
+		var err error
+		revisions, err = c.pendingDeliveries(dir)
 		if err != nil {
 			return err
-		}
-		revisions = make([]string, 0, len(entries))
-		for _, entry := range entries {
-			revisions = append(revisions, entry.Name())
 		}
 	}
 	for _, rev := range revisions {
@@ -97,30 +95,20 @@ func (c *ListenCmd) drain(ctx context.Context, dir, revision string) error {
 	return nil
 }
 
-const (
-	deliveryInProgress = "deploying\n"
-	deliveryHandled    = "handled\n"
-)
-
 // processDelivery claims a pending marker before invoking the deploy. A
 // queue retry after the host changed must never automatically rerun a
 // migration merely because recording the result failed.
 func (c *ListenCmd) processDelivery(ctx context.Context, path, rev string) error {
-	info, err := os.Lstat(path)
+	state, err := readDeliveryMarker(path)
 	if os.IsNotExist(err) {
 		// Another drain may have removed a failed delivery.
 		return nil
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("read delivery %s: %w", rev, err)
 	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("invalid delivery marker for %s", rev)
-	}
-	if info.Size() != 0 {
-		// The checkout lock excludes other workers. Skip completed markers
-		// without opening a file for every past deployment on startup.
-		if info.Size() != int64(len(deliveryHandled)) {
+	if state != "" {
+		if state != deliveryHandled {
 			deploymentProgress.Warnf("Deployment %s has no confirmed result. Check %s before retrying manually", rev, deploymentCommand(c.Target, "deploy:status"))
 		}
 		return nil
@@ -128,8 +116,8 @@ func (c *ListenCmd) processDelivery(ctx context.Context, path, rev string) error
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := atomicfile.Write(path, []byte(deliveryInProgress), 0600); err != nil {
-		return err
+	if err := writeDeliveryMarker(path, deliveryInProgress); err != nil {
+		return fmt.Errorf("claim delivery %s: %w", rev, err)
 	}
 	if err := c.deliver(ctx, rev); err != nil {
 		if ctx.Err() != nil {
@@ -138,10 +126,16 @@ func (c *ListenCmd) processDelivery(ctx context.Context, path, rev string) error
 		if removeErr := os.Remove(path); removeErr != nil {
 			return fmt.Errorf("deployment %s failed (%v), could not clear its marker: %w", rev, err, removeErr)
 		}
+		if err := syncDeliveryDirectory(filepath.Dir(path)); err != nil {
+			return fmt.Errorf("sync removed delivery %s: %w", rev, err)
+		}
 		deploymentProgress.Errorf("Deployment %s failed, redeliver the event to retry: %v", rev, err)
 		return nil
 	}
-	return atomicfile.Write(path, []byte(deliveryHandled), 0600)
+	if err := writeDeliveryMarker(path, deliveryHandled); err != nil {
+		return fmt.Errorf("record result for delivery %s: %w", rev, err)
+	}
+	return nil
 }
 
 // lockDeploymentQueue lets an idle listener stop while preserving ownership until a late lock is released.
@@ -177,4 +171,39 @@ func lockDeploymentQueue(ctx context.Context, lock func() (func(), error)) (func
 		}
 		return result.unlock, result.err
 	}
+}
+
+// pendingDeliveries reports recovery state only during startup or overflow scans.
+func (c *ListenCmd) pendingDeliveries(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var pending []string
+	var handled, unconfirmed int
+	for _, entry := range entries {
+		if !deploymentCommit.MatchString(entry.Name()) {
+			continue
+		}
+		state, err := readDeliveryMarker(filepath.Join(dir, entry.Name()))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch state {
+		case "":
+			pending = append(pending, entry.Name())
+		case deliveryHandled:
+			handled++
+		default:
+			unconfirmed++
+		}
+	}
+	deploymentProgress.Infof("Deployment queue: %d pending, %d handled, %d unconfirmed (%s)", len(pending), handled, unconfirmed, dir)
+	if unconfirmed > 0 {
+		deploymentProgress.Warnf("Unconfirmed deliveries require review. Check %s and the queue markers before retrying manually", deploymentCommand(c.Target, "deploy:status"))
+	}
+	return pending, nil
 }

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -98,7 +99,7 @@ func (c *ListenCmd) revision(event string, body []byte) string {
 	return ""
 }
 
-// handler acknowledges accepted revisions only after the durable queue file is closed.
+// handler acknowledges accepted revisions only after the marker and its directory are synced.
 func (c *ListenCmd) handler(secret []byte, dir string, notify func(string)) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /deploy", func(w http.ResponseWriter, r *http.Request) {
@@ -120,30 +121,20 @@ func (c *ListenCmd) handler(secret []byte, dir string, notify func(string)) http
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		path := filepath.Join(dir, rev)
-		file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
-		if os.IsExist(err) {
-			info, err := os.Lstat(path)
-			if err != nil || !info.Mode().IsRegular() {
-				w.WriteHeader(http.StatusServiceUnavailable)
-				return
-			}
-			if info.Size() == 0 {
-				notify(rev)
-			}
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
+		created, pending, err := acceptDeliveryMarker(filepath.Join(dir, rev))
 		if err != nil {
+			deploymentProgress.Errorf("Could not queue deployment %s: %v", rev, err)
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		if err := file.Close(); err != nil {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
+		if pending {
+			notify(rev)
 		}
-		notify(rev)
-		w.WriteHeader(http.StatusAccepted)
+		if created {
+			w.WriteHeader(http.StatusAccepted)
+		} else {
+			w.WriteHeader(http.StatusNoContent)
+		}
 	})
 	return mux
 }
@@ -172,7 +163,7 @@ func (c *ListenCmd) Run(ctx context.Context) error {
 		return err
 	}
 	dir := c.queueDirectory()
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := prepareDeliveryDirectory(dir); err != nil {
 		return err
 	}
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", c.Port))
@@ -187,6 +178,9 @@ func (c *ListenCmd) Run(ctx context.Context) error {
 	go func() { done <- server.Serve(listener) }()
 	deploymentProgress.Infof("Listening on http://%s/deploy for %s · %s · %s", listener.Addr(), c.Repository, c.Target, c.project)
 	c.startupFeedback(ctx)
+	if runtime.GOOS == "windows" {
+		deploymentProgress.Warnf("Windows flushes delivery files but cannot sync queue directories. After a power loss, check %s for missed or unconfirmed deployments before redelivering", deploymentCommand(c.Target, "deploy:status"))
+	}
 	for {
 		var revision string
 		select {
@@ -201,7 +195,7 @@ func (c *ListenCmd) Run(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return nil
 			}
-			deploymentProgress.Errorf("Deployment queue: %v", err)
+			deploymentProgress.Errorf("Deployment queue retries exhausted: %v. Inspect %s and the markers in %s before redelivery or restart", err, deploymentCommand(c.Target, "deploy:status"), dir)
 		}
 	}
 }

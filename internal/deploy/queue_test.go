@@ -8,9 +8,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"goforj.dev/console"
 )
 
 // TestDeploymentQueueRestartGate checks that a restart sees only the revisions accepted under its rules.
@@ -328,5 +331,228 @@ esac
 	marker, err := os.ReadFile(filepath.Join(dir, rev))
 	if err != nil || string(marker) != "handled\n" {
 		t.Fatalf("lost handled marker: %q, %v", marker, err)
+	}
+}
+
+// TestDeploymentQueueMarkerDurability exercises publication, redelivery and
+// replacement using the same filesystem operations as the listener.
+func TestDeploymentQueueMarkerDurability(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dir := filepath.Join("nested", "queue")
+	if err := prepareDeliveryDirectory(dir); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, strings.Repeat("1", 40))
+	for _, state := range []string{"", deliveryInProgress, deliveryHandled} {
+		if state != "" {
+			if err := writeDeliveryMarker(path, state); err != nil {
+				t.Fatal(err)
+			}
+		}
+		created, pending, err := acceptDeliveryMarker(path)
+		if err != nil || created != (state == "") || pending != (state == "") {
+			t.Fatalf("state %q: created=%t, pending=%t, err=%v", state, created, pending, err)
+		}
+		if got, err := readDeliveryMarker(path); err != nil || got != state {
+			t.Fatalf("marker=%q, want=%q, err=%v", got, state, err)
+		}
+	}
+}
+
+// TestDeploymentQueueConcurrentAcceptance checks that each duplicate request
+// finishes its own persistence before reporting the pending marker as accepted.
+func TestDeploymentQueueConcurrentAcceptance(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, strings.Repeat("1", 40))
+	const requests = 32
+	var createdCount int
+	var mu sync.Mutex
+	var workers sync.WaitGroup
+	for range requests {
+		workers.Go(func() {
+			created, pending, err := acceptDeliveryMarker(path)
+			if err != nil || !pending {
+				t.Errorf("pending=%t, err=%v", pending, err)
+			}
+			if created {
+				mu.Lock()
+				createdCount++
+				mu.Unlock()
+			}
+		})
+	}
+	workers.Wait()
+	if createdCount != 1 {
+		t.Fatalf("created %d markers", createdCount)
+	}
+}
+
+// TestDeploymentQueueMarkerErrors preserves errors instead of acknowledging
+// markers that could not be published or whose type is unsafe to read.
+func TestDeploymentQueueMarkerErrors(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing", "marker")
+	invalid := filepath.Join(dir, "directory")
+	if err := os.Mkdir(invalid, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{missing, invalid} {
+		if _, _, err := acceptDeliveryMarker(path); err == nil {
+			t.Errorf("accepted %s", path)
+		}
+		if err := writeDeliveryMarker(path, deliveryInProgress); err == nil {
+			t.Errorf("replaced %s", path)
+		}
+		if _, err := readDeliveryMarker(path); err == nil {
+			t.Errorf("read %s", path)
+		}
+	}
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareDeliveryDirectory(filepath.Join(file, "queue")); err == nil {
+		t.Fatal("prepared a queue beneath a file")
+	}
+	if runtime.GOOS != "windows" {
+		if err := syncDeliveryDirectory(filepath.Join(dir, "missing")); err == nil {
+			t.Fatal("synced a missing directory")
+		}
+	}
+}
+
+// TestDeploymentQueueSummary verifies that damaged markers with the same length
+// as handled markers remain unconfirmed and that feedback does not mutate state.
+func TestDeploymentQueueSummary(t *testing.T) {
+	dir := t.TempDir()
+	states := []string{"", deliveryHandled, deliveryInProgress, "unknown\n", deliveryHandled + "trailing", strings.Repeat("x", 1024)}
+	for i, state := range states {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%040x", i+1)), []byte(state), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".temporary"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	original := deploymentProgress
+	t.Cleanup(func() { deploymentProgress = original })
+	deploymentProgress = console.New(console.Config{Stdout: &out, Stderr: &out})
+	cmd := ListenCmd{Target: "staging"}
+	pending, err := cmd.pendingDeliveries(dir)
+	if err != nil || len(pending) != 1 || pending[0] != fmt.Sprintf("%040x", 1) {
+		t.Fatalf("pending=%v, err=%v", pending, err)
+	}
+	for _, want := range []string{"1 pending, 1 handled, 4 unconfirmed", dir, "Unconfirmed deliveries require review", "deploy:status", "staging"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in %s", want, out.String())
+		}
+	}
+	for i, state := range states {
+		path := filepath.Join(dir, fmt.Sprintf("%040x", i+1))
+		if data, err := os.ReadFile(path); err != nil || string(data) != state {
+			t.Errorf("summary changed %s: %q, %v", path, data, err)
+		}
+	}
+	out.Reset()
+	if err := cmd.drain(t.Context(), dir, fmt.Sprintf("%040x", 4)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "has no confirmed result") || strings.Contains(out.String(), "Deployment queue:") {
+		t.Fatalf("targeted notification failed to flag damaged marker or scanned history: %s", out.String())
+	}
+	if _, err := cmd.pendingDeliveries(filepath.Join(dir, "missing")); err == nil {
+		t.Fatal("summarized a missing queue")
+	}
+	if err := os.Mkdir(filepath.Join(dir, strings.Repeat("f", 40)), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cmd.pendingDeliveries(dir); err == nil {
+		t.Fatal("summarized invalid marker as pending")
+	}
+}
+
+// TestDeploymentQueueRetryFeedback makes the delay and attempt visible to operators.
+func TestDeploymentQueueRetryFeedback(t *testing.T) {
+	var out strings.Builder
+	original := deploymentProgress
+	t.Cleanup(func() { deploymentProgress = original })
+	deploymentProgress = console.New(console.Config{Stdout: &out, Stderr: &out})
+	synctest.Test(t, func(t *testing.T) {
+		attempts := 0
+		if err := retryDeploymentQueue(t.Context(), func() error {
+			attempts++
+			if attempts == 1 {
+				return errors.New("queue temporarily unavailable")
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, want := range []string{"queue temporarily unavailable", "Retrying in 1s (1/3)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in %s", want, out.String())
+		}
+	}
+}
+
+// TestDeploymentQueueDirectorySyncFailure simulates an accessible marker whose
+// parent cannot be opened for syncing. Claims must stop before running commands.
+func TestDeploymentQueueDirectorySyncFailure(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires POSIX directory permissions enforced for the current user")
+	}
+	for _, transition := range []string{"accept", "claim", "result"} {
+		t.Run(transition, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, strings.Repeat("1", 40))
+			if transition != "accept" {
+				if _, _, err := acceptDeliveryMarker(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Chmod(dir, 0300); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
+			cmd := ListenCmd{Target: "staging"}
+			var err error
+			switch transition {
+			case "accept":
+				_, _, err = acceptDeliveryMarker(path)
+			case "claim":
+				err = cmd.processDelivery(t.Context(), path, strings.Repeat("1", 40))
+			case "result":
+				err = writeDeliveryMarker(path, deliveryHandled)
+			}
+			if !errors.Is(err, os.ErrPermission) {
+				t.Fatalf("directory sync failure was lost: %v", err)
+			}
+			if err := os.Chmod(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			switch transition {
+			case "accept":
+				created, pending, err := acceptDeliveryMarker(path)
+				if err != nil || created || !pending {
+					t.Fatalf("failed acceptance cannot recover: created=%t pending=%t err=%v", created, pending, err)
+				}
+			case "claim":
+				if state, err := readDeliveryMarker(path); err != nil || state != deliveryInProgress {
+					t.Fatalf("claim did not stop before command execution: state=%q, err=%v", state, err)
+				}
+				if err := cmd.processDelivery(t.Context(), path, strings.Repeat("1", 40)); err != nil {
+					t.Fatal(err)
+				}
+				if state, err := readDeliveryMarker(path); err != nil || state != deliveryInProgress {
+					t.Fatalf("retried an unconfirmed command: state=%q, err=%v", state, err)
+				}
+			case "result":
+				if state, err := readDeliveryMarker(path); err != nil || state != deliveryHandled {
+					t.Fatalf("result changed after sync failure: state=%q, err=%v", state, err)
+				}
+			}
+		})
 	}
 }
