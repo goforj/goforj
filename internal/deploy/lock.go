@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -41,6 +42,16 @@ func (o lockOperation) safeName() string {
 	}
 }
 
+// githubRunID accepts only a positive, numeric run identifier from either
+// GitHub Actions or a Docker volume. Never print arbitrary host metadata.
+func githubRunID(value string) string {
+	id, err := strconv.ParseUint(value, 10, 64)
+	if err != nil || id == 0 {
+		return ""
+	}
+	return strconv.FormatUint(id, 10)
+}
+
 // lockDeploymentHost coordinates independent checkouts through the target daemon.
 // Docker reuses an existing named volume without replacing its creation labels.
 func lockDeploymentHost(ctx context.Context, dockerArgs []string, project string, operation lockOperation) (func() error, error) {
@@ -57,20 +68,26 @@ func lockDeploymentHost(ctx context.Context, dockerArgs []string, project string
 	}
 	held := errors.New("deployment lock held")
 	check := func(ctx context.Context) error {
-		current, err := run(ctx, "inspect", "--format", `{{index .Labels "dev.goforj.deploy.owner"}}|{{index .Labels "dev.goforj.deploy.operation"}}|{{.CreatedAt}}`, name)
+		current, err := run(ctx, "inspect", "--format", `{{index .Labels "dev.goforj.deploy.owner"}}|{{index .Labels "dev.goforj.deploy.operation"}}|{{.CreatedAt}}|{{index .Labels "dev.goforj.deploy.github-run"}}`, name)
 		if err != nil {
 			return err
 		}
-		parts := strings.SplitN(current, "|", 3)
+		parts := strings.SplitN(current, "|", 4)
 		if parts[0] != owner {
 			category, created := "unknown", "unknown"
-			if len(parts) == 3 {
+			if len(parts) >= 3 {
 				category = lockOperation(parts[1]).safeName()
 				if timestamp, err := time.Parse(time.RFC3339Nano, parts[2]); err == nil {
 					created = timestamp.UTC().Format(time.RFC3339)
 				}
 			}
-			return fmt.Errorf("%w on the target Docker host (operation: %s, created: %s). Inspect with docker volume inspect %s on that host. Confirm the owning operation has stopped before removing it with docker volume rm %s. Never rely on lock age alone", held, category, created, name, name)
+			var runHint string
+			if len(parts) == 4 {
+				if id := githubRunID(parts[3]); id != "" {
+					runHint = ", GitHub Actions run " + id
+				}
+			}
+			return fmt.Errorf("%w on the target Docker host (operation: %s, created: %s%s). Inspect with docker volume inspect %s on that host. Confirm the owning operation has stopped before removing it with docker volume rm %s. Never rely on lock age alone", held, category, created, runHint, name, name)
 		}
 		return nil
 	}
@@ -83,7 +100,11 @@ func lockDeploymentHost(ctx context.Context, dockerArgs []string, project string
 		_, err := run(cleanup, "rm", name)
 		return err
 	}
-	_, err := run(ctx, "create", "--label", label+"="+owner, "--label", "dev.goforj.deploy.operation="+operation.safeName(), name)
+	create := []string{"create", "--label", label + "=" + owner, "--label", "dev.goforj.deploy.operation=" + operation.safeName()}
+	if id := githubRunID(os.Getenv("GITHUB_RUN_ID")); id != "" && os.Getenv("GITHUB_ACTIONS") == "true" {
+		create = append(create, "--label", "dev.goforj.deploy.github-run="+id)
+	}
+	_, err := run(ctx, append(create, name)...)
 	if err == nil {
 		err = check(ctx)
 	}

@@ -100,7 +100,10 @@ func TestDeploymentHostLock(t *testing.T) {
 [ "$4" != "$FAIL" ] || exit 11
 case "$4" in
 create)
-  if [ ! -e "$9" ]; then echo "${6#*=}" > "$9"; fi
+  owner="${6#*=}"
+  shift 8
+  if [ "$1" = --label ]; then shift 2; fi
+  if [ ! -e "$1" ]; then echo "$owner" > "$1"; fi
   [ "$FAIL" != lost-create ] || exit 11
   ;;
 inspect)
@@ -187,6 +190,8 @@ func TestDeploymentLockDiagnostics(t *testing.T) {
 		{"current", "|rollback|2026-12-30T14:12:15Z", "rollback", "2026-12-30T14:12:15Z"},
 		{"legacy", "|<no value>|2026-12-30T14:12:15Z", "unknown", "2026-12-30T14:12:15Z"},
 		{"legacy response", "", "unknown", "unknown"},
+		{"run", "|deploy|2026-12-30T14:12:15Z|242", "deploy", "2026-12-30T14:12:15Z"},
+		{"invalid run", "|deploy|2026-12-30T14:12:15Z|SECRET_RUN", "deploy", "2026-12-30T14:12:15Z"},
 		{"untrusted", "|SECRET_ARGUMENT|SECRET_TIMESTAMP", "unknown", "unknown"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -194,6 +199,8 @@ func TestDeploymentLockDiagnostics(t *testing.T) {
 			t.Chdir(dir)
 			t.Setenv("PATH", dir)
 			t.Setenv("LOCK_TEST_METADATA", test.metadata)
+			t.Setenv("GITHUB_ACTIONS", "false")
+			t.Setenv("GITHUB_RUN_ID", "242")
 			script := `#!/bin/sh
 set -eu
 printf '%s\n' "$1 $2" >> calls
@@ -221,6 +228,9 @@ esac
 					t.Errorf("missing %q in %v", want, err)
 				}
 			}
+			if strings.Contains(err.Error(), "GitHub Actions run 242") != (test.name == "run") {
+				t.Errorf("wrong owner hint: %v", err)
+			}
 			if strings.Contains(err.Error(), "SECRET") || strings.Contains(err.Error(), "foreign-owner") {
 				t.Fatalf("exposed arbitrary lock metadata: %v", err)
 			}
@@ -246,8 +256,22 @@ func TestLockOperationNames(t *testing.T) {
 	}
 }
 
+// TestGitHubRunID rejects absent, zero, out-of-range or nonnumeric job identifiers.
+func TestGitHubRunID(t *testing.T) {
+	for _, value := range []string{"", "0", "-7", "+5", "18446744073709551616", "1\nextra", "1|3", "arbitrary"} {
+		if got := githubRunID(value); got != "" {
+			t.Errorf("accepted run identifier %q", value)
+		}
+	}
+	if got := githubRunID("12345678901"); got != "12345678901" {
+		t.Errorf("unexpected run identifier %q", got)
+	}
+}
+
 // TestDeploymentLockMetadata keeps acquisition and release at two Docker calls each.
 func TestDeploymentLockMetadata(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("GITHUB_RUN_ID", "12345678901")
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX Docker fixture")
 	}
@@ -259,6 +283,8 @@ set -eu
 printf '%s\n' "$1 $2" >> calls
 case "$1 $2" in
  'volume create')
+  test "$7" = --label && test "$8" = dev.goforj.deploy.github-run=12345678901 || exit 1
+  test "$9" = forj-deploy-lock-shop
   printf '%s|%s|2026-12-30T14:12:15Z\n' "${4#*=}" "${6#*=}" > owner ;;
  'volume inspect') /bin/cat owner ;;
  'volume rm') /bin/rm owner ;;
