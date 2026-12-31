@@ -34,10 +34,11 @@ func verifyDeploymentRevision(ctx context.Context, revision string) error {
 	return checkDeploymentChanges(ctx)
 }
 
-// checkDeploymentChanges keeps generated release metadata separate from uncommitted source.
+// checkDeploymentChanges covers the entire revision, including sibling modules
+// used by a nested Project. Only this Project can contribute release metadata.
 func checkDeploymentChanges(ctx context.Context) error {
 	// A preview must not refresh the checkout's on-disk Git index.
-	changes, err := exec.CommandContext(ctx, "git", "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=none", "--", ".").Output()
+	changes, err := exec.CommandContext(ctx, "git", "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=none").Output()
 	if err != nil {
 		return fmt.Errorf("check deployment checkout: %w", err)
 	}
@@ -49,9 +50,12 @@ func checkDeploymentChanges(ctx context.Context) error {
 		return err
 	}
 	for change := range strings.SplitSeq(strings.TrimSuffix(string(changes), "\x00"), "\x00") {
-		// Git porcelain paths start at the repository root, even with a Project pathspec.
-		path, untracked := strings.CutPrefix(change, "?? "+prefix)
-		if untracked {
+		if file, untracked := strings.CutPrefix(change, "?? "); untracked {
+			// Untracked files outside this Project never enter the exported index.
+			path, inProject := strings.CutPrefix(file, prefix)
+			if !inProject {
+				continue
+			}
 			switch path {
 			case "deploy/production/.gitignore", "deploy/production/.env",
 				"deploy/production/compose.yaml", "deploy/production/forj.deploy.yml",
@@ -79,23 +83,29 @@ func (c Cmd) buildSource(ctx context.Context) (string, func() error, error) {
 	if c.Revision == "" {
 		return ".", func() error { return nil }, nil
 	}
-	source, cleanup, err := c.revisionCheckout(ctx)
-	if err != nil {
-		return "", nil, err
-	}
-	if err := exportSubmodules(ctx, ".", source); err != nil {
-		return "", nil, errors.Join(err, cleanup())
-	}
-	return source, cleanup, nil
-}
-
-// revisionCheckout keeps Git metadata available to real builds while leaving
-// the checkout and worktree registry untouched during offline previews.
-func (c Cmd) revisionCheckout(ctx context.Context) (string, func() error, error) {
 	prefix, err := deploymentGitPrefix(ctx)
 	if err != nil {
 		return "", nil, err
 	}
+	// Both Git and go.mod replacements can cross the Project directory.
+	// Export the verified repository once, then build from its Project.
+	root, err := filepath.Rel(filepath.FromSlash(prefix), ".")
+	if err != nil {
+		return "", nil, err
+	}
+	tree, cleanup, err := c.revisionCheckout(ctx, root)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := exportSubmodules(ctx, root, tree); err != nil {
+		return "", nil, errors.Join(err, cleanup())
+	}
+	return filepath.Join(tree, prefix), cleanup, nil
+}
+
+// revisionCheckout keeps Git metadata available to real builds while leaving
+// the checkout and worktree registry untouched during offline previews.
+func (c Cmd) revisionCheckout(ctx context.Context, root string) (string, func() error, error) {
 	dir, err := os.MkdirTemp("", "forj-release-")
 	if err != nil {
 		return "", nil, err
@@ -105,10 +115,10 @@ func (c Cmd) revisionCheckout(ctx context.Context) (string, func() error, error)
 		// The verified index matches HEAD. Export it privately without registering
 		// a worktree, running checkout hooks or refreshing the user's Git index.
 		cleanup := func() error { return os.RemoveAll(dir) }
-		if err := exportRevisionIndex(ctx, ".", tree); err != nil {
+		if err := exportRevisionIndex(ctx, root, tree); err != nil {
 			return "", nil, errors.Join(fmt.Errorf("read deployment revision for preview: %w", err), cleanup())
 		}
-		return filepath.Join(tree, prefix), cleanup, nil
+		return tree, cleanup, nil
 	}
 	if out, err := exec.CommandContext(ctx, "git", "worktree", "add", "--quiet", "--detach", tree, c.Revision).CombinedOutput(); err != nil {
 		os.RemoveAll(dir)
@@ -122,7 +132,7 @@ func (c Cmd) revisionCheckout(ctx context.Context) (string, func() error, error)
 		}
 		return os.Remove(dir)
 	}
-	return filepath.Join(tree, prefix), cleanup, nil
+	return tree, cleanup, nil
 }
 
 // exportRevisionIndex leaves ignored local files and Git metadata out of the build.

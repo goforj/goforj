@@ -299,11 +299,27 @@ func TestRevisionDatabaseDrivers(t *testing.T) {
 // TestRevisionSubmodules protects offline preview and release builds from
 // silently losing pinned dependencies in a nested Project.
 func TestRevisionSubmodules(t *testing.T) {
+	for _, link := range []string{"apps/shop/support library", "libraries/shared"} {
+		t.Run(link, func(t *testing.T) {
+			testRevisionSubmodule(t, link)
+		})
+	}
+}
+
+// testRevisionSubmodule treats a local replacement in a sibling directory
+// exactly like an in-Project dependency, including its nested Git links.
+func testRevisionSubmodule(t *testing.T, link string) {
+	t.Helper()
 	t.Chdir(t.TempDir())
 	git := revisionGit(t)
 	const projectDir = "apps/shop"
-	const dependency = "support library"
-	const child = dependency + "/codec"
+	dependency, err := filepath.Rel(projectDir, link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(dependency, "codec")
+	writeOverrideInput(t, projectDir, "go.mod", "module example.com/shop\nreplace example.com/shared => \"./"+filepath.ToSlash(dependency)+"\"\n")
+	writeOverrideInput(t, link, "go.mod", "module example.com/shared\n")
 	initRepo := func(dir, link string) {
 		t.Helper()
 		git("init", "-q", dir)
@@ -318,9 +334,10 @@ func TestRevisionSubmodules(t *testing.T) {
 	writeOverrideInput(t, leaf, ".gitignore", ".env\n")
 	initRepo(leaf, "")
 	initRepo(filepath.Join(projectDir, dependency), "codec")
-	initRepo(".", projectDir+"/"+dependency)
+	initRepo(".", link)
 	t.Chdir(projectDir)
 	writeOverrideInput(t, child, ".env", "local only")
+	writeOverrideInput(t, "../other", "scratch.txt", "unrelated local change")
 	revision := git("rev-parse", "HEAD")
 	if err := verifyDeploymentRevision(t.Context(), revision); err != nil {
 		t.Fatal(err)
@@ -335,9 +352,9 @@ func TestRevisionSubmodules(t *testing.T) {
 		if body, err := os.ReadFile(filepath.Join(dir, child, "codec.go")); err != nil || string(body) != "package codec\n" {
 			t.Errorf("missing pinned dependency: %s, %v", body, err)
 		}
-		for _, file := range []string{".env", ".git"} {
-			if _, err := os.Lstat(filepath.Join(dir, child, file)); !os.IsNotExist(err) {
-				t.Errorf("copied private submodule file %s: %v", file, err)
+		for _, file := range []string{filepath.Join(child, ".env"), filepath.Join(child, ".git"), "../other/scratch.txt"} {
+			if _, err := os.Lstat(filepath.Join(dir, file)); !os.IsNotExist(err) {
+				t.Errorf("copied private checkout file %s: %v", file, err)
 			}
 		}
 		if err := cleanup(); err != nil {

@@ -297,11 +297,11 @@ func (c *ListenCmd) checkoutDelivery(ctx context.Context, rev string) (bool, err
 	if err := git("merge", "--ff-only", "--no-overwrite-ignore", rev); err != nil {
 		return false, err
 	}
-	// Follow reviewed URL changes in .gitmodules as well as new commits.
-	if err := git("submodule", "sync", "--recursive", "--", "."); err != nil {
+	// Match the recursive CI checkout, including dependencies of nested Projects.
+	if err := git("submodule", "sync", "--recursive"); err != nil {
 		return false, fmt.Errorf("sync the listener's dependency URLs with git submodule sync --recursive before redelivering: %w", err)
 	}
-	if err := git("submodule", "update", "--init", "--recursive", "--checkout", "--", "."); err != nil {
+	if err := git("submodule", "update", "--init", "--recursive", "--checkout"); err != nil {
 		return false, fmt.Errorf("update the listener checkout with git submodule update --init --recursive before redelivering: %w", err)
 	}
 	return true, nil
