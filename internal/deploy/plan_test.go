@@ -14,6 +14,34 @@ import (
 	"goforj.dev/internal/testkit"
 )
 
+// TestComposeContainerCollision catches foreign and unowned names even when
+// another target has stopped its App without removing the container.
+func TestComposeContainerCollision(t *testing.T) {
+	for _, tc := range []struct{ name, response, want string }{
+		{"available", "exit 0", ""},
+		{"scaled", "echo 'shop-qa-east-app-3|shop-qa-east'", ""},
+		{"neighbour", "echo 'shop-qa-east-app-1|shop-qa'", "shop-qa-east-app-1 already exists outside shop-qa-east"},
+		{"standalone", "echo 'shop-qa-east-app-1|'", "container_name"},
+		{"malformed", "echo 'unknown'", "verify Docker container ownership"},
+		{"unavailable", "exit 1", "check Compose container names"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeHost(t, `"ps -a") `+tc.response+`;;`)
+			stack := newDeploymentStack("shop-qa-east")
+			stack.Services["app"] = map[string]any{}
+			stack.Services["jobs.v2"] = map[string]any{}
+			err := stack.checkContainerNames(t.Context(), []string{"--context", "fixture"})
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("container preflight returned %v, want %q", err, tc.want)
+			}
+			calls, err := os.ReadFile("docker.log")
+			if err != nil || !strings.Contains(string(calls), `--context fixture ps -a --filter name=^/shop-qa-east-(app|jobs\.v2)-[0-9]+$`) {
+				t.Fatalf("wrong host or name filter: %s, %v", calls, err)
+			}
+		})
+	}
+}
+
 // writePreviewFixture gives offline tests a checkout without any host tools, generated state or secrets.
 func writePreviewFixture(t *testing.T, components string) {
 	t.Helper()

@@ -315,6 +315,9 @@ func (c Cmd) prepareRelease(ctx context.Context, h *hostDeployment) (_ *deployme
 	}
 	plan.reportChanges()
 	if !plan.override {
+		if err := plan.checkContainerNames(ctx, h.engine.args); err != nil {
+			return nil, err
+		}
 		if err := checkPortConflicts(ctx, h.engine.args, plan.Name, slices.Sorted(maps.Keys(plan.Listeners))); err != nil {
 			return nil, err
 		}

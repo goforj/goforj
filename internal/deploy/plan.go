@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
+	"goforj.dev/internal/compose"
 	"goforj.dev/internal/descriptor"
 	"goforj.dev/internal/envfile"
 	"goforj.dev/internal/projectlayout"
@@ -65,6 +68,31 @@ func (p *deploymentPlan) configureRouting(c Cmd) error {
 		return err
 	}
 	return p.configurePorts(c.Publish)
+}
+
+// checkContainerNames catches ambiguous Compose names before a build, migration
+// or route change. Keep Compose's automatic names so up --scale still works.
+func (s deploymentStack) checkContainerNames(ctx context.Context, args []string) error {
+	names := slices.Sorted(maps.Keys(s.Services))
+	for i, name := range names {
+		names[i] = regexp.QuoteMeta(name)
+	}
+	filter := "name=^/" + regexp.QuoteMeta(s.Name) + "-(" + strings.Join(names, "|") + ")-[0-9]+$"
+	const format = `{{.Names}}|{{.Label "com.docker.compose.project"}}`
+	output, err := compose.Docker(ctx, args, "ps", "-a", "--filter", filter, "--format", format).Output()
+	if err != nil {
+		return fmt.Errorf("check Compose container names on the Docker host: %w", err)
+	}
+	for line := range strings.Lines(string(output)) {
+		name, owner, ok := strings.Cut(strings.TrimSpace(line), "|")
+		if !ok {
+			return errors.New("could not verify Docker container ownership")
+		}
+		if owner != s.Name {
+			return fmt.Errorf("Docker container %s already exists outside %s. Choose another target name or set a distinct container_name in the target's compose.override.yaml", name, s.Name)
+		}
+	}
+	return nil
 }
 
 // planTargetInputs keeps an explicit settings file independent of a portable bundle's credentials.

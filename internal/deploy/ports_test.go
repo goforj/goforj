@@ -382,6 +382,7 @@ case "$1 $2" in
  "compose version") echo '2.26.1';;
  "info --format") echo 'amd64 host';;
  "volume ls") ;;
+ "ps -a") test "$3" = --filter && test "${4#name=}" != "$4";;
  "ps --no-trunc") echo "$ID|||";;
  "container inspect") echo '{"8080/tcp":[{"HostIp":"127.0.0.1","HostPort":"9000"}]}';;
  *) exit 1;;
