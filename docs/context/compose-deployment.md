@@ -4,6 +4,8 @@ Run `forj deploy` to ship a Project to a Linux host over SSH or through a Docker
 
 Install the Project build tools and the Docker CLI with the Compose plugin on the machine running `forj`. Give each Project sharing a host a distinct Project name.
 
+GoForj generates production Compose services from the Apps and components in `.goforj.yml`. Services you add only to the development `docker-compose.yml` stay in development. Put extra production services in `deploy/production/compose.override.yaml`. To operate an existing stack, [bind its Compose files](#use-a-compose-override-or-custom-binding).
+
 ## Deploy a Project
 
 Run `forj deploy` from the Project root. The first interactive deployment asks where to run the Project and how to expose its default HTTP App. On a new SSH host, GoForj checks for Docker and Compose and offers to install missing packages. On subsequent deploys, confirm the full Compose project name when prompted.
@@ -12,15 +14,21 @@ Run `forj deploy` from the Project root. The first interactive deployment asks w
 forj deploy
 ```
 
-To request installation explicitly, pass `--host` and `--provision`. Review the plan first with `forj host:provision deploy@shop.example.com --dry-run`. Add `--grant-docker-access` only when the SSH account should have root-equivalent Docker access.
+On Debian 13 and Ubuntu 24.04, you can review the host changes separately.
 
 ```sh
-forj deploy --host deploy@shop.example.com --provision
+forj host:provision deploy@shop.example.com --dry-run
 ```
 
-Provisioning supports Debian 13 and Ubuntu 24.04 and requires root or passwordless sudo. When Docker works but Compose is missing, GoForj installs the matching Compose plugin without changing Docker group membership.
+For a fresh Docker Engine install, sign in as root or use an account with passwordless sudo and explicitly grant it Docker group membership. Membership gives root-equivalent access. If you approve that access for `deploy`, run the following command.
 
-GoForj builds for the host architecture, runs configured migrations, starts the runtime services, and checks readiness. A public HTTP App uses managed HTTPS when you provide a domain. Without a domain, GoForj binds HTTP to loopback and prints a tunnel command. Start the tunnel in another terminal before opening its URL. For workers and schedulers, check service state and logs.
+```sh
+forj deploy --host deploy@shop.example.com --provision --grant-docker-access
+```
+
+For a root login, use `forj deploy --host root@shop.example.com --provision`. If the SSH user can already run Docker and only Compose is missing, use `--provision` alone. GoForj installs the matching plugin and leaves Docker group membership unchanged.
+
+GoForj builds for the host architecture, runs configured migrations, starts the runtime services, and checks readiness. A public HTTP App uses managed HTTPS when you provide a domain. Without a domain, GoForj binds HTTP to loopback. For SSH hosts and SSH-backed Docker contexts, start the printed tunnel in another terminal before opening the URL. If the endpoint is unavailable, open the loopback URL on the Docker host. For workers and schedulers, check service state and logs.
 
 Use `--dry-run` to review the checkout and `deploy.yaml` without builds, file changes, or host access. An offline preview cannot see private settings, overrides or route changes held only by the daemon. `--json` writes one report to standard output and progress to standard error. To preview and redeploy the saved production target, run these commands from a terminal. Check the services after the update.
 
@@ -82,6 +90,8 @@ Generated deployments run with `APP_ENV=production`, including targets named `st
 
 The CLI records the selected target together with its transport, Compose project, and Docker daemon identity. When a command uses your selection, GoForj verifies the saved identity. Runtime commands print the destination to standard error. It asks for the full Compose project name before a change, including an App command it cannot classify as read-only. If you intentionally change the destination, review `deploy.yaml` and select the target again. Do not point a saved production target at another daemon to recover a release.
 
+An App prefix gives the App its own commands. For example, `forj admin deploy` runs the `admin` App's command named `deploy`. Run `forj deploy` to ship the Project.
+
 ### Stop and restart services
 
 With production selected, `forj stop app` stops the existing App container. Use `forj start app` to start it again or `forj restart app` to restart it. Neither command runs the generated migration. `forj down` removes the containers and networks and keeps named volumes.
@@ -93,6 +103,27 @@ Use `--revision` to build a full Git commit from a clean checkout. GoForj stages
 ```sh
 forj deploy --target production --revision "$(git rev-parse HEAD)"
 ```
+
+### Inspect a database or cache
+
+The generated App image leaves out database and cache clients. With production selected, `local` in a client command refers to the App container. Add `--print` to see the client invocation without opening a shell. GoForj may ask you to confirm the target before running the App command.
+
+```sh
+forj db --method local --print
+forj cache --method local --print
+```
+
+Use the command for your configured driver. An in-memory cache has no external client. For Redis or an external database, use a trusted client that can reach the private endpoint and supply credentials separately. For SQLite, inspect a consistent backup with `sqlite3`.
+
+For the generated PostgreSQL service, run the following on the Docker host. Replace `shop-production` with the Compose project shown by `forj deploy:status`. Check that the lookup returns one container.
+
+```sh
+db=$(docker ps -q --filter label=com.docker.compose.project=shop-production \
+  --filter label=com.docker.compose.service=database_app)
+docker exec -it "$db" psql -U app -d app
+```
+
+For the generated MariaDB service, use `docker exec -it "$db" mariadb -u app -p app` and enter the password at the prompt.
 
 ## Inspect and recover a deployment
 
@@ -132,6 +163,8 @@ forj deploy --target production --env-file "$HOME/shop-settings/next.env"
 The output directory must be new. It contains plaintext credentials, the saved Compose override and its referenced files. Protect it like a password. The command refuses unfinished deployments. Keep encrypted backups separate from the host. If you restore a managed database volume, supply its original password before deploying.
 
 To use a different database in production, set `DB_DRIVER` to `sqlite`, `postgres` or `mysql` in the production settings. The App and its migration use the same driver. For example, to develop with SQLite and deploy with PostgreSQL, include `postgres` in the Project's `DB_SUPPORTED_DRIVERS`, run `forj generate --db` and set `DB_DRIVER=postgres` in the production file. For `--revision` builds, commit the supported driver list in `.env.example`. GoForj checks the drivers available in that revision. Switching drivers does not transfer data.
+
+If the Project declares a database as external, supply its connection settings before the first deploy. A Project created with `database_postgres` and no `docker` component uses an external database by default.
 
 For an existing PostgreSQL or MariaDB instance, also supply `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`. Use an address reachable from the container. GoForj omits the managed database service for that connection. For a named App, prefix its connection settings, including any driver override. For example, `admin` uses `ADMIN_DB_DRIVER`, `ADMIN_DB_HOST`, `ADMIN_DB_PORT`, `ADMIN_DB_DATABASE`, `ADMIN_DB_USERNAME` and `ADMIN_DB_PASSWORD`. This keeps its migrations separate from the default App's database.
 
@@ -219,16 +252,27 @@ Keep `deploy.yaml` up to date for new hosts and offline previews. Check the live
 
 ## Deploy from CI or signed webhooks
 
-Run `forj deploy:ci` to create `.github/workflows/forj-deploy.yml`. Without `--target`, the command chooses the active target, the only shared target, or `production` for a new Project. The default trigger requires an existing `CI` workflow on pushes to `main`. GoForj checks its push branch filters before writing the file. If the build only runs on `release/*`, choose a matching branch such as `--branch release/stable`.
+If a workflow named `CI` runs on pushes to `main`, deploy production after it succeeds.
 
 ```sh
 forj deploy:ci --target production
-forj deploy:ci --target stage-east --workflow Tests --branch main
-forj deploy:ci --on push --target production
-forj deploy:ci --on release --target production
 ```
 
-Review and commit both the generated workflow and `deploy.yaml`. The workflow uses a trusted self-hosted runner labeled `forj-deploy`, checks out the selected revision, and serializes deployments per target. It invokes `forj deploy --target NAME --revision SHA --no-interaction --json`. The runner needs its own SSH access or the named Docker context. `FORJ_HOST` can supply a different SSH login for the same address. Edit `deploy.yaml` to change the destination. `FORJ_DOMAIN`, `FORJ_INGRESS` and `FORJ_PUBLISH` supply optional routing choices. The runner reads the release settings from the host and needs no copied `.env`.
+GoForj checks the build workflow's push branch filters. Review and commit `deploy.yaml` and the generated workflow. Production uses `.github/workflows/forj-deploy.yml`. Each other target gets a separate file. For example, to deploy staging after `Tests` succeeds on a push to `staging`, run the following command.
+
+```sh
+forj deploy:ci --target staging --workflow Tests --branch staging
+```
+
+Staging now has its own `.github/workflows/forj-deploy-staging.yml` and production stays enabled. For a new workflow, `--on push` deploys without waiting for a build and `--on release` deploys published releases.
+
+To switch triggers, run `forj deploy:ci` with the same target and the new trigger. Follow the CLI's backup instructions for that target, rerun the command, then reapply your customizations and review the diff before committing. Regeneration updates the event, job condition and checked-out revision together.
+
+Without `--target`, GoForj uses the active target, the only shared target, or `production` for a new Project.
+
+The workflow uses a trusted self-hosted runner labeled `forj-deploy`, checks out the selected revision, and serializes deployments per target. It invokes `forj deploy --target NAME --revision SHA --no-interaction --json`. The runner needs its own SSH access or the named Docker context. `FORJ_HOST` can supply a different SSH login for the same address. Edit `deploy.yaml` to change the destination. `FORJ_DOMAIN`, `FORJ_INGRESS` and `FORJ_PUBLISH` supply optional routing choices. The runner reads the release settings from the host and needs no copied `.env`.
+
+### Run a signed webhook listener
 
 For direct event delivery, use a dedicated clean clone on the production branch. Deploy the first release before starting the listener. Set `FORJ_WEBHOOK_SECRET` to a dedicated random secret of at least 32 bytes in the listener process environment. Configure GitHub with the same secret and forward HTTPS requests to the loopback listener. Preserve GitHub's request body and signature headers.
 
@@ -240,6 +284,40 @@ The listener verifies `X-Hub-Signature-256` before it accepts events. It default
 
 The listener fixes its destination at startup. If you omit `--target`, it uses the selection or the only shared target. A change to the SSH address, Docker context, daemon, Project name or Go module stops deployment. Review the change before restarting the listener. Do not use developer or runner shell variables for Compose override interpolation. Store required production values in the saved target settings, and keep transport credentials in the Docker or SSH client configuration.
 
+The listener runs in the foreground. GitHub Actions works without it. For a persistent listener, run one supervised process per checkout. Keep the checkout and its `_data/forj/hooks` queue across restarts.
+
+On a systemd host, save this example as `/etc/systemd/system/shop-deploy.service`. Adjust the repository, paths and user. The service account needs a writable clone, Git and Docker access, the Project build tools and access to the target. Put `FORJ_WEBHOOK_SECRET` in the root-owned file `/etc/forj/shop-webhook.env` with mode `0600`.
+
+```ini
+[Unit]
+Description=Shop deployment listener
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=deploy
+WorkingDirectory=/srv/shop
+EnvironmentFile=/etc/forj/shop-webhook.env
+Environment=PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/local/bin/forj deploy:listen owner/shop --target production
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Enable the service, restart it while idle and check that the listener rejects an unsigned request with HTTP `401`. If startup fails, read `sudo journalctl -u shop-deploy -n 30`.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now shop-deploy
+sudo systemctl restart shop-deploy
+systemctl is-active shop-deploy
+curl --retry 10 --retry-connrefused -sS -o /dev/null -w '%{http_code}\n' \
+  -X POST http://127.0.0.1:9417/deploy
+```
+
 ## Render a portable Compose bundle
 
 Use `forj deploy:render` to build a portable Linux Compose directory without contacting Docker. Choose `amd64` or `arm64` for the target host. Transfer every listed file privately, including `.env`, the generated Compose files, binding, image directories, and files referenced by an override.
@@ -250,11 +328,24 @@ forj deploy:render --arch amd64
 
 Run `forj deploy` from the copied directory to activate the bundle. Keep its target binding and production settings with the bundle. Direct `docker compose` commands bypass GoForj host locks, volume checks, release history, and recovery. The portable bundle does not include a shared managed HTTPS network. To update managed HTTPS from source, run `forj deploy` from the Project root.
 
+In a generated bundle, a write such as `forj migrate` takes the same host lock as a deployment. You can still run `forj about` while another operation holds the lock. If the host already manages that Project through source deployments, run writes from the Project checkout with `forj use production migrate`.
+
 ## Use a Compose override or custom binding
 
 Put operator-owned Compose changes in `deploy/<target>/compose.override.yaml`. GoForj saves the override and any referenced local files on the host. A checkout without the override reuses that saved copy. To replace it, provide a complete override with its files. To clear it, deploy once with a zero-byte `compose.override.yaml`.
 
-GoForj accepts relative regular files and build contexts under the target directory. Keep those inputs inside that directory and out of the source build context when they contain secrets. Overrides must be self-contained and cannot use Compose `include`, inline Dockerfiles, symlinks, or paths outside the target directory.
+GoForj saves relative `env_file` and build inputs under the target directory. Keep build contexts in their own subdirectories. Runtime files must survive removal of the temporary build directory. Use named volumes for persistent data. For a settings file, create it on the Docker host first, then mount its absolute path read-only.
+
+```yaml
+services:
+  app:
+    volumes:
+      - /srv/shop/settings.json:/etc/shop/settings.json:ro
+```
+
+Managed deployments reject relative binds and service-level `configs` or `secrets` backed by files. If an earlier preview saved one, export the settings with `forj deploy:settings --target production --out "$HOME/shop-settings"` to a new directory outside Git. Replace the mount in the target override and redeploy. Keep the exported credentials private.
+
+Keep private inputs outside build contexts. Saved overrides cannot use Compose `include`, inline Dockerfiles, symlinks or build inputs outside the target directory.
 
 GoForj runs release Compose with the saved production `.env` and override snapshot. It does not inherit developer or CI shell variables for override interpolation. Put required values in the saved production settings file. If the settings or override changes while a deployment runs, GoForj stops and asks you to review the inputs and retry.
 

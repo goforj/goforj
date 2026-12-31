@@ -93,7 +93,9 @@ func TestDeploymentReadme(t *testing.T) {
 			"After a push workflow named `CI` exists for `main`", "forj deploy:ci --target production",
 			"deploys only after `CI` succeeds", "--workflow Tests", "--branch stable",
 			"Replace `production` with your target name in `deploy.yaml`",
-			"forj deploy:ci --target production --on push",
+			"forj deploy:ci --target production --on push", "regenerate its workflow",
+			"production services from `.goforj.yml`", "absolute paths on the Docker host",
+			"`forj-deploy.yml`", "`forj-deploy-<target>.yml`",
 		} {
 			if strings.Contains(string(readme), hint) != components.HasRuntime() {
 				t.Fatalf("unexpected deployment instructions for %q: %s", hint, readme)

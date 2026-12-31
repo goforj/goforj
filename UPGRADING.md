@@ -10,6 +10,8 @@ Run `forj deploy --dry-run` from the Project root to review the production servi
 
 `forj use production` selects the target for this user and checkout across terminals. Check `forj use` before running a command that changes data. Run `forj use local` to return to local development. Source commands such as `forj build` and `forj dev` always run locally.
 
+If an earlier preview saved a relative bind or a file-backed service config or secret, export your settings before changing the override. Use `forj deploy:settings --target production --out "$HOME/shop-settings"` with a new private directory outside Git. Replace those mounts with named volumes or absolute paths on the Docker host in `deploy/production/compose.override.yaml` and redeploy. Inspection and shutdown stay available during repair.
+
 If you tested an earlier deployment preview, preserve its original bundle, credentials and data before switching. The new CLI expects release history on the Docker host. It cannot import checkout history or infer ownership of existing volumes. Test the new deployment under a distinct Project or target name before moving traffic. Review old scripts for engine flags and checkout-specific paths. Use `--domain` for managed HTTPS. See [Deploy with Docker Compose](docs/context/compose-deployment.md) for recovery and automation.
 
 ## Database driver updates
