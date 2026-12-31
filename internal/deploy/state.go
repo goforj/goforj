@@ -413,14 +413,20 @@ func (h *hostDeployment) pinnedTarget() deploymentTarget {
 	return h.target(h.record.History.Active, h.record.Withdrawn)
 }
 
+// savedSettings keeps a fresh clone's export and its next deploy on the
+// same snapshot. A failed first deployment has no earlier credentials to reuse.
+func (s hostRecord) savedSettings() (env, override []byte, files overrideFiles, digest string) {
+	if p := s.Pending; s.History.Active.Project == "" && p != nil && !p.Rollback {
+		return p.Environment, p.Override, p.Files, p.Release.Inputs
+	}
+	return s.Environment, s.Override, s.Files, s.History.Active.Inputs
+}
+
 // sourceInputs lets an independent checkout reuse the host's settings and
 // complete override snapshot. An explicit empty override withdraws that snapshot.
 func (h *hostDeployment) sourceInputs(envFile string) error {
 	dir := filepath.Join("deploy", h.name)
-	env, saved, files := h.record.Environment, h.record.Override, h.record.Files
-	if p := h.record.Pending; h.record.History.Active.Project == "" && p != nil {
-		env, saved, files = p.Environment, p.Override, p.Files
-	}
+	env, saved, files, _ := h.record.savedSettings()
 	if envFile != "" || len(env) == 0 {
 		path := envFile
 		if path == "" {

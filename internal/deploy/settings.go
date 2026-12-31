@@ -13,7 +13,7 @@ import (
 	"goforj.dev/internal/atomicfile"
 )
 
-// SettingsCmd saves the active release's private inputs independently of the Docker daemon.
+// SettingsCmd saves a private recovery copy of the credentials used by the next deploy.
 type SettingsCmd struct {
 	Target string
 	Out    string
@@ -28,6 +28,8 @@ func (c *SettingsCmd) Define(cmd *command.Command) {
 Choose a new directory outside Git and GoForj Projects. Protect this copy
 like a password. Check deploy:status for routes and published ports.
 Back up App files, databases and Ingress data separately.
+If the first deployment failed, this saves its pending settings so you can
+correct them without replacing the generated App key or database password.
 
 To change a setting, edit the saved .env and submit the complete file.
   forj deploy --target production --env-file "$HOME/shop-settings/.env"`)
@@ -48,11 +50,15 @@ func (c *SettingsCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if h.record.Pending != nil {
+	if p := h.record.Pending; p != nil && (h.record.History.Active.Project != "" || p.Rollback) {
 		return fmt.Errorf("deployment unfinished. Check %s and finish recovery before saving settings", deploymentCommand(h.name, "deploy:status"))
 	}
 	if err := h.record.saveSettings(dir); err != nil {
 		return err
+	}
+	if h.record.Pending != nil {
+		fmt.Fprintf(os.Stderr, "Saved pending first deployment settings for %s on %s to %s. Check %s before retrying.\n", h.project, h.label(), dir, deploymentCommand(h.name, "deploy:status"))
+		return nil
 	}
 	fmt.Fprintf(os.Stderr, "Saved private settings for %s on %s to %s. Back up App files, databases and Ingress separately.\n", h.project, h.label(), dir)
 	return nil
@@ -95,7 +101,8 @@ func settingsDestination(out string) (string, error) {
 // saveSettings writes the complete .env last so an interrupted copy never
 // looks ready for --env-file. The destination must belong to this invocation.
 func (s hostRecord) saveSettings(dir string) (result error) {
-	if settingsDigest(s.Environment, s.Override, s.Files) != s.History.Active.Inputs {
+	env, override, files, digest := s.savedSettings()
+	if settingsDigest(env, override, files) != digest {
 		return errors.New("host settings differ from the recorded release. Check the deployment before saving a recovery copy")
 	}
 	if err := os.Mkdir(dir, 0700); err != nil {
@@ -106,13 +113,13 @@ func (s hostRecord) saveSettings(dir string) (result error) {
 			result = errors.Join(result, os.RemoveAll(dir))
 		}
 	}()
-	if err := s.Files.restore(dir); err != nil {
+	if err := files.restore(dir); err != nil {
 		return err
 	}
-	if s.Override != nil {
-		if err := atomicfile.Write(filepath.Join(dir, "compose.override.yaml"), s.Override, 0600); err != nil {
+	if override != nil {
+		if err := atomicfile.Write(filepath.Join(dir, "compose.override.yaml"), override, 0600); err != nil {
 			return err
 		}
 	}
-	return atomicfile.Write(filepath.Join(dir, ".env"), s.Environment, 0600)
+	return atomicfile.Write(filepath.Join(dir, ".env"), env, 0600)
 }

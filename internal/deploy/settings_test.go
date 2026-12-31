@@ -161,3 +161,61 @@ func TestUnsafeSettingsSnapshot(t *testing.T) {
 		})
 	}
 }
+
+// TestFirstDeploymentSettingsRecovery keeps generated credentials available
+// even when the original checkout disappears before the first migration succeeds.
+func TestFirstDeploymentSettingsRecovery(t *testing.T) {
+	h := fakeHost(t, "")
+	const private = "APP_KEY=generated-key\nFORJ_APP_APP_DB_PASSWORD=generated-password\n"
+	p := &pendingRelease{
+		Release:     h.record.History.Active,
+		Environment: []byte(private),
+		Override:    []byte("services:\n  app:\n    env_file: config/extra.env\n"),
+		Files:       overrideFiles{"config/extra.env": {Data: []byte("EXTRA=private\n")}},
+	}
+	p.Release.Binding = strings.Replace(p.Release.Binding, "[compose.yaml]", "[compose.yaml, compose.override.yaml]", 1)
+	p.Release.Inputs = settingsDigest(p.Environment, p.Override, p.Files)
+	h.record.Pending = p
+	h.record.Environment = nil
+	h.record.History = deploymentHistory{}
+	writeFakeHost(t, h)
+	dir := filepath.Join(t.TempDir(), "saved")
+	save := func() error { return (&SettingsCmd{Target: h.name, Out: dir}).Run(t.Context()) }
+	out, notice, err := captureUseOutput(t, save)
+	if err != nil || out != "" || !strings.Contains(notice, "pending first deployment") || strings.Contains(notice, "generated-") {
+		t.Fatalf("invalid pending export receipt: %q, %v", notice, err)
+	}
+	if !strings.Contains(h.firstReleaseHint(), "deploy:settings --target production --out DIR") {
+		t.Fatalf("missing pending recovery hint: %s", h.firstReleaseHint())
+	}
+	for name, want := range map[string]string{".env": private, "compose.override.yaml": string(p.Override), "config/extra.env": "EXTRA=private\n"} {
+		path := filepath.Join(dir, name)
+		got, err := os.ReadFile(path)
+		info, statErr := os.Stat(path)
+		if err != nil || statErr != nil || info.Mode().Perm() != 0600 || string(got) != want {
+			t.Fatalf("incorrect private input %s: %v, %v", name, err, statErr)
+		}
+	}
+	edited := private + "REQUIRED_SETTING=corrected\n"
+	envFile := filepath.Join(dir, ".env")
+	if err := os.WriteFile(envFile, []byte(edited), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.sourceInputs(envFile); err != nil {
+		t.Fatal(err)
+	}
+	defer h.work.close()
+	got, err := os.ReadFile(filepath.Join(h.work.dir, ".env"))
+	if err != nil || string(got) != edited || string(h.work.files["config/extra.env"].Data) != "EXTRA=private\n" {
+		t.Fatal("retry lost generated credentials or pending Compose inputs")
+	}
+	dir = filepath.Join(t.TempDir(), "rejected")
+	p.Environment = []byte("APP_KEY=unexpected\n")
+	writeFakeHost(t, h)
+	if err := save(); err == nil || !strings.Contains(err.Error(), "differ") {
+		t.Fatalf("accepted changed pending credentials: %v", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("failed verification wrote private settings")
+	}
+}

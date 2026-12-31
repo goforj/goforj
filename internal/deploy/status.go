@@ -143,7 +143,11 @@ func (h *hostDeployment) inspectionHint() string {
 
 // firstReleaseHint also works before a completed release is available.
 func (h *hostDeployment) firstReleaseHint() string {
-	return h.inspectionHint() + " before retrying " + deploymentCommand(h.name, "deploy")
+	hint := h.inspectionHint() + " before retrying " + deploymentCommand(h.name, "deploy")
+	if h.record.History.Active.Project == "" && h.record.Pending != nil {
+		hint += ". To correct the pending settings, run " + deploymentCommand(h.name, "deploy:settings") + " --out DIR"
+	}
+	return hint
 }
 
 // Run checks daemon identity before comparing host-owned history with live services.
