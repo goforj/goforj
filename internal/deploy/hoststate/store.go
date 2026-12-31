@@ -36,6 +36,9 @@ var ErrCleanupUnconfirmed = errors.New("deployment state helper cleanup could no
 type Store struct {
 	Project string
 	Args    []string
+	// UploadProgress optionally reports bytes sent to Docker during slow uploads.
+	// The file count includes only uncached executables.
+	UploadProgress func(file, count int, sent, size int64)
 }
 
 // Exists verifies ownership without reading a deployment's private settings.
@@ -233,8 +236,8 @@ if [ -e /state/blobs ]; then test -d /state/blobs; fi
 			return errors.New("invalid deployment blob response")
 		}
 	}
-	for _, digest := range missing {
-		if err := s.putMissing(ctx, digest, sources[digest]); err != nil {
+	for i, digest := range missing {
+		if err := s.putMissing(ctx, digest, sources[digest], i+1, len(missing)); err != nil {
 			return err
 		}
 	}
@@ -242,7 +245,7 @@ if [ -e /state/blobs ]; then test -d /state/blobs; fi
 }
 
 // putMissing atomically publishes a checksum-verified blob under the host lock.
-func (s Store) putMissing(ctx context.Context, digest, path string) error {
+func (s Store) putMissing(ctx context.Context, digest, path string, index, count int) error {
 	sourceInfo, err := os.Lstat(path)
 	if err != nil || !sourceInfo.Mode().IsRegular() {
 		return errors.New("invalid deployment blob source")
@@ -256,7 +259,40 @@ func (s Store) putMissing(ctx context.Context, digest, path string) error {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxBlob {
 		return errors.New("invalid deployment blob file")
 	}
-	return s.helper(ctx, io.LimitReader(file, maxBlob+1), nil, blobWriteScript, digest, strconv.FormatInt(info.Size(), 10))
+	input := s.trackUpload(io.LimitReader(file, maxBlob+1), index, count, info.Size())
+	return s.helper(ctx, input, nil, blobWriteScript, digest, strconv.FormatInt(info.Size(), 10))
+}
+
+// trackUpload reports progress as Docker consumes the stream. Fast uploads
+// stay silent and cancellation never has to join a reporting goroutine.
+func (s Store) trackUpload(input io.Reader, index, count int, size int64) io.Reader {
+	if s.UploadProgress == nil {
+		return input
+	}
+	return &uploadReader{Reader: input, next: time.Now().Add(5 * time.Second), report: func(sent int64) {
+		s.UploadProgress(index, count, sent, size)
+	}}
+}
+
+// uploadReader counts only bytes already handed to the Docker client. The host still
+// validates the full size and digest before committing the build.
+type uploadReader struct {
+	io.Reader
+	next   time.Time
+	sent   int64
+	report func(int64)
+}
+
+// Read samples the previous read on the next request so a blocked pipe
+// cannot appear to have finished transferring its final chunk.
+func (r *uploadReader) Read(p []byte) (int, error) {
+	if r.sent > 0 && !time.Now().Before(r.next) {
+		r.report(r.sent)
+		r.next = time.Now().Add(30 * time.Second)
+	}
+	n, err := r.Reader.Read(p)
+	r.sent += int64(n)
+	return n, err
 }
 
 // blobWriteScript publishes a complete verified blob without replacing committed

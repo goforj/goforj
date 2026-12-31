@@ -97,6 +97,21 @@ func TestDeploymentDestinationProgress(t *testing.T) {
 	}
 }
 
+// TestDeploymentUploadProgress presents the effective destination and the
+// uncached build count without disclosing the operator's working directory.
+func TestDeploymentUploadProgress(t *testing.T) {
+	var out strings.Builder
+	original := deploymentProgress
+	t.Cleanup(func() { deploymentProgress = original })
+	deploymentProgress = console.New(console.Config{Stdout: &out, Stderr: &out})
+	release := deploymentRelease{Project: "shop-production"}
+	release.work = &releaseWork{dir: "private-workspace"}
+	release.reportUpload(2, 3, 3<<19, 23<<20)
+	if got := out.String(); !strings.Contains(got, "Sending build 2 of 3 to shop-production · 1.5 of 23.0 MiB") || strings.Contains(got, release.work.dir) {
+		t.Fatal(got)
+	}
+}
+
 // TestDeploymentListenerTarget reads the running release from the host in a fresh checkout.
 func TestDeploymentListenerTarget(t *testing.T) {
 	h := fakeHost(t, "")

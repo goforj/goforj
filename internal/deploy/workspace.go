@@ -144,7 +144,9 @@ func (r deploymentRelease) storeBuilds(ctx context.Context) error {
 		}
 		artifacts[name] = artifact{Binary: digest, Dockerfile: string(recipe)}
 	}
-	if err := r.work.store.PutAll(ctx, sources); err != nil {
+	store := r.work.store
+	store.UploadProgress = r.reportUpload
+	if err := store.PutAll(ctx, sources); err != nil {
 		return fmt.Errorf("store builds on deployment host: %w", err)
 	}
 	for name, artifact := range artifacts {

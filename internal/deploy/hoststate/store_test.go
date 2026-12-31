@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"goforj.dev/internal/compose"
@@ -606,6 +607,33 @@ esac
 			t.Logf("four digests, missing=%d Docker calls=%d", missing, 2+3*missing)
 		})
 	}
+}
+
+// TestUploadProgress keeps fast transfers quiet, limits long-running CI output
+// and proves that observation leaves the byte stream and EOF unchanged.
+func TestUploadProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls []string
+		store := Store{UploadProgress: func(file, count int, sent, size int64) {
+			calls = append(calls, fmt.Sprintf("%d/%d %d/%d", file, count, sent, size))
+		}}
+		const content = "abcdefgh"
+		quick := store.trackUpload(strings.NewReader(content), 1, 2, int64(len(content)))
+		if got, err := io.ReadAll(quick); err != nil || string(got) != content || len(calls) != 0 {
+			t.Fatalf("fast upload: %q, %v, %v", got, calls, err)
+		}
+		slow := store.trackUpload(strings.NewReader(content), 2, 2, int64(len(content)))
+		var got strings.Builder
+		for _, elapsed := range []time.Duration{0, 5, 29, 1} {
+			time.Sleep(elapsed * time.Second)
+			if _, err := io.CopyN(&got, slow, 2); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := slow.Read(make([]byte, 1)); err != io.EOF || got.String() != content || strings.Join(calls, ",") != "2/2 2/8,2/2 6/8" {
+			t.Fatalf("slow upload: %q, %v, %v", got.String(), calls, err)
+		}
+	})
 }
 
 // TestDockerPutAll verifies partial batches, deduplication, and fail-closed corruption.

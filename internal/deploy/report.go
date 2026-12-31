@@ -29,6 +29,13 @@ func deploymentConsole() *console.Console {
 	return console.New(cfg)
 }
 
+// reportUpload identifies a slow transfer without disclosing local file paths
+// or writing progress into the deployment's JSON output.
+func (r *deploymentRelease) reportUpload(file, count int, sent, size int64) {
+	const mib = 1 << 20
+	deploymentProgress.Infof("Sending build %d of %d to %s · %.1f of %.1f MiB", file, count, r.Project, float64(sent)/mib, float64(size)/mib)
+}
+
 // deploymentReport describes the completed release and its reachable endpoints for automation.
 type deploymentReport struct {
 	RollbackReason string                         `json:"rollback_reason,omitempty"`
