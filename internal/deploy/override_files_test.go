@@ -409,7 +409,7 @@ func TestOverrideFilesExistingBudget(t *testing.T) {
 	}
 	defer root.Close()
 	files := overrideFiles{"existing": {Data: make([]byte, overrideFilesLimit)}}
-	if err := files.references(root, []byte("configs: {extra: {file: extra}}"), false); err == nil || !strings.Contains(err.Error(), "exceed") {
+	if _, err := files.references(root, []byte("configs: {extra: {file: extra}}"), false); err == nil || !strings.Contains(err.Error(), "exceed") {
 		t.Fatalf("existing bytes omitted from shared budget: %v", err)
 	}
 	if _, exists := files["extra"]; exists {
@@ -427,7 +427,7 @@ func TestOverrideFilesCollectionRejectsCaseCollisions(t *testing.T) {
 	}
 	defer root.Close()
 	files := overrideFiles{"INPUT": {Data: []byte("same")}}
-	if err := files.references(root, []byte("configs: {input: {file: input}}"), false); err == nil || !strings.Contains(err.Error(), "conflicting") {
+	if _, err := files.references(root, []byte("configs: {input: {file: input}}"), false); err == nil || !strings.Contains(err.Error(), "conflicting") {
 		t.Fatalf("case collision accepted during collection: %v", err)
 	}
 }

@@ -17,6 +17,7 @@ import (
 
 	"goforj.dev/internal/compose"
 	"goforj.dev/project"
+	"gopkg.in/yaml.v3"
 )
 
 // canOverlap limits duplicate processes to a generated HTTP service with no background roles.
@@ -208,6 +209,7 @@ func (r deploymentRelease) retainHandoffImages(ctx context.Context, args []strin
 		`"project":{{json (index .Config.Labels "com.docker.compose.project")}},` +
 		`"service":{{json (index .Config.Labels "com.docker.compose.service")}},` +
 		`"build":{{json (index .Config.Labels "dev.goforj.build")}},` +
+		`"artifact":{{json (index .Config.Labels "` + artifactLabel + `")}},` +
 		`"state":{{json .State.Status}},` +
 		`"oneoff":{{json (index .Config.Labels "com.docker.compose.oneoff")}}}`
 	query := append([]string{"inspect", "--type", "container", "--format", format, "--"}, strings.Fields(ids)...)
@@ -218,7 +220,7 @@ func (r deploymentRelease) retainHandoffImages(ctx context.Context, args []strin
 	var services []serviceStatus
 	byService := make(map[string]string)
 	for line := range strings.Lines(raw) {
-		var row struct{ Image, Project, Service, Build, State, Oneoff string }
+		var row struct{ Image, Project, Service, Build, Artifact, State, Oneoff string }
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
 			return nil, err
 		}
@@ -228,7 +230,7 @@ func (r deploymentRelease) retainHandoffImages(ctx context.Context, args []strin
 			return nil, errors.New("previous release container images are inconsistent")
 		}
 		byService[row.Service] = row.Image
-		services = append(services, serviceStatus{Service: row.Service, State: row.State, build: row.Build})
+		services = append(services, serviceStatus{Service: row.Service, State: row.State, build: row.Build, artifact: row.Artifact})
 	}
 	if id, state := r.identifyRelease(services); state != "" || id != r.ID {
 		return nil, errors.New("previous release container identities do not match the saved release")
@@ -252,10 +254,12 @@ func (r deploymentRelease) retainHandoffImages(ctx context.Context, args []strin
 // restoreHandoffImages prefers verified original images and rebuilds checked saved inputs if image restoration fails.
 func (r deploymentRelease) restoreHandoffImages(ctx context.Context, args []string, images []handoffImage, run releaseRunner) error {
 	if len(images) == 0 {
+		if err := r.fetchBuilds(ctx); err != nil {
+			return err
+		}
 		return run(ctx, "deploy")
 	}
-	stack := deploymentStack{Name: r.Project}
-	err := stack.promoteHandoff(ctx, args, images)
+	err := r.promoteHandoff(ctx, args, images)
 	if err == nil {
 		err = run(ctx, "up")
 	}
@@ -265,7 +269,7 @@ func (r deploymentRelease) restoreHandoffImages(ctx context.Context, args []stri
 	// Reuse the original recovery deadline and recheck inputs before a fallback build.
 	fallback := r.checkInputs()
 	if fallback == nil {
-		fallback = r.checkBuildFiles()
+		fallback = r.fetchBuilds(ctx)
 	}
 	if fallback == nil {
 		fallback = run(ctx, "deploy")
@@ -301,9 +305,13 @@ func removeHandoffImages(ctx context.Context, args []string, images []handoffIma
 }
 
 // promoteHandoff makes each checked image available to Compose without another build.
-func (s deploymentStack) promoteHandoff(ctx context.Context, args []string, images []handoffImage) error {
+func (r deploymentRelease) promoteHandoff(ctx context.Context, args []string, images []handoffImage) error {
+	var manifest releaseManifest
+	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+		return fmt.Errorf("read release image names: %w", err)
+	}
 	for _, image := range images {
-		if _, err := proxyDocker(ctx, args, "image", "tag", image.tag, s.Name+"-"+image.service); err != nil {
+		if _, err := proxyDocker(ctx, args, "image", "tag", image.tag, manifest.imageName(r.Project, image.service)); err != nil {
 			return fmt.Errorf("promote image for %s: %w", image.service, err)
 		}
 	}

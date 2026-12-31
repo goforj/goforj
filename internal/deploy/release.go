@@ -27,22 +27,25 @@ var errRecoveryIncomplete = errors.New("last healthy release recovery is incompl
 
 // deploymentRelease stores generated descriptors only. The host record holds private settings separately.
 type deploymentRelease struct {
-	work       *releaseWork
-	target     string // Bound at load time so even checks without a workspace can suggest safe commands.
-	ID         string `json:",omitempty"`
-	Generation string `json:",omitempty"`
-	Publish    string `json:",omitempty"`
-	Revision   string `json:",omitempty"`
-	DeployedAt string `json:",omitempty"`
-	Daemon     string
-	Project    string
-	Domain     string
-	Ingress    string
-	Manifest   string
-	Binding    string
-	Inputs     string
-	Apps       []string
-	Migrates   bool
+	work           *releaseWork
+	artifactLabels map[string]string // Saved build label to expected image artifact.
+	imageTags      []string          // Only private references generated for this release may be retired.
+	overrides      map[string]imageOverride
+	target         string // Bound at load time so even checks without a workspace can suggest safe commands.
+	ID             string `json:",omitempty"`
+	Generation     string `json:",omitempty"`
+	Publish        string `json:",omitempty"`
+	Revision       string `json:",omitempty"`
+	DeployedAt     string `json:",omitempty"`
+	Daemon         string
+	Project        string
+	Domain         string
+	Ingress        string
+	Manifest       string
+	Binding        string
+	Inputs         string
+	Apps           []string
+	Migrates       bool
 }
 
 type deploymentHistory struct {
@@ -54,6 +57,7 @@ type deploymentHistory struct {
 type releaseManifest struct {
 	Services map[string]struct {
 		Build       string
+		Image       string
 		Labels      map[string]string
 		Environment map[string]string
 	}
@@ -216,8 +220,8 @@ func (r deploymentRelease) servicesReady(services []serviceStatus) bool {
 	return len(services) > 0
 }
 
-// restore uses the saved build contexts so a broken checkout cannot prevent recovery.
-func (r deploymentRelease) restore(ctx context.Context, run releaseRunner) error {
+// restore prefers retained images and uses saved builds only when recovery must rebuild.
+func (r deploymentRelease) restore(ctx context.Context, args []string, images []handoffImage, run releaseRunner) error {
 	if err := r.checkInputs(); err != nil {
 		return err
 	}
@@ -225,14 +229,18 @@ func (r deploymentRelease) restore(ctx context.Context, run releaseRunner) error
 	// single bounded window, even if the original deployment was canceled.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
 	defer cancel()
-	if err := r.fetchBuilds(ctx); err != nil {
+	// Portable bundles retain their local artifact checks even when original images survived.
+	if r.work == nil {
+		if err := r.checkBuildFiles(); err != nil {
+			return err
+		}
+	} else if _, err := r.buildNames(); err != nil {
 		return err
 	}
 	if err := r.writeDescriptors(); err != nil {
 		return err
 	}
-	// The runner rebuilds saved inputs unless activation retained the original images for recovery.
-	return run(ctx, "deploy")
+	return r.restoreHandoffImages(ctx, args, images, run)
 }
 
 // deploy leaves the previous bundle usable when ingress rejects a candidate before Compose starts.
@@ -240,19 +248,16 @@ func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *dep
 	started := false
 	err := stack.activateRouted(ctx, args, h.Active, next, verbose, func(images []handoffImage, prepared *exec.Cmd) (activationErr error) {
 		action := "deploy"
-		recoverRun := run
+		var previous []handoffImage
 		if len(images) > 0 {
 			if h.Active.compatible(next) {
 				// Unverified or incomplete live identities use the checked saved-source recovery path.
-				previous, _ := h.Active.retainHandoffImages(ctx, args, images)
+				previous, _ = h.Active.retainHandoffImages(ctx, args, images)
 				defer func() { activationErr = finishHandoffRecovery(ctx, args, previous, activationErr) }()
-				recoverRun = func(ctx context.Context, _ string) error {
-					return h.Active.restoreHandoffImages(ctx, args, previous, run)
-				}
 			}
 			// A failed promotion can leave only some Compose tags pointing at the new release.
-			if err := stack.promoteHandoff(ctx, args, images); err != nil {
-				return h.recoverActivation(ctx, next, recoverRun, err)
+			if err := next.promoteHandoff(ctx, args, images); err != nil {
+				return h.recoverActivation(ctx, args, previous, next, run, err)
 			}
 			action = "up"
 		}
@@ -261,7 +266,7 @@ func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *dep
 			return activateDeployment(prepared, verbose)
 		}
 		err := run(ctx, action)
-		return h.recoverActivation(ctx, next, recoverRun, err)
+		return h.recoverActivation(ctx, args, previous, next, run, err)
 	})
 	if err != nil && !started && h.Active.sameTarget(next) {
 		return errors.Join(err, h.Active.writeDescriptors())
@@ -270,12 +275,12 @@ func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *dep
 }
 
 // recoverActivation returns the original failure even when the last healthy release recovers.
-func (h deploymentHistory) recoverActivation(ctx context.Context, next deploymentRelease, run releaseRunner, err error) error {
+func (h deploymentHistory) recoverActivation(ctx context.Context, args []string, images []handoffImage, next deploymentRelease, run releaseRunner, err error) error {
 	if err == nil || !h.Active.compatible(next) {
 		return err
 	}
 	deploymentProgress.Actionf("Restoring the last healthy release of %s", next.Project)
-	if recovery := h.Active.restore(ctx, run); recovery != nil {
+	if recovery := h.Active.restore(ctx, args, images, run); recovery != nil {
 		return errors.Join(err, errRecoveryIncomplete, fmt.Errorf("restore last healthy release: %w", recovery))
 	}
 	return fmt.Errorf("%w\nRestored the last healthy release of %s", err, next.Project)
@@ -570,7 +575,7 @@ func (h deploymentHistory) applyRollback(ctx context.Context, host string, args 
 		deploymentProgress.Infof("Could not confirm an HTTP-only App. Replacing without overlap.")
 	}
 	err := run(ctx, "deploy")
-	return h.recoverActivation(ctx, h.Previous, run, err)
+	return h.recoverActivation(ctx, args, nil, h.Previous, run, err)
 }
 
 // RollbackCmd restores the prior compatible release from the selected host.
@@ -658,8 +663,12 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 	if err := history.verifyLiveRollback(id, state, pending.candidate != "" || durableRollback, services); err != nil {
 		return err
 	}
-	if err := history.Previous.fetchBuilds(ctx); err != nil {
-		return err
+	// A promoted rollback only verifies and retires the existing candidate. Staging
+	// a rollback preserves its saved artifacts without uploading local build files.
+	if !pending.promoted {
+		if err := history.Previous.fetchBuilds(ctx); err != nil {
+			return err
+		}
 	}
 	if err := h.stage(ctx, pendingRelease{Release: history.Previous, Rollback: true}); err != nil {
 		return err

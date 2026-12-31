@@ -128,7 +128,19 @@ func liveRelease(services []serviceStatus, expected []string) (string, string) {
 
 // identifyRelease compares the App and transport services with a single live snapshot.
 func (r deploymentRelease) identifyRelease(services []serviceStatus) (string, string) {
+	for _, service := range services {
+		if !r.matchesArtifact(service) {
+			return "", "unverified"
+		}
+	}
 	return liveRelease(services, r.runtimeServices())
+}
+
+// matchesArtifact distinguishes a container's inherited image label from the
+// build label Compose applies even when a local image tag was moved.
+func (r deploymentRelease) matchesArtifact(service serviceStatus) bool {
+	expected := r.artifactLabels[service.build]
+	return expected == "" || service.artifact == expected
 }
 
 // verifyLive prevents a stale checkout from changing a release owned by another deployment.
@@ -289,7 +301,7 @@ func matchesReleases(services []serviceStatus, first, second deploymentRelease) 
 		}
 		current := active.Services[svc.Service].Labels[deploymentBuildLabel]
 		prior := previous.Services[svc.Service].Labels[deploymentBuildLabel]
-		if !validDockerID(svc.build) || (svc.build != current && svc.build != prior) {
+		if !validDockerID(svc.build) || !(svc.build == current && first.matchesArtifact(svc) || svc.build == prior && second.matchesArtifact(svc)) {
 			return false
 		}
 		matched = true

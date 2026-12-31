@@ -26,7 +26,7 @@ func migratedHTTPStack() deploymentStack {
 func TestDeploymentSharedMigrationImage(t *testing.T) {
 	s := migratedHTTPStack()
 	app, migration := s.Services["app"], s.Services["migrate_app"]
-	if app["build"] != "./image" || app["image"] != "shop-app" || migration["image"] != app["image"] {
+	if app["build"] != "./image" || app["image"] != releaseImageName("shop", "app", "./image") || migration["image"] != app["image"] {
 		t.Fatalf("expected a shared local image, got App %v and migration %v", app, migration)
 	}
 	if _, duplicate := migration["build"]; duplicate {

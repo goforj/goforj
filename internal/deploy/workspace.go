@@ -102,9 +102,14 @@ func (r deploymentRelease) buildNames() ([]string, error) {
 	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
 		return nil, fmt.Errorf("read saved build references: %w", err)
 	}
+	return manifest.buildNames(r.runtimeServices())
+}
+
+// buildNames accepts only content-addressed directories for the requested services.
+func (m releaseManifest) buildNames(services []string) ([]string, error) {
 	var builds []string
-	for _, svc := range r.runtimeServices() {
-		raw := manifest.Services[svc].Build
+	for _, svc := range services {
+		raw := m.Services[svc].Build
 		name, ok := strings.CutPrefix(raw, "./image-")
 		if !ok || !validDockerID(name) {
 			return nil, fmt.Errorf("invalid saved build reference for %s", svc)
@@ -173,12 +178,17 @@ func (r deploymentRelease) fetchBuilds(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return r.work.fetchBuilds(ctx, names)
+}
+
+// fetchBuilds transfers only the verified build directories that Compose needs.
+func (w *releaseWork) fetchBuilds(ctx context.Context, names []string) error {
 	destinations := make(map[string][]string)
 	var restoring []string
 	for _, name := range names {
-		dir := filepath.Join(r.work.dir, name)
+		dir := filepath.Join(w.dir, name)
 		if _, err := os.Lstat(dir); os.IsNotExist(err) {
-			a, ok := r.work.artifacts[name]
+			a, ok := w.artifacts[name]
 			if !ok || !validDockerID(a.Binary) || a.Dockerfile == "" {
 				return fmt.Errorf("missing saved build %s on deployment host", name)
 			}
@@ -194,11 +204,11 @@ func (r deploymentRelease) fetchBuilds(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := r.work.store.GetAll(ctx, destinations); err != nil {
+	if err := w.store.GetAll(ctx, destinations); err != nil {
 		return fmt.Errorf("restore %s from deployment host: %w", strings.Join(restoring, ", "), err)
 	}
 	for _, name := range names {
-		dir := filepath.Join(r.work.dir, name)
+		dir := filepath.Join(w.dir, name)
 		got, _, err := deploymentImageName(dir, "")
 		if err != nil {
 			return err

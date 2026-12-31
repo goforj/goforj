@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"goforj.dev/internal/compose"
@@ -152,6 +153,11 @@ func (h *hostDeployment) mutate(ctx context.Context, d selectedDeployment, app s
 		}
 		return run.write(ctx, h.engine.args, out)
 	}
+	if argv[0] == "up" {
+		// Check ownership and the Compose build set first. A moved image tag
+		// is repairable by up, so verify images separately before startup.
+		r.artifactLabels = nil
+	}
 	if err := r.verifyLive(ctx, h.engine.args); err != nil {
 		return err
 	}
@@ -182,13 +188,12 @@ func (h *hostDeployment) mutate(ctx context.Context, d selectedDeployment, app s
 		if err := checkBundleVolumes(ctx, h.engine.args, h.project, h.work.dir, r.Manifest); err != nil {
 			return err
 		}
-		if err := r.fetchBuilds(ctx); err != nil {
-			return err
-		}
-		if h.record.Pending != nil {
-			if err := r.repairImages(ctx, d.composeDeployment, out); err != nil {
+		if upRequestsBuild(argv[1:]) {
+			if err := r.fetchBuilds(ctx); err != nil {
 				return err
 			}
+		} else if err := r.repairImages(ctx, d.composeDeployment, out); err != nil {
+			return err
 		}
 	}
 	cmd, err := d.command(ctx, argv)
@@ -196,6 +201,20 @@ func (h *hostDeployment) mutate(ctx context.Context, d selectedDeployment, app s
 		return err
 	}
 	return runDeploymentCommand(cmd, out)
+}
+
+// upRequestsBuild follows Compose's last boolean flag so --build=false can
+// never bypass the image check for a regular startup.
+func upRequestsBuild(args []string) bool {
+	build := false
+	for _, arg := range args {
+		if arg == "--build" {
+			build = true
+		} else if value, ok := strings.CutPrefix(arg, "--build="); ok {
+			build, _ = strconv.ParseBool(value)
+		}
+	}
+	return build
 }
 
 // runDeploymentCommand preserves subprocess exit codes inside a critical section.

@@ -115,7 +115,7 @@ func (s hostRecord) hasRelease() bool {
 
 // validate checks host ownership and the fixed set of files understood by the
 // CLI. A registry entry can never redirect a command to a different daemon.
-func (s hostRecord) validate(d destination, daemon string) error {
+func (s *hostRecord) validate(d destination, daemon string) error {
 	project := d.project
 	if s.Version != 1 || s.Project != project || s.Daemon == "" || s.Daemon != daemon || s.Artifacts == nil {
 		return fmt.Errorf("deployment state does not match this Docker daemon and project %s, or requires a different CLI version", project)
@@ -129,13 +129,13 @@ func (s hostRecord) validate(d destination, daemon string) error {
 	if s.PortsWithdrawn && s.History.Active.Publish != "" {
 		return errors.New("the active release still publishes withdrawn ports")
 	}
-	if err := s.Files.references(nil, s.Override, false); err != nil {
+	overrides, err := s.Files.references(nil, s.Override, false)
+	if err != nil {
 		return fmt.Errorf("invalid saved Compose override: %w", err)
 	}
-	if err := s.Files.validate(); err != nil {
-		return err
-	}
-	releases := []deploymentRelease{s.History.Active, s.History.Previous}
+	s.History.Active.overrides = overrides
+	s.History.Previous.overrides = overrides
+	releases := []*deploymentRelease{&s.History.Active, &s.History.Previous}
 	if s.Pending != nil {
 		if s.Pending.WithdrawPorts && (s.Pending.Rollback || s.Pending.Release.Publish != "") {
 			return errors.New("invalid request to withdraw ports from a pending release")
@@ -143,17 +143,17 @@ func (s hostRecord) validate(d destination, daemon string) error {
 		if s.Pending.Release.Project == "" || len(s.Pending.Environment) == 0 {
 			return errors.New("invalid pending release on Docker host")
 		}
-		if err := s.Pending.Files.references(nil, s.Pending.Override, false); err != nil {
+		s.Pending.Release.overrides, err = s.Pending.Files.references(nil, s.Pending.Override, false)
+		if err != nil {
 			return fmt.Errorf("invalid pending Compose override: %w", err)
 		}
-		if err := s.Pending.Files.validate(); err != nil {
-			return err
-		}
-		releases = append(releases, s.Pending.Release)
+		releases = append(releases, &s.Pending.Release)
 	}
 	if s.History.Active.Project != "" && len(s.Environment) == 0 {
 		return errors.New("missing production settings on the deployment host")
 	}
+	// A partially switched host can have services from any saved release.
+	proofs := make(map[string]string)
 	for _, r := range releases {
 		if r.Project == "" {
 			continue
@@ -168,18 +168,8 @@ func (s hostRecord) validate(d destination, daemon string) error {
 		if err := (composeDeployment{Binding: b}).validate(); err != nil {
 			return err
 		}
-		names, err := r.buildNames()
-		if err != nil {
+		if err := r.bindImages(s.Artifacts, proofs); err != nil {
 			return err
-		}
-		if err := (overrideFiles{}).references(nil, []byte(r.Manifest), true); err != nil {
-			return fmt.Errorf("invalid saved Compose input: %w", err)
-		}
-		for _, name := range names {
-			a := s.Artifacts[name]
-			if !validDockerID(a.Binary) || a.Dockerfile == "" {
-				return fmt.Errorf("missing saved build reference for %s", name)
-			}
 		}
 	}
 	return nil
@@ -305,8 +295,16 @@ func (h *hostDeployment) stage(ctx context.Context, p pendingRelease) error {
 	}
 	next.DeployedAt = time.Now().UTC().Format(time.RFC3339)
 	p.Environment, p.Override, p.Files = env, override, h.work.files
+	var superseded []string
+	if old := h.record.Pending; old != nil {
+		superseded = old.Release.imageTags
+	}
 	h.record.Pending = &p
-	return h.save(ctx)
+	if err := h.save(ctx); err != nil {
+		return err
+	}
+	h.retireImages(ctx, superseded)
+	return nil
 }
 
 // promote rotates the previous distinct release only after successful activation.
@@ -332,6 +330,7 @@ func (h *hostDeployment) finish(ctx context.Context) error {
 			return fmt.Errorf("check the published ports with %s and retry %s --publish none: %w", deploymentCommand(h.name, "deploy:status"), deploymentCommand(h.name, "deploy"), err)
 		}
 	}
+	superseded := h.record.History.Previous.imageTags
 	h.record.promote()
 	history := &h.record.History
 	kept := make(map[string]artifact)
@@ -349,6 +348,7 @@ func (h *hostDeployment) finish(ctx context.Context) error {
 	if err := h.save(ctx); err != nil {
 		return fmt.Errorf("release is running but host history needs recovery. Retry the operation before another change: %w", err)
 	}
+	h.retireImages(ctx, superseded)
 	if dropped {
 		digests := make([]string, 0, len(kept))
 		for _, a := range kept {

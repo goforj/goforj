@@ -738,9 +738,9 @@ func (s *deploymentStack) setImage(name, image, arch string) {
 	app := s.Services[name]
 	app["build"] = image
 	app["platform"] = "linux/" + arch
+	app["image"] = releaseImageName(s.Name, name, image)
+	app["pull_policy"] = "never"
 	if migration, ok := s.Services["migrate_"+name]; ok {
-		app["image"] = s.Name + "-" + name
-		app["pull_policy"] = "never"
 		migration["image"] = app["image"]
 		migration["platform"] = app["platform"]
 		migration["pull_policy"] = "never"

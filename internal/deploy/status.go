@@ -53,6 +53,7 @@ type deploymentStatus struct {
 	RollbackReason    string              `json:"rollback_reason,omitempty"`
 	Listeners         deploymentListeners `json:"listeners,omitempty"`
 	liveID            string
+	imageMismatch     bool
 	rollingBack       bool
 	rollbackCheckErr  error
 	noHTTP            bool
@@ -79,6 +80,7 @@ type deploymentCertificate struct {
 type serviceStatus struct {
 	project       string
 	build         string
+	artifact      string
 	portProxy     bool
 	RestartCount  *int     `json:"restart_count,omitempty"`
 	ID            string   `json:"id,omitempty"`
@@ -300,6 +302,7 @@ func serviceQuery(project string) []string {
 		`"ports":{{json .Ports}},` +
 		`"oneoff":{{json (.Label "com.docker.compose.oneoff")}},` +
 		`"build":{{json (.Label "dev.goforj.build")}},` +
+		`"artifact":{{json (.Label "` + artifactLabel + `")}},` +
 		`"proxy":{{json (.Label "dev.goforj.ports")}}}`
 	return []string{"ps", "-a", "--filter", "label=com.docker.compose.project=" + project, "--format", format}
 }
@@ -315,7 +318,13 @@ func inspectDeploymentServices(ctx context.Context, args []string, project strin
 
 // observeRelease compares running containers with the release recorded on their Docker host.
 func (s *deploymentStatus) observeRelease(active deploymentRelease) {
-	id, state := liveRelease(s.Services, active.runtimeServices())
+	id, state := active.identifyRelease(s.Services)
+	if state == "unverified" {
+		// Only up can repair a moved image when the deployment still owns
+		// every container. A different build set needs operator inspection.
+		owner, _ := liveRelease(s.Services, active.runtimeServices())
+		s.imageMismatch = owner != "" && owner == active.ID
+	}
 	s.liveID = id
 	s.LiveState = state
 	if id != "" {
@@ -390,10 +399,11 @@ func deploymentServices(raw string, apps []string) ([]serviceStatus, error) {
 	for line := range strings.Lines(raw) {
 		var row struct {
 			serviceStatus
-			Project string `json:"project"`
-			Build   string `json:"build"`
-			OneOff  string `json:"oneoff"`
-			Proxy   string `json:"proxy"`
+			Project  string `json:"project"`
+			Build    string `json:"build"`
+			Artifact string `json:"artifact"`
+			OneOff   string `json:"oneoff"`
+			Proxy    string `json:"proxy"`
 		}
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
 			return nil, fmt.Errorf("read Docker services: %w", err)
@@ -403,6 +413,7 @@ func deploymentServices(raw string, apps []string) ([]serviceStatus, error) {
 		}
 		row.project = row.Project
 		row.build = row.Build
+		row.artifact = row.Artifact
 		row.portProxy = row.Service == portProxyService && row.Proxy != "" && row.Proxy == row.Project
 		switch {
 		case strings.HasSuffix(row.Status, "(healthy)"):
@@ -565,6 +576,10 @@ func (s deploymentStatus) printRecovery(out io.Writer, apps []string) {
 	}
 	if s.routeHint != "" {
 		fmt.Fprintln(out, "HTTPS   ", s.routeHint)
+		return
+	}
+	if s.imageMismatch {
+		fmt.Fprintf(out, "Repair   %s up  (restore the saved images)\n", s.runtimePrefix())
 		return
 	}
 	if s.needsRouteRepair() || s.LiveState == "incomplete" || s.LiveState == "mixed" || s.LiveState == "unverified" {

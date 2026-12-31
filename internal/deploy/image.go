@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"goforj.dev/internal/compose"
 	"gopkg.in/yaml.v3"
 )
 
@@ -19,6 +20,92 @@ import (
 const BuildEnv = "FORJ_INTERNAL_DEPLOY_BUILD"
 
 const artifactLabel = "dev.goforj.artifact"
+
+// releaseImageName keeps builds isolated even when Compose would give two
+// project/service pairs the same tag (shop-qa/east-app and shop-qa-east/app).
+func releaseImageName(project, service, build string) string {
+	return fmt.Sprintf("forj.local/release:%x", sha256.Sum256([]byte(project+"/"+service+"/"+build)))
+}
+
+// imageName preserves the original Compose default for previously saved releases.
+func (m releaseManifest) imageName(project, service string) string {
+	if image := m.Services[service].Image; image != "" {
+		return image
+	}
+	return project + "-" + service
+}
+
+// bindImages derives verification and cleanup data from the saved manifest.
+// Keeping it out of the serialized record preserves release IDs and rollback history.
+func (r *deploymentRelease) bindImages(stored map[string]artifact, proofs map[string]string) error {
+	var manifest releaseManifest
+	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+		return fmt.Errorf("read saved build references: %w", err)
+	}
+	services := r.runtimeServices()
+	names, err := manifest.buildNames(services)
+	if err != nil {
+		return err
+	}
+	if _, err := (overrideFiles{}).references(nil, []byte(r.Manifest), true); err != nil {
+		return fmt.Errorf("invalid saved Compose input: %w", err)
+	}
+	for _, name := range names {
+		a := stored[name]
+		if !validDockerID(a.Binary) || a.Dockerfile == "" {
+			return fmt.Errorf("missing saved build reference for %s", name)
+		}
+	}
+	r.imageTags = nil
+	for _, name := range services {
+		service := manifest.Services[name]
+		if !r.overrides[name].image && service.Image == releaseImageName(r.Project, name, service.Build) {
+			r.imageTags = append(r.imageTags, service.Image)
+		}
+		if r.overrides[name].build {
+			continue
+		}
+		if label := stored[strings.TrimPrefix(service.Build, "./")].imageLabel(); label != "" {
+			proofs[service.Labels[deploymentBuildLabel]] = label
+		}
+	}
+	r.artifactLabels = proofs
+	return nil
+}
+
+// retireImages drops private names only after the host has durably stopped
+// referencing them. Docker keeps images still in use by a container.
+func (h *hostDeployment) retireImages(ctx context.Context, superseded []string) {
+	var stale []string
+	for _, tag := range superseded {
+		history := h.record.History
+		if slices.Contains(history.Active.imageTags, tag) || slices.Contains(history.Previous.imageTags, tag) {
+			continue
+		}
+		if p := h.record.Pending; p != nil && slices.Contains(p.Release.imageTags, tag) {
+			continue
+		}
+		stale = append(stale, tag)
+	}
+	if len(stale) == 0 {
+		return
+	}
+	cmd := compose.Docker(ctx, h.engine.args, append([]string{"image", "rm", "--no-prune"}, stale...)...)
+	if err := cmd.Run(); err != nil {
+		deploymentProgress.Infof("Release saved. Some unused images for %s may remain on the Docker host.", h.project)
+	}
+}
+
+// imageLabel reads the final instruction written by imageRecipe. Older recipes
+// without this marker still need a build before their image can be trusted.
+func (a artifact) imageLabel() string {
+	_, label, ok := strings.Cut(a.Dockerfile, "\nLABEL "+artifactLabel+"=")
+	label = strings.TrimSuffix(label, "\n")
+	if !ok || !validDockerID(label) {
+		return ""
+	}
+	return label
+}
 
 // transferFiles excludes historical binaries and lists shared migration builds only once.
 func (p deploymentPlan) transferFiles() []string {
@@ -104,26 +191,43 @@ func imageRecipe(dockerfile, binaryDigest string) string {
 	return fmt.Sprintf("%s\nLABEL %s=%x\n", dockerfile, artifactLabel, sha256.Sum256([]byte(binaryDigest+dockerfile)))
 }
 
-// repairImages restores tags moved by an interrupted deployment. Check every
-// runtime image because a migration can use an App image without building it.
+// repairImages checks local tags before downloading any executable. An
+// interrupted deployment or an external retag can leave only one App stale.
 func (r deploymentRelease) repairImages(ctx context.Context, d composeDeployment, out io.Writer) error {
 	var manifest releaseManifest
 	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
 		return fmt.Errorf("read saved image references: %w", err)
 	}
-	services := r.runtimeServices()
-	tags, err := d.imageTags(ctx, services)
+	// Operator-owned build contexts travel with the saved Compose override.
+	// Their images follow that override's own build and pull policy.
+	var services []string
+	for _, name := range r.runtimeServices() {
+		if !r.overrides[name].build {
+			services = append(services, name)
+		}
+	}
+	if len(services) == 0 {
+		return nil
+	}
+	tags, err := d.imageTags(ctx, manifest, services)
 	if err != nil {
 		return err
 	}
 	labels := d.imageLabels(ctx, tags)
 	var rebuild []string
+	var repaired []string
+	expected := make(map[string]string, len(services))
 	for i, service := range services {
 		key := strings.TrimPrefix(manifest.Services[service].Build, "./")
-		recipe := r.work.artifacts[key].Dockerfile
-		label := labels[tags[i]]
-		if !validDockerID(label) || !strings.HasSuffix(recipe, "\nLABEL "+artifactLabel+"="+label+"\n") {
+		label := r.work.artifacts[key].imageLabel()
+		tag := tags[i]
+		if other, ok := expected[tag]; ok && other != label {
+			return fmt.Errorf("multiple saved builds use %s. Give each App a separate image in compose.override.yaml and deploy again", tag)
+		}
+		expected[tag] = label
+		if label == "" || labels[tag] != label {
 			rebuild = append(rebuild, service)
+			repaired = append(repaired, tag)
 		}
 	}
 	if len(rebuild) == 0 {
@@ -133,15 +237,28 @@ func (r deploymentRelease) repairImages(ctx context.Context, d composeDeployment
 	if err != nil {
 		return err
 	}
+	names, err := manifest.buildNames(rebuild)
+	if err != nil {
+		return err
+	}
+	if err := r.work.fetchBuilds(ctx, names); err != nil {
+		return err
+	}
 	if err := runDeploymentCommand(build, out); err != nil {
 		return fmt.Errorf("rebuild the saved release before starting services: %w", err)
+	}
+	labels = d.imageLabels(ctx, repaired)
+	for i, tag := range repaired {
+		if expected[tag] != "" && labels[tag] != expected[tag] {
+			return fmt.Errorf("rebuilt image for %s does not match the saved release. Check compose.override.yaml before retrying", rebuild[i])
+		}
 	}
 	return nil
 }
 
 // imageTags resolves operator-defined image names with the same inputs as up.
 // Generated stacks without an override need no extra Compose process.
-func (d composeDeployment) imageTags(ctx context.Context, services []string) ([]string, error) {
+func (d composeDeployment) imageTags(ctx context.Context, manifest releaseManifest, services []string) ([]string, error) {
 	var config struct {
 		Services map[string]struct{ Image string }
 	}
@@ -160,9 +277,9 @@ func (d composeDeployment) imageTags(ctx context.Context, services []string) ([]
 	}
 	tags := make([]string, len(services))
 	for i, service := range services {
-		tag := config.Services[service].Image
-		if tag == "" {
-			tag = d.Project + "-" + service
+		tag := manifest.imageName(d.Project, service)
+		if override := config.Services[service].Image; override != "" {
+			tag = override
 		}
 		if strings.LastIndexByte(tag, ':') <= strings.LastIndexByte(tag, '/') {
 			tag += ":latest"

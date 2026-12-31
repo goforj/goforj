@@ -265,7 +265,7 @@ esac`
 				previous.Publish = "9000:app:3000/tcp"
 			}
 			next := previous
-			next.Manifest = deploymentHeader + "new"
+			next.Manifest = deploymentHeader + "services: {app: {build: ./image-new}}"
 			t.Setenv("ROLLBACK_LABEL", next.rollbackLabel())
 			stack := handoffStack()
 			stack.Name = projectName

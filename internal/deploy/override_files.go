@@ -40,7 +40,7 @@ func collectOverrideFiles(dir string, override []byte) (overrideFiles, error) {
 		return nil, err
 	}
 	defer root.Close()
-	if err := files.references(root, override, false); err != nil {
+	if _, err := files.references(root, override, false); err != nil {
 		return nil, err
 	}
 	return files, nil
@@ -49,25 +49,33 @@ func collectOverrideFiles(dir string, override []byte) (overrideFiles, error) {
 // references applies the same Compose file policy before capture and before
 // activation. A nil root confines verification to the supplied in-memory
 // snapshot. Descriptors loaded from a host never select local input paths.
-func (files overrideFiles) references(root *os.Root, raw []byte, generated bool) error {
+func (files overrideFiles) references(root *os.Root, raw []byte, generated bool) (map[string]imageOverride, error) {
 	if err := files.validate(); err != nil {
-		return err
+		return nil, err
 	}
 	collector := overrideCollector{files: files}
 	for _, body := range files {
 		collector.total += len(body.Data)
 	}
 	if err := collector.references(root, raw, generated); err != nil {
-		return err
+		return nil, err
 	}
-	return files.validate()
+	return collector.images, files.validate()
+}
+
+// imageOverride distinguishes a custom Dockerfile from a renamed generated
+// image. Only a generated build can carry the saved recipe's artifact label.
+type imageOverride struct {
+	build bool
+	image bool
 }
 
 // overrideCollector tracks the shared byte budget across all Compose inputs.
 // Full snapshot validation runs once after collection instead of after each read.
 type overrideCollector struct {
-	files overrideFiles
-	total int
+	files  overrideFiles
+	total  int
+	images map[string]imageOverride
 }
 
 // references discovers dependencies while sharing one budget across build trees.
@@ -84,6 +92,7 @@ func (collector *overrideCollector) references(root *os.Root, raw []byte, genera
 			EnvFile        yaml.Node `yaml:"env_file"`
 			LabelFile      yaml.Node `yaml:"label_file"`
 			Build          yaml.Node `yaml:"build"`
+			Image          yaml.Node `yaml:"image"`
 			Extends        yaml.Node `yaml:"extends"`
 			CredentialSpec yaml.Node `yaml:"credential_spec"`
 			Develop        yaml.Node `yaml:"develop"`
@@ -99,7 +108,13 @@ func (collector *overrideCollector) references(root *os.Root, raw []byte, genera
 	if document.Include.Kind != 0 {
 		return errors.New("use a self-contained Compose override without include")
 	}
-	for _, service := range document.Services {
+	for name, service := range document.Services {
+		if !generated && (service.Build.Kind != 0 || service.Image.Kind != 0) {
+			if collector.images == nil {
+				collector.images = make(map[string]imageOverride)
+			}
+			collector.images[name] = imageOverride{build: service.Build.Kind != 0, image: service.Image.Kind != 0}
+		}
 		if service.Extends.Kind != 0 || service.CredentialSpec.Kind != 0 || service.Develop.Kind != 0 {
 			return errors.New("saved Compose files cannot use extends, credential_spec or develop")
 		}

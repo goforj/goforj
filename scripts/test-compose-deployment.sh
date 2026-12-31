@@ -511,9 +511,11 @@ fi
 serving=$(service_id)
 test -n "$serving"
 host_snapshot "$work/serving-state"
+app_tag=$(docker inspect -f '{{.Config.Image}}' "$serving")
+[[ $app_tag == forj.local/release:* ]]
+app_image=$(docker image inspect -f '{{.Id}}' "$app_tag")
 if $sqlite; then
   # Reject a migration before a candidate can take traffic or replace the active image.
-  app_image=$(docker image inspect --format '{{.Id}}' "$project-app")
   migration=migrations/migrate_cmd.go
   sed '/streams := migrationPlan(c.Connection)/i\
   if !c.DryRun { return fmt.Errorf("test migration failed") }
@@ -527,7 +529,7 @@ if $sqlite; then
   grep -F 'migration migrate_app failed before App replacement' "$work/error"
   host_snapshot "$work/checked-state"
   cmp "$work/checked-state.yaml" "$work/serving-state.yaml"
-  test "$(docker image inspect --format '{{.Id}}' "$project-app")" = "$app_image"
+  test "$(docker image inspect --format '{{.Id}}' "$app_tag")" = "$app_image"
   forj use production --no-interaction up
   test "$(service_id)" = "$serving"
   test "$(read_app)" = 'Second release'
@@ -547,23 +549,32 @@ case "$*" in
       echo 'fixture: rejected completed build' >&2
       exit 1
     fi;;
-  *"image tag forj.local/handoff:"*" $PROJECT-app")
+  *"image tag forj.local/handoff:"*" forj.local/release:"*)
+    # The sibling is promoted first. Reject the HTTP App only after verifying
+    # that the new sibling tag really points at a different build.
+    if [ -s "$REJECTED" ]; then
+      echo 'fixture: rejected HTTP promotion' >&2
+      exit 1
+    fi
+    "$REAL_DOCKER" "$@"
+    for destination do :; done
     case "$1" in
       --host|--context) set -- "$1" "$2";;
       *) set --;;
     esac
-    "$REAL_DOCKER" "$@" image inspect -f '{{.Id}}' "$PROJECT-admin" >"$REJECTED"
-    echo 'fixture: rejected HTTP promotion' >&2
-    exit 1;;
+    test "$("$REAL_DOCKER" "$@" image inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$destination")" = admin
+    "$REAL_DOCKER" "$@" image inspect -f '{{.Id}}' "$destination" >"$REJECTED"
+    exit 0;;
 esac
 exec "$REAL_DOCKER" "$@"
 SH
   chmod 700 "$work/reject/docker"
-  admin_image=$(docker image inspect -f '{{.Id}}' "$project-admin")
+  admin_tag=$(docker inspect -f '{{.Config.Image}}' "$(service_id "$project" admin)")
+  [[ $admin_tag == forj.local/release:* ]]
+  admin_image=$(docker image inspect -f '{{.Id}}' "$admin_tag")
   cp "$controller" "$work/second.go"
   sed 's/Hello from hello controller/Rejected sibling build/' "$work/second.go" >"$controller"
   real_docker=$(command -v docker)
-  app_image=$(docker image inspect -f '{{.Id}}' "$project-app")
   printf 'PROJECT=%q\nREAL_DOCKER=%q\nFAIL_AFTER_BUILD=%q\n' "$project" "$real_docker" "$work/built" >"$work/reject/fixture"
   if PATH="$work/reject:$PATH" \
       source_deploy --json >"$work/rejected" 2>"$work/error"; then
@@ -574,8 +585,8 @@ SH
   test ! -s "$work/rejected"
   grep -F 'build replacement services' "$work/error"
   if grep -Fq 'Restoring the last healthy release' "$work/error"; then exit 1; fi
-  test "$(docker image inspect -f '{{.Id}}' "$project-admin")" = "$admin_image"
-  test "$(docker image inspect -f '{{.Id}}' "$project-app")" = "$app_image"
+  test "$(docker image inspect -f '{{.Id}}' "$admin_tag")" = "$admin_image"
+  test "$(docker image inspect -f '{{.Id}}' "$app_tag")" = "$app_image"
   test "$(service_id)" = "$serving"
   host_snapshot "$work/checked-state"
   cmp "$work/checked-state.yaml" "$work/serving-state.yaml"

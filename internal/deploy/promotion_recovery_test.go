@@ -57,7 +57,7 @@ func TestRecoveryRejectsEditedInputs(t *testing.T) {
 				return nil
 			}
 			history := deploymentHistory{Active: active}
-			err := history.recoverActivation(t.Context(), next, run, failure)
+			err := history.recoverActivation(t.Context(), nil, nil, next, run, failure)
 			if !errors.Is(err, failure) || !strings.Contains(err.Error(), ".env") || strings.Contains(err.Error(), "unreviewed") {
 				t.Fatalf("expected the original error and a safe refusal, got %v", err)
 			}
@@ -353,7 +353,7 @@ case "$1 $2" in
  for tag in "$@"; do /bin/rm "${tag#*:}"; done;;
 *) exit 3;;
 esac`
-	for _, mode := range []string{"valid", "replicas", "mixed-images", "mixed-builds", "incomplete", "missing", "ps-error", "inspect-error", "malformed", "bad-image", "bad-digest", "foreign", "oneoff", "legacy", "unknown-service", "tag-worker", "tag-app"} {
+	for _, mode := range []string{"valid", "replicas", "mixed-images", "mixed-builds", "incomplete", "missing", "ps-error", "inspect-error", "malformed", "bad-image", "bad-digest", "moved-tag", "foreign", "oneoff", "legacy", "unknown-service", "tag-worker", "tag-app"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			t.Chdir(dir)
@@ -367,6 +367,9 @@ esac`
 				{"ID": "app", "Service": "app", "Project": "shop", "Build": builds["app"], "Image": "sha256:" + strings.Repeat("d", 64), "State": "running", "Oneoff": "False"},
 			}
 			switch mode {
+			case "moved-tag":
+				release.artifactLabels = map[string]string{builds["app"]: strings.Repeat("e", 64)}
+				rows[1]["Artifact"] = strings.Repeat("f", 64)
 			case "legacy":
 				release.ID = ""
 			case "replicas":
@@ -487,6 +490,9 @@ func TestHandoffRecoveryFallback(t *testing.T) {
 			buildFailure := errors.New("saved source build failed")
 			run := func(ctx context.Context, action string) error {
 				got, ok := ctx.Deadline()
+				if deadline.IsZero() {
+					deadline = got
+				}
 				if !ok || !got.Equal(deadline) || time.Until(got) > 3*time.Minute {
 					t.Fatal("fallback extended or dropped the original recovery deadline")
 				}
@@ -512,10 +518,7 @@ func TestHandoffRecoveryFallback(t *testing.T) {
 				}
 				return nil
 			}
-			err := release.restore(t.Context(), func(ctx context.Context, _ string) error {
-				deadline, _ = ctx.Deadline()
-				return release.restoreHandoffImages(ctx, nil, images, run)
-			})
+			err := release.restore(t.Context(), nil, images, run)
 			switch mode {
 			case "edited-inputs":
 				if builds != 0 || !errors.Is(err, upFailure) || !strings.Contains(err.Error(), "settings have changed") {
@@ -553,7 +556,7 @@ func TestCanceledHostRecovery(t *testing.T) {
 	ctx, cancel := context.WithCancel(compose.WithDockerContext(t.Context(), "fixture"))
 	cancel()
 	restored := false
-	err := history.recoverActivation(ctx, next, func(ctx context.Context, action string) error {
+	err := history.recoverActivation(ctx, nil, nil, next, func(ctx context.Context, action string) error {
 		deadline, ok := ctx.Deadline()
 		if !ok || time.Until(deadline) > 3*time.Minute || ctx.Err() != nil || compose.DockerContext(ctx) != "fixture" || action != "deploy" {
 			t.Fatal("expected bounded recovery on the original host")
@@ -593,12 +596,86 @@ func TestCanceledPromotionRecovery(t *testing.T) {
 		restored = true
 		return nil
 	}
-	if err := history.recoverActivation(ctx, next, run, ctx.Err()); !restored || !errors.Is(err, context.Canceled) {
+	if err := history.recoverActivation(ctx, nil, nil, next, run, ctx.Err()); !restored || !errors.Is(err, context.Canceled) {
 		t.Fatalf("failed to restore after cancellation: %v", err)
 	}
 	restored = false
 	next.Daemon = "other"
-	if err := history.recoverActivation(ctx, next, run, ctx.Err()); restored || !errors.Is(err, context.Canceled) {
+	if err := history.recoverActivation(ctx, nil, nil, next, run, ctx.Err()); restored || !errors.Is(err, context.Canceled) {
 		t.Fatalf("attempted recovery on another host: %v", err)
+	}
+}
+
+// TestHostRetainedRecovery avoids blob downloads until verified original images need a source rebuild.
+func TestHostRetainedRecovery(t *testing.T) {
+	for _, mode := range []string{"retained", "edited-settings", "unavailable-build", "invalid-reference"} {
+		t.Run(mode, func(t *testing.T) {
+			h := fakeHost(t, "")
+			if err := h.workingFiles(); err != nil {
+				t.Fatal(err)
+			}
+			defer h.work.close()
+			release := h.record.History.Active
+			if mode == "invalid-reference" {
+				release.Manifest = strings.Replace(release.Manifest, "build: ./image-", "build: ../image-", 1)
+			}
+			const docker = `#!/bin/sh
+printf '%s\n' "$*" >> recovery.log
+if [ "$1" = --context ]; then shift 2; fi
+case "$1 $2" in
+"image tag") exit 0;;
+*) echo 'blob store unavailable' >&2; exit 53;;
+esac
+`
+			if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+				t.Fatal(err)
+			}
+			images := []handoffImage{{service: "app", tag: "forj.local/recovery:original"}}
+			ctx, cancel := context.WithCancel(compose.WithDockerContext(t.Context(), "fixture"))
+			cancel()
+			upFailure := errors.New("retained image could not start")
+			starts := 0
+			err := release.restore(ctx, nil, images, func(ctx context.Context, action string) error {
+				starts++
+				deadline, ok := ctx.Deadline()
+				if !ok || time.Until(deadline) > 3*time.Minute || ctx.Err() != nil || compose.DockerContext(ctx) != "fixture" || action != "up" {
+					t.Fatalf("retained recovery lost its host, deadline, or no-build activation: %s", action)
+				}
+				for name, body := range release.descriptors() {
+					data, err := os.ReadFile(filepath.Join(h.work.dir, name))
+					if err != nil || string(data) != body {
+						t.Fatalf("retained recovery did not restore %s: %v", name, err)
+					}
+				}
+				if mode == "edited-settings" {
+					if err := os.WriteFile(filepath.Join(h.work.dir, ".env"), []byte("unreviewed"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if mode != "retained" {
+					return upFailure
+				}
+				return nil
+			})
+			log, _ := os.ReadFile("recovery.log")
+			switch mode {
+			case "retained":
+				if err != nil || starts != 1 || strings.Contains(string(log), "volume") {
+					t.Fatalf("retained recovery depended on unavailable blobs: starts=%d, err=%v, log=%s", starts, err, log)
+				}
+			case "edited-settings":
+				if !errors.Is(err, upFailure) || !strings.Contains(err.Error(), "settings have changed") || strings.Contains(string(log), "volume") {
+					t.Fatalf("fallback fetched builds before checking operator settings: %v, log=%s", err, log)
+				}
+			case "unavailable-build":
+				if !errors.Is(err, upFailure) || !strings.Contains(err.Error(), "deployment host") || !strings.Contains(string(log), "volume") {
+					t.Fatalf("fallback lost original failure or skipped build download: %v, log=%s", err, log)
+				}
+			case "invalid-reference":
+				if err == nil || !strings.Contains(err.Error(), "invalid saved build reference") || starts != 0 || len(log) != 0 {
+					t.Fatalf("retained recovery accepted unsafe saved descriptors: starts=%d, err=%v, log=%s", starts, err, log)
+				}
+			}
+		})
 	}
 }

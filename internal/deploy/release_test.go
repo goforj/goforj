@@ -115,7 +115,7 @@ func TestDeploymentRollbackBuilds(t *testing.T) {
 	check("has changed")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := r.restore(ctx, (*releaseWork)(nil).runOnHost("", false)); err == nil || !strings.Contains(err.Error(), "has changed") {
+	if err := r.restore(ctx, nil, nil, (*releaseWork)(nil).runOnHost("", false)); err == nil || !strings.Contains(err.Error(), "has changed") {
 		t.Fatalf("automatic recovery accepted a changed build: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(deploymentDir, "compose.yaml")); !os.IsNotExist(err) {
@@ -766,5 +766,52 @@ esac`
 				t.Fatal("unexpected deployment command")
 			}
 		})
+	}
+}
+
+// TestPromotedRollbackWithoutBuildDownload finishes retirement without requiring saved binaries again.
+func TestPromotedRollbackWithoutBuildDownload(t *testing.T) {
+	h := fakeHost(t, `"ps -a")
+ printf '{"service":"app","state":"running","status":"Up (healthy)","build":"%s"}\n' "$RESTORED_BUILD";;
+"ps -aq") echo "$CANDIDATE";;
+"exec forj-ingress")
+ case "$4" in
+ list) echo '[{"project":"shop-production","domain":"shop.test","upstream":"shop-production-web:3000"}]';;
+ drain) :;;
+ *) exit 64;;
+ esac;;
+"container inspect") echo go-v1;;
+"stop "*|"rm "*) :;;
+`)
+	active := h.record.History.Active
+	active.Domain, active.Ingress = "shop.test", "managed"
+	active.Manifest = strings.Replace(active.Manifest, "  app:\n", "  app:\n    environment: {API_HTTP_PORT: '3000'}\n", 1)
+	previous := active
+	build := strings.Repeat("c", 64)
+	previous.ID = buildSetID(map[string]string{"app": build})
+	previous.Manifest = strings.ReplaceAll(active.Manifest, strings.Repeat("a", 64), build)
+	h.record.History = deploymentHistory{Active: active, Previous: previous}
+	h.record.Pending = &pendingRelease{Release: previous, Rollback: true, Environment: h.record.Environment}
+	t.Setenv("RESTORED_BUILD", build)
+	t.Setenv("CANDIDATE", strings.Repeat("d", 64))
+	writeFakeHost(t, h)
+	data, err := os.ReadFile("docker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = []byte(strings.Replace(string(data), `*'dd iflag=fullblock'*) while IFS= read -r digest; do printf '%s 3\napp' "$digest"; done`, `*'dd iflag=fullblock'*) exit 93`, 1))
+	if err := os.WriteFile("docker", data, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&RollbackCmd{Target: h.name, NoInteraction: true}).Run(t.Context()); err != nil {
+		t.Fatalf("promoted rollback still required saved binaries: %v", err)
+	}
+	log, err := os.ReadFile("docker.log")
+	if err != nil || strings.Contains(string(log), "dd iflag=fullblock if=") || strings.Contains(string(log), "compose ") || !strings.Contains(string(log), "stop ") || !strings.Contains(string(log), "rm "+strings.Repeat("d", 64)) {
+		t.Fatalf("rollback did not retire existing candidate without downloads or builds: %v, %s", err, log)
+	}
+	_, saved, err := openDeployment(t.Context(), h.name)
+	if err != nil || saved.record.Pending != nil || saved.record.History.Active.ID != previous.ID {
+		t.Fatalf("promoted rollback was not recorded: %v", err)
 	}
 }
