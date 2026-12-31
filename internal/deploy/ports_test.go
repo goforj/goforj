@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -259,27 +258,6 @@ func TestDeploymentPrivateStart(t *testing.T) {
 	}
 	if raw, err := os.ReadFile("changes"); err != nil || !strings.Contains(string(raw), " up") {
 		t.Fatalf("private restart did not reach Compose: %s, %v", raw, err)
-	}
-}
-
-// TestDeploymentControllerPortCheck confines inheritance to a plain activation by the immediate child.
-func TestDeploymentControllerPortCheck(t *testing.T) {
-	t.Setenv(deploymentParent, strconv.Itoa(os.Getppid()))
-	for _, tc := range []struct {
-		args string
-		want bool
-	}{
-		{"deploy", true}, {"up", true}, {"deploy --publish none", false}, {"up --build", false},
-		{"down", false}, {"restart", false}, {"app migrate", false},
-	} {
-		d := selectedDeployment{args: strings.Fields(tc.args)}
-		if d.controllerActivation() != tc.want {
-			t.Fatalf("unexpected controller privileges for %q", tc.args)
-		}
-	}
-	t.Setenv(deploymentParent, strconv.Itoa(os.Getpid()))
-	if (selectedDeployment{args: []string{"deploy"}}).controllerActivation() {
-		t.Fatal("stale marker bypassed verification")
 	}
 }
 

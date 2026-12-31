@@ -39,7 +39,7 @@ func TestDeploymentRejectedCandidate(t *testing.T) {
 		if err := next.writeDescriptors(); err != nil {
 			t.Fatal(err)
 		}
-		err := history.deploy(t.Context(), nil, &stack, next, false, (*releaseWork)(nil).runOnHost("", false))
+		err := history.deploy(t.Context(), nil, &stack, next, false, runOnHost("", false))
 		if err == nil || !strings.Contains(err.Error(), "route unavailable") {
 			t.Fatalf("did not preserve rejection: %v", err)
 		}
@@ -55,7 +55,7 @@ func TestDeploymentRejectedCandidate(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(deploymentDir, "compose.yaml"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	err := (deploymentHistory{Active: active}).deploy(t.Context(), nil, &stack, next, false, (*releaseWork)(nil).runOnHost("", false))
+	err := (deploymentHistory{Active: active}).deploy(t.Context(), nil, &stack, next, false, runOnHost("", false))
 	if err == nil || !strings.Contains(err.Error(), "route unavailable") || !strings.Contains(err.Error(), "compose.yaml") {
 		t.Fatalf("missing restore failure: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestDeploymentRollbackBuilds(t *testing.T) {
 	check("has changed")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := r.restore(ctx, nil, nil, (*releaseWork)(nil).runOnHost("", false)); err == nil || !strings.Contains(err.Error(), "has changed") {
+	if err := r.restore(ctx, nil, nil, runOnHost("", false)); err == nil || !strings.Contains(err.Error(), "has changed") {
 		t.Fatalf("automatic recovery accepted a changed build: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(deploymentDir, "compose.yaml")); !os.IsNotExist(err) {

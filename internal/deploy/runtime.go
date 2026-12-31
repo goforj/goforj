@@ -212,6 +212,9 @@ func (h *hostDeployment) mutate(ctx context.Context, d selectedDeployment, app s
 	if err != nil {
 		return err
 	}
+	if argv[0] == "up" {
+		fmt.Fprintln(os.Stderr, "Using the last deployed Compose file.")
+	}
 	return runComposeChange(ctx, cmd, out)
 }
 
@@ -237,7 +240,12 @@ var errComposeExitUnconfirmed = errors.New("Docker Compose disconnected before c
 // before its response reaches the CLI. An interrupted client cannot cancel a
 // stop, restart or removal already in progress on the daemon.
 func runComposeChange(ctx context.Context, cmd *exec.Cmd, out io.Writer) error {
-	err := runDeploymentCommand(cmd, out)
+	return composeChangeResult(ctx, cmd, runDeploymentCommand(cmd, out))
+}
+
+// composeChangeResult makes interrupted writes visible to the lock owner
+// before any automatic recovery can race a pending Docker operation.
+func composeChangeResult(ctx context.Context, cmd *exec.Cmd, err error) error {
 	if err == nil || cmd.Process == nil || cmd.ProcessState != nil && cmd.ProcessState.Success() {
 		return err
 	}

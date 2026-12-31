@@ -14,7 +14,6 @@ import (
 
 	"goforj.dev/command"
 	"goforj.dev/console"
-	"goforj.dev/internal/compose"
 	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
@@ -246,7 +245,7 @@ func (h deploymentHistory) resumeRollback(ctx context.Context, host string, args
 		}
 		if !h.Previous.servicesReady(services) {
 			cmd := stack.handoffCommand(ctx, args, nil, "up", "--detach", "--wait", "--no-build", "--no-recreate", "--pull", "never")
-			if err := activateDeployment(cmd, false); err != nil {
+			if err := activateDeployment(ctx, cmd, false); err != nil {
 				return fmt.Errorf("restored services are not ready. Kept the temporary App. Check %s --logs and retry %s: %w", stack.work.command("deploy:status"), stack.handoffRetryCommand(), err)
 			}
 		}
@@ -263,7 +262,7 @@ func (h deploymentHistory) applyRollback(ctx context.Context, host string, args 
 	if err := h.Previous.writeDescriptors(); err != nil {
 		return errors.Join(err, h.Active.writeDescriptors())
 	}
-	run := h.Previous.work.runOnHost(host, false)
+	run := runOnHost(host, false)
 	images, err := h.Previous.prepareRollbackImages(ctx, host)
 	if err != nil {
 		return errors.Join(err, h.Active.writeDescriptors())
@@ -290,7 +289,7 @@ func (h deploymentHistory) applyRollback(ctx context.Context, host string, args 
 	if len(images) > 0 {
 		action = "up"
 	}
-	err = run(ctx, action)
+	err = run(ctx, h.Previous, action)
 	return h.recoverActivation(ctx, args, nil, h.Previous, run, err)
 }
 
@@ -315,13 +314,10 @@ func (r deploymentRelease) prepareRollbackImages(ctx context.Context, host strin
 	if len(images) == 0 {
 		return nil, r.fetchBuilds(ctx)
 	}
-	binding, err := compose.ParseBinding([]byte(r.Binding))
+	d, err := r.composeBinding(host)
 	if err != nil {
 		return nil, err
 	}
-	binding.Host = host
-	d := composeDeployment{Binding: binding, generated: true}
-	d.bindWorkspace(r)
 	if err := r.repairManifestImages(ctx, d, manifest, io.Discard); err != nil {
 		return nil, err
 	}

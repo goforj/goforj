@@ -161,7 +161,7 @@ func TestRollbackUsesPreparedImages(t *testing.T) {
 	stack.work = r.work
 	stack.rollbackState = &rollbackSwitch{images: []handoffImage{{"app", "forj.local/release:saved"}}}
 	calls := 0
-	err := (deploymentHistory{Active: r}).deploy(t.Context(), nil, &stack, r, false, func(ctx context.Context, action string) error {
+	err := (deploymentHistory{Active: r}).deploy(t.Context(), nil, &stack, r, false, func(ctx context.Context, _ deploymentRelease, action string) error {
 		calls++
 		if action != "up" {
 			t.Fatalf("prepared rollback requested %s", action)

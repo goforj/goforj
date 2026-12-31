@@ -288,14 +288,14 @@ func (r deploymentRelease) restoreHandoffImages(ctx context.Context, args []stri
 		if err := r.fetchBuilds(ctx); err != nil {
 			return err
 		}
-		return run(ctx, "deploy")
+		return run(ctx, r, "deploy")
 	}
 	err := r.promoteHandoff(ctx, args, images)
 	if err == nil {
-		err = run(ctx, "up")
+		err = run(ctx, r, "up")
 	}
-	if err == nil {
-		return nil
+	if err == nil || errors.Is(err, errComposeExitUnconfirmed) {
+		return err
 	}
 	// Reuse the original recovery deadline and recheck inputs before a fallback build.
 	fallback := r.checkInputs()
@@ -303,7 +303,7 @@ func (r deploymentRelease) restoreHandoffImages(ctx context.Context, args []stri
 		fallback = r.fetchBuilds(ctx)
 	}
 	if fallback == nil {
-		fallback = run(ctx, "deploy")
+		fallback = run(ctx, r, "deploy")
 	}
 	if fallback != nil {
 		return errors.Join(err, fallback)
@@ -455,7 +455,7 @@ func (s deploymentStack) prepareMigratedHandoff(ctx context.Context, args []stri
 		LogsCommand:   runtimePrefix(s.work.targetName()) + " logs",
 		Compose:       func(options ...string) *exec.Cmd { return s.handoffCommand(ctx, args, images, options...) },
 		Docker:        func(options ...string) *exec.Cmd { return compose.Docker(ctx, args, options...) },
-		Run:           func(cmd *exec.Cmd) error { return activateDeployment(cmd, verbose) },
+		Run:           func(cmd *exec.Cmd) error { return activateDeployment(ctx, cmd, verbose) },
 	}
 	runtime, err := plan.Prepare(s.Migrations, slices.Sorted(maps.Keys(s.Services)))
 	if err != nil {
@@ -478,7 +478,7 @@ func (s deploymentStack) startHandoff(ctx context.Context, args []string, images
 				build = append(build, image.service)
 			}
 		}
-		if err := activateDeployment(s.handoffCommand(ctx, args, images, build...), verbose); err != nil {
+		if err := activateDeployment(ctx, s.handoffCommand(ctx, args, images, build...), verbose); err != nil {
 			return fmt.Errorf("build replacement services: %w", err)
 		}
 		if err := next.checkInputs(); err != nil {
@@ -493,7 +493,7 @@ func (s deploymentStack) startHandoff(ctx context.Context, args []string, images
 	}
 	options = append(options, project.DefaultAppName)
 	cmd := s.handoffCommand(ctx, args, images, options...)
-	return activateDeployment(cmd, verbose)
+	return activateDeployment(ctx, cmd, verbose)
 }
 
 // handoffLogs captures startup diagnostics before removing the temporary container.

@@ -23,7 +23,6 @@ import (
 
 const portProxyService = "forj-ports"
 const portProxyLabel = "dev.goforj.ports"
-const deploymentParent = "_FORJ_DEPLOY_PARENT"
 
 // deploymentListeners uses the native ingress wire format, for example tcp:9000 maps to app:7000.
 type deploymentListeners map[string]string

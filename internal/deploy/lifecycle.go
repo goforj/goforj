@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"goforj.dev/internal/compose"
@@ -60,11 +59,7 @@ func (d composeDeployment) command(ctx context.Context, args []string) (*exec.Cm
 	for _, file := range files {
 		base = append(base, "--file", file)
 	}
-	cmd, err := d.lifecycle(ctx, base, args)
-	if err == nil && saved && args[0] == "up" {
-		fmt.Fprintln(os.Stderr, "Using the last deployed Compose file.")
-	}
-	return cmd, err
+	return d.lifecycle(ctx, base, args)
 }
 
 // controlsRuntime prevents generated migration jobs from rerunning during ordinary starts.
@@ -110,18 +105,13 @@ func (d composeDeployment) lifecycle(ctx context.Context, base, args []string) (
 
 // migrateBeforeReplace uses the same migration order for a portable bundle and a routed update.
 func (d composeDeployment) migrateBeforeReplace(ctx context.Context, base, enabled []string) (*exec.Cmd, error) {
-	target := d.logsTarget
-	if target == "" && os.Getenv(deploymentParent) == strconv.Itoa(os.Getppid()) {
-		target = os.Getenv(migrationTarget)
-	}
 	plan := compose.MigrationPlan{
 		Inputs:      d.inputs,
-		LogsCommand: runtimePrefix(target) + " logs",
+		LogsCommand: runtimePrefix(d.logsTarget) + " logs",
 		Compose:     func(args ...string) *exec.Cmd { return d.docker(ctx, append(base, args...)...) },
 		Docker:      func(args ...string) *exec.Cmd { return d.docker(ctx, args...) },
 		Run: func(cmd *exec.Cmd) error {
-			cmd.Stdout = os.Stderr
-			return cmd.Run()
+			return runComposeChange(ctx, cmd, os.Stderr)
 		},
 	}
 	args, err := plan.Prepare(d.Migrations, enabled)

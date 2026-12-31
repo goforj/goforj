@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 
 	"goforj.dev/internal/deploy/hoststate"
@@ -32,28 +31,14 @@ func (d *selectedDeployment) bundleConfirmation() error {
 	return nil
 }
 
-// controllerActivation limits inherited approval and locking to the exact
-// child commands the source controller uses for promotion and recovery.
-func (d selectedDeployment) controllerActivation() bool {
-	return len(d.args) == 1 && (d.args[0] == "deploy" || d.args[0] == "up") &&
-		os.Getenv(deploymentParent) == strconv.Itoa(os.Getppid())
-}
-
-// runBundle keeps every independent writer behind the same ownership check.
-// The managed controller already holds the lock until its own child exits.
+// runBundle checks every standalone write, including calls made by scripts.
 func (d selectedDeployment) runBundle(ctx context.Context, app string, argv []string, out io.Writer) (runErr error) {
-	controller := d.controllerActivation()
-	if !controller {
-		fmt.Fprintf(os.Stderr, "[bundle] %s · %s\n", d.Project, deploymentDockerChoice(ctx, d.Host))
-		if err := confirmChange(d.Project, d.operationWarning(app, argv), d.changeHint(), d.explicit, d.unattended); err != nil {
-			return err
-		}
+	fmt.Fprintf(os.Stderr, "[bundle] %s · %s\n", d.Project, deploymentDockerChoice(ctx, d.Host))
+	if err := confirmChange(d.Project, d.operationWarning(app, argv), d.changeHint(), d.explicit, d.unattended); err != nil {
+		return err
 	}
 	ctx, stop := deploymentSignals(ctx)
 	defer stop()
-	if controller {
-		return d.activateBundle(ctx, out)
-	}
 	unlock, err := lockDeploymentHost(ctx, nil, d.Project, lockBundle)
 	if err != nil {
 		return err

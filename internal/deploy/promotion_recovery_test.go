@@ -52,7 +52,7 @@ func TestRecoveryRejectsEditedInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 			failure := errors.New("build failed")
-			run := func(context.Context, string) error {
+			run := func(context.Context, deploymentRelease, string) error {
 				t.Fatal("attempted to restore with unreviewed settings")
 				return nil
 			}
@@ -233,7 +233,7 @@ esac
 				write(filepath.Join(dir, "app"), "changed")
 			}
 			restores := 0
-			run := func(_ context.Context, action string) error {
+			run := func(_ context.Context, _ deploymentRelease, action string) error {
 				if action == "deploy" {
 					if !tc.rejectRestore && tc.canonical != "unverified" {
 						t.Fatal("rebuilt instead of restoring verified immutable images")
@@ -488,7 +488,7 @@ func TestHandoffRecoveryFallback(t *testing.T) {
 			builds := 0
 			upFailure := errors.New("original image start failed")
 			buildFailure := errors.New("saved source build failed")
-			run := func(ctx context.Context, action string) error {
+			run := func(ctx context.Context, _ deploymentRelease, action string) error {
 				got, ok := ctx.Deadline()
 				if deadline.IsZero() {
 					deadline = got
@@ -556,7 +556,7 @@ func TestCanceledHostRecovery(t *testing.T) {
 	ctx, cancel := context.WithCancel(compose.WithDockerContext(t.Context(), "fixture"))
 	cancel()
 	restored := false
-	err := history.recoverActivation(ctx, nil, nil, next, func(ctx context.Context, action string) error {
+	err := history.recoverActivation(ctx, nil, nil, next, func(ctx context.Context, _ deploymentRelease, action string) error {
 		deadline, ok := ctx.Deadline()
 		if !ok || time.Until(deadline) > 3*time.Minute || ctx.Err() != nil || compose.DockerContext(ctx) != "fixture" || action != "deploy" {
 			t.Fatal("expected bounded recovery on the original host")
@@ -588,7 +588,7 @@ func TestCanceledPromotionRecovery(t *testing.T) {
 	ctx, cancel := context.WithCancel(compose.WithDockerContext(t.Context(), "shop-context"))
 	cancel()
 	restored := false
-	run := func(ctx context.Context, action string) error {
+	run := func(ctx context.Context, _ deploymentRelease, action string) error {
 		deadline, ok := ctx.Deadline()
 		if !ok || time.Until(deadline) > 3*time.Minute || ctx.Err() != nil || compose.DockerContext(ctx) != "shop-context" || action != "deploy" {
 			t.Fatal("recovery must have a live, bounded context on the original Docker host")
@@ -635,7 +635,7 @@ esac
 			cancel()
 			upFailure := errors.New("retained image could not start")
 			starts := 0
-			err := release.restore(ctx, nil, images, func(ctx context.Context, action string) error {
+			err := release.restore(ctx, nil, images, func(ctx context.Context, _ deploymentRelease, action string) error {
 				starts++
 				deadline, ok := ctx.Deadline()
 				if !ok || time.Until(deadline) > 3*time.Minute || ctx.Err() != nil || compose.DockerContext(ctx) != "fixture" || action != "up" {

@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -143,51 +142,37 @@ func (r deploymentRelease) sameTarget(next deploymentRelease) bool {
 		strings.HasPrefix(r.Manifest, deploymentHeader) && strings.HasPrefix(r.Binding, deploymentHeader)
 }
 
-// releaseRunner keeps promotion and recovery on the same Docker host and portable binding.
-type releaseRunner func(ctx context.Context, action string) error
+// releaseRunner pins both promotion and recovery to a verified destination.
+// Each invocation receives the exact release whose services it will start.
+type releaseRunner func(ctx context.Context, release deploymentRelease, action string) error
 
-// migrationTarget keeps child migration diagnostics on the controller's selected target.
-const migrationTarget = "_FORJ_MIGRATION_TARGET"
-
-// runOnHost binds the destination once, allowing recovery to set its own timeout.
-func (w *releaseWork) runOnHost(host string, verbose bool) releaseRunner {
-	return func(ctx context.Context, action string) error {
-		executable, err := os.Executable()
+// runOnHost runs Compose in the controller's critical section. A managed
+// activation never re-enters CLI dispatch or delegates approval to a child.
+func runOnHost(host string, verbose bool) releaseRunner {
+	return func(ctx context.Context, r deploymentRelease, action string) error {
+		d, err := r.composeBinding(host)
 		if err != nil {
 			return err
 		}
-		cmd := exec.CommandContext(ctx, executable, action)
-		cmd.Dir = w.directory()
-		cmd.Stdin = os.Stdin
-		if host != "" {
-			cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+host)
-		} else if name := compose.DockerContext(ctx); name != "" {
-			cmd.Env = append(os.Environ(), "DOCKER_CONTEXT="+name)
+		cmd, err := d.command(ctx, []string{action})
+		if err != nil {
+			return err
 		}
-		if w != nil {
-			cmd.Env = compose.ReleaseEnvironment(cmd.Environ())
-		}
-		// The controller already checks and reconciles ports under the Project lock.
-		cmd.Env = append(cmd.Environ(), deploymentParent+"="+strconv.Itoa(os.Getpid()), migrationTarget+"="+w.targetName())
-		return runBundleController(ctx, cmd, verbose)
+		return activateDeployment(ctx, cmd, verbose)
 	}
 }
 
-// runBundleController lets the child stop Compose before recovery starts, even
-// when a CI runner sends TERM only to the parent. Bound the wait for a stuck child.
-func runBundleController(ctx context.Context, cmd *exec.Cmd, verbose bool) error {
-	cmd.Cancel = func() error {
-		if err := cmd.Process.Signal(os.Interrupt); err != nil {
-			return cmd.Process.Kill()
-		}
-		return nil
+// composeBinding pins generated settings and migration diagnostics to the
+// requested release, even when recovery starts in another checkout.
+func (r deploymentRelease) composeBinding(host string) (composeDeployment, error) {
+	binding, err := compose.ParseBinding([]byte(r.Binding))
+	if err != nil {
+		return composeDeployment{}, err
 	}
-	cmd.WaitDelay = 10 * time.Second
-	err := activateDeployment(cmd, verbose)
-	if err != nil && ctx.Err() != nil {
-		return context.Cause(ctx)
-	}
-	return err
+	binding.Host = host
+	d := composeDeployment{Binding: binding, generated: true, logsTarget: r.target}
+	d.bindWorkspace(r)
+	return d, nil
 }
 
 // descriptors limits rollback and retry checks to the generated files that identify this release.
@@ -262,9 +247,9 @@ func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *dep
 		}
 		started = true
 		if prepared != nil {
-			return activateDeployment(prepared, verbose)
+			return activateDeployment(ctx, prepared, verbose)
 		}
-		err := run(ctx, action)
+		err := run(ctx, next, action)
 		return h.recoverActivation(ctx, args, previous, next, run, err)
 	})
 	if err != nil && !started && h.Active.sameTarget(next) {
@@ -275,7 +260,7 @@ func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *dep
 
 // recoverActivation returns the original failure even when the last healthy release recovers.
 func (h deploymentHistory) recoverActivation(ctx context.Context, args []string, images []handoffImage, next deploymentRelease, run releaseRunner, err error) error {
-	if err == nil || !h.Active.compatible(next) {
+	if err == nil || errors.Is(err, errComposeExitUnconfirmed) || !h.Active.compatible(next) {
 		return err
 	}
 	deploymentProgress.Actionf("Restoring the last healthy release of %s", next.Project)

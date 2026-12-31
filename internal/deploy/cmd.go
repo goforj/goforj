@@ -310,7 +310,7 @@ func (c Cmd) activateStaged(ctx context.Context, stack *deploymentStack, h *host
 		return fmt.Errorf("release staged but the target was not recorded. Check deploy.yaml before retrying: %w", err)
 	}
 	deploymentProgress.Actionf("Starting %s", stack.Name)
-	if err := history.deploy(ctx, h.engine.args, stack, h.record.Pending.Release, c.Verbose, h.work.runOnHost(c.Host, c.Verbose)); err != nil {
+	if err := history.deploy(ctx, h.engine.args, stack, h.record.Pending.Release, c.Verbose, runOnHost(c.Host, c.Verbose)); err != nil {
 		if h.configured && history.Active.Project == "" {
 			if len(stack.Migrations) > 0 {
 				return fmt.Errorf("%w\nInspect services with %s ps -a before retrying %s", err, runtimePrefix(h.name), deploymentCommand(h.name, "deploy"))
@@ -323,12 +323,14 @@ func (c Cmd) activateStaged(ctx context.Context, stack *deploymentStack, h *host
 }
 
 // activateDeployment keeps the default output short while retaining Docker diagnostics on failure.
-func activateDeployment(cmd *exec.Cmd, verbose bool) error {
+func activateDeployment(ctx context.Context, cmd *exec.Cmd, verbose bool) (err error) {
+	defer func() { err = composeChangeResult(ctx, cmd, err) }()
 	if verbose {
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 		return cmd.Run()
 	}
-	_, err := cmd.Output()
+	cmd.Stderr = nil
+	_, err = cmd.Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return fmt.Errorf("Docker Compose failed: %w\n%s", err, strings.TrimSpace(string(exit.Stderr)))

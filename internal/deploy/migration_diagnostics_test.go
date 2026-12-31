@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -28,11 +27,9 @@ case "$*" in
  *) exit 97 ;;
 esac
 `
-	for _, tc := range []struct{ name, ci, parent string }{
+	for _, tc := range []struct{ name, ci string }{
 		{name: "one-shot"},
 		{name: "CI one-shot", ci: "true"},
-		{name: "child override", parent: strconv.Itoa(os.Getppid())},
-		{name: "CI child override", ci: "true", parent: strconv.Itoa(os.Getppid())},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -41,8 +38,6 @@ esac
 			t.Setenv("FORJ_CONFIG_DIR", filepath.Join(root, "config"))
 			t.Setenv("DOCKER_CONTEXT", "fixture")
 			t.Setenv("CI", tc.ci)
-			t.Setenv(deploymentParent, tc.parent)
-			t.Setenv(migrationTarget, "production")
 			if err := targets.Select(targets.Selection{Name: "production", Project: "shop-production", Context: "other", Daemon: "other"}); err != nil {
 				t.Fatal(err)
 			}
@@ -82,14 +77,13 @@ case "$*" in
 esac
 `
 	for _, tc := range []struct {
-		name, ci, parent string
+		name, ci, target string
 		handoff, verbose bool
 	}{
 		{name: "portable"},
 		{name: "CI portable", ci: "true"},
-		{name: "managed child", parent: strconv.Itoa(os.Getppid())},
-		{name: "CI managed child", ci: "true", parent: strconv.Itoa(os.Getppid())},
-		{name: "untrusted target hint", parent: "123"},
+		{name: "managed", target: "stage"},
+		{name: "CI managed", ci: "true", target: "stage"},
 		{name: "handoff", handoff: true},
 		{name: "CI handoff", ci: "true", handoff: true},
 		{name: "verbose handoff", handoff: true, verbose: true},
@@ -100,8 +94,6 @@ esac
 			t.Chdir(root)
 			t.Setenv("PATH", root)
 			t.Setenv("CI", tc.ci)
-			t.Setenv(deploymentParent, tc.parent)
-			t.Setenv(migrationTarget, "stage")
 			if err := os.WriteFile("docker", []byte(fixture), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -112,7 +104,7 @@ esac
 			previous := os.Stderr
 			os.Stderr = output
 			t.Cleanup(func() { os.Stderr = previous; _ = output.Close() })
-			d := composeDeployment{Binding: compose.Binding{Project: "shop", Migrations: []string{"migrate_app"}}}
+			d := composeDeployment{Binding: compose.Binding{Project: "shop", Migrations: []string{"migrate_app"}}, logsTarget: tc.target}
 			if tc.handoff {
 				stack := migratedHTTPStack()
 				stack.work = &releaseWork{dir: root, target: "stage"}
@@ -124,7 +116,7 @@ esac
 				t.Fatalf("unexpected migration failure: %v", err)
 			}
 			hint := "forj logs --tail 30 migrate_app"
-			if tc.handoff || tc.parent == strconv.Itoa(os.Getppid()) {
+			if tc.handoff || tc.target != "" {
 				hint = "forj use stage logs --tail 30 migrate_app"
 			}
 			if !strings.Contains(err.Error(), hint) {

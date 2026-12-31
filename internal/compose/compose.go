@@ -65,7 +65,7 @@ func WithDockerContext(ctx context.Context, name string) context.Context {
 	return context.WithValue(ctx, dockerContextKey{}, name)
 }
 
-// DockerContext returns the CLI context to pass to child controllers as DOCKER_CONTEXT.
+// DockerContext returns the named Docker context pinned for this invocation.
 func DockerContext(ctx context.Context) string {
 	name, _ := ctx.Value(dockerContextKey{}).(string)
 	return name

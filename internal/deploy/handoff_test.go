@@ -327,7 +327,7 @@ esac`
 			previousDescriptors, nextDescriptors := previous.descriptors(), next.descriptors()
 			args := []string{"--host", "ssh://docker@fixture.test"}
 			history := deploymentHistory{Active: previous}
-			err := history.deploy(t.Context(), args, &stack, next, verbose, func(_ context.Context, action string) error {
+			err := history.deploy(t.Context(), args, &stack, next, verbose, func(_ context.Context, _ deploymentRelease, action string) error {
 				before, _ := os.ReadFile("steps")
 				write("steps", string(before)+action+"\n")
 				if action == "up" && (tc.mode == "activation" || strings.HasPrefix(tc.mode, "recovered")) {

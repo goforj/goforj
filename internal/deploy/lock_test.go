@@ -73,21 +73,6 @@ func TestDeploymentInterrupt(t *testing.T) {
 		t.Fatalf("confirmed exit stranded the deployment lock: %v", err)
 	}
 
-	// A CI runner may terminate the parent without signaling its bundle child.
-	ctx, stop := deploymentSignals(ctx)
-	defer stop()
-	controller := exec.CommandContext(ctx, "/bin/sh", "-c", `
-trap ': > stopped; exit 1' INT
-kill -`+sig+` "$PPID"
-for i in 1 2 3 4 5; do /bin/sleep 0.2; done
-exit 2`)
-	err = runBundleController(ctx, controller, false)
-	if !errors.Is(err, context.Canceled) || err != context.Cause(ctx) {
-		t.Fatalf("wanted the signal cause, got %v", err)
-	}
-	if _, err := os.Stat("stopped"); err != nil {
-		t.Fatalf("bundle controller did not stop before recovery: %v", err)
-	}
 }
 
 // TestLostComposeClient models a daemon-side change outliving the client.
