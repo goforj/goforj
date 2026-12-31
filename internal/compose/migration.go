@@ -14,9 +14,13 @@ type MigrationPlan struct {
 	Inputs Inputs
 	// BuildServices limits builds when a migration shares its image with a runtime service.
 	BuildServices []string
-	Compose       func(...string) *exec.Cmd
-	Docker        func(...string) *exec.Cmd
-	Run           func(*exec.Cmd) error
+	// ShowLogs permits App output only after an explicit operator request.
+	ShowLogs bool
+	// LogsCommand identifies the destination for a separate, explicit log request.
+	LogsCommand string
+	Compose     func(...string) *exec.Cmd
+	Docker      func(...string) *exec.Cmd
+	Run         func(*exec.Cmd) error
 }
 
 // RuntimeServices excludes one-shot migrations. An empty selection would tell
@@ -67,10 +71,16 @@ func (plan MigrationPlan) Prepare(migrations, enabled []string) ([]string, error
 			return nil, fmt.Errorf("wait for migration %s: %w", migration, err)
 		}
 		if code := strings.TrimSpace(string(status)); code != "0" {
-			logs := plan.Compose("logs", "--tail", "30", migration)
-			logs.Stdout, logs.Stderr = os.Stderr, os.Stderr
-			_ = logs.Run()
-			return nil, fmt.Errorf("migration %s failed before App replacement: exit status %s", migration, code)
+			if plan.ShowLogs {
+				logs := plan.Compose("logs", "--tail", "30", migration)
+				logs.Stdout, logs.Stderr = os.Stderr, os.Stderr
+				_ = logs.Run()
+			}
+			logsCommand := plan.LogsCommand
+			if logsCommand == "" {
+				logsCommand = "forj logs"
+			}
+			return nil, fmt.Errorf("migration %s failed before App replacement: exit status %s. Check %s --tail 30 %s", migration, code, logsCommand, migration)
 		}
 	}
 	if err := plan.Inputs.CheckEnvironment(); err != nil {

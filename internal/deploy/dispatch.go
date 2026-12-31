@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"goforj.dev/internal/compose"
@@ -535,10 +536,15 @@ func (d composeDeployment) lifecycle(ctx context.Context, base, args []string) (
 
 // migrateBeforeReplace uses the same migration order for a portable bundle and a routed update.
 func (d composeDeployment) migrateBeforeReplace(ctx context.Context, base, enabled []string) (*exec.Cmd, error) {
+	prefix := "forj"
+	if os.Getenv(deploymentParent) == strconv.Itoa(os.Getppid()) {
+		prefix = runtimePrefix(os.Getenv(migrationTarget))
+	}
 	plan := compose.MigrationPlan{
-		Inputs:  d.inputs,
-		Compose: func(args ...string) *exec.Cmd { return d.docker(ctx, append(base, args...)...) },
-		Docker:  func(args ...string) *exec.Cmd { return d.docker(ctx, args...) },
+		Inputs:      d.inputs,
+		LogsCommand: prefix + " logs",
+		Compose:     func(args ...string) *exec.Cmd { return d.docker(ctx, append(base, args...)...) },
+		Docker:      func(args ...string) *exec.Cmd { return d.docker(ctx, args...) },
 		Run: func(cmd *exec.Cmd) error {
 			cmd.Stdout = os.Stderr
 			return cmd.Run()

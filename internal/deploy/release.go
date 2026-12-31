@@ -146,6 +146,9 @@ func (r deploymentRelease) sameTarget(next deploymentRelease) bool {
 // releaseRunner keeps promotion and recovery on the same Docker host and portable binding.
 type releaseRunner func(ctx context.Context, action string) error
 
+// migrationTarget keeps child migration diagnostics on the controller's selected target.
+const migrationTarget = "_FORJ_MIGRATION_TARGET"
+
 // runOnHost binds the destination once, allowing recovery to set its own timeout.
 func (w *releaseWork) runOnHost(host string, verbose bool) releaseRunner {
 	return func(ctx context.Context, action string) error {
@@ -165,7 +168,7 @@ func (w *releaseWork) runOnHost(host string, verbose bool) releaseRunner {
 			cmd.Env = compose.ReleaseEnvironment(cmd.Environ())
 		}
 		// The controller already checks and reconciles ports under the Project lock.
-		cmd.Env = append(cmd.Environ(), deploymentParent+"="+strconv.Itoa(os.Getpid()))
+		cmd.Env = append(cmd.Environ(), deploymentParent+"="+strconv.Itoa(os.Getpid()), migrationTarget+"="+w.targetName())
 		return runBundleController(ctx, cmd, verbose)
 	}
 }

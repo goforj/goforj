@@ -135,7 +135,7 @@ esac`
 		{"connection added during build", "edit-build", "list find build untag", true},
 		{"connection added during migration", "edit-wait", prep + "untag", true},
 		{"connection added during drain", "edit-drain", ready + "switch drain recover untag", true},
-		{"migration", "schema", prep + "logs untag", true},
+		{"migration", "schema", prep + "untag", true},
 		{"start candidate", "candidate", prep + "candidate untag", true},
 		{"unhealthy", "ready", ready + "state stop remove untag", true},
 		{"promotion", "promote", ready + "switch drain promote recover untag", true},

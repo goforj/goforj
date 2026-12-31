@@ -392,6 +392,9 @@ func (c Cmd) activateStaged(ctx context.Context, stack *deploymentStack, h *host
 	deploymentProgress.Actionf("Starting %s", stack.Name)
 	if err := history.deploy(ctx, h.engine.args, stack, h.record.Pending.Release, c.Verbose, h.work.runOnHost(c.Host, c.Verbose)); err != nil {
 		if h.configured && history.Active.Project == "" {
+			if len(stack.Migrations) > 0 {
+				return fmt.Errorf("%w\nInspect services with %s ps -a before retrying %s", err, runtimePrefix(h.name), deploymentCommand(h.name, "deploy"))
+			}
 			return fmt.Errorf("%w\n%s", err, h.firstReleaseHint())
 		}
 		return err

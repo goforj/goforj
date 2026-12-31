@@ -408,6 +408,8 @@ func (s deploymentStack) prepareMigratedHandoff(ctx context.Context, args []stri
 	plan := compose.MigrationPlan{
 		Inputs:        s.handoffInputs,
 		BuildServices: builds,
+		ShowLogs:      verbose,
+		LogsCommand:   runtimePrefix(s.work.targetName()) + " logs",
 		Compose:       func(options ...string) *exec.Cmd { return s.handoffCommand(ctx, args, images, options...) },
 		Docker:        func(options ...string) *exec.Cmd { return compose.Docker(ctx, args, options...) },
 		Run:           func(cmd *exec.Cmd) error { return activateDeployment(cmd, verbose) },
