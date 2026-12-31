@@ -217,7 +217,7 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 			status.rollbackCheckErr = err
 			status.rollingBack = pending.candidate != ""
 		}
-		mainRoute := status.Domain == "" || status.Ingress == "legacy Caddy" || strings.HasPrefix(status.Upstream, webAlias(status.Project)+":")
+		mainRoute := status.Domain == "" || strings.HasPrefix(status.Upstream, webAlias(status.Project)+":")
 		status.rollingBack = status.rollingBack || mainRoute && remote.record.pendingRollbackRelease(status.Services)
 		status.RollbackReason = status.rollbackReason(h, target)
 		if status.RollbackReason == "" && h.Active.Inputs != settingsDigest(remote.record.Environment, remote.record.Override, remote.record.Files) {
@@ -389,11 +389,15 @@ func (s *deploymentStatus) observeRelease(active deploymentRelease) {
 
 // inspectIngress checks the certificate only after identifying the Project's route.
 func (s *deploymentStatus) inspectIngress(ctx context.Context, args []string) error {
-	route, err := projectRoute(ctx, args, s.Project)
+	route, err := savedProjectRoute(ctx, args, s.Project)
 	if err == nil && route.Domain != "" {
 		s.Domain = route.Domain
-		s.Ingress = "managed"
 		s.Upstream = route.Upstream
+		if route.legacy {
+			s.Ingress = "legacy Caddy"
+			return nil
+		}
+		s.Ingress = "managed"
 		stack := deploymentStack{Name: s.Project, Domain: s.Domain}
 		s.Certificate, err = stack.certificate(ctx, args)
 		return err
@@ -405,8 +409,6 @@ func (s *deploymentStatus) inspectIngress(ctx context.Context, args []string) er
 	if err == nil {
 		// The registry confirmed absence. A stopped proxy cannot make that claim.
 		s.routeHint = fmt.Sprintf("To finish removing the route, retry %s. To restore public HTTPS, run %s.", deploymentCommand(s.Target, "deploy:unroute"), deploymentCommand(s.Target, "deploy"))
-	} else if hasLegacyProxy(ctx, args) {
-		s.Ingress = "legacy Caddy"
 	}
 	return nil
 }
@@ -524,6 +526,11 @@ func (s deploymentStatus) rollbackReason(h deploymentHistory, target deploymentT
 	}
 	if err := h.rollbackEligibility(target); err != nil {
 		return err.Error()
+	}
+	if s.Ingress == "legacy Caddy" {
+		if err := h.Previous.checkLegacyRollback(s.Domain, s.Upstream); err != nil {
+			return err.Error()
+		}
 	}
 	return ""
 }

@@ -389,15 +389,15 @@ func (h *hostDeployment) recoverPending(ctx context.Context) error {
 		return nil
 	}
 	if r.Domain != "" {
-		route, err := projectRoute(ctx, h.engine.args, h.project)
+		route, err := savedProjectRoute(ctx, h.engine.args, h.project)
 		if err != nil {
 			return err
 		}
-		stack, err := r.ingressStack()
+		matches, err := r.matchesRoute(route.Domain, route.Upstream)
 		if err != nil {
 			return err
 		}
-		if route.Domain != r.Domain || route.Upstream != webAlias(h.project)+":"+stack.httpPort() {
+		if !matches {
 			// Activation may have changed the listener before publishing the new route.
 			return nil
 		}

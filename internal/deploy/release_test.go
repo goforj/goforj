@@ -305,7 +305,9 @@ case "$*" in
   if [ "$ROUTE" = error ]; then exit 1; fi
   echo "$ROUTE";;
 "ps -q --no-trunc --filter name=^/shop-handoff$ "*) ;;
-"inspect "*forj-proxy) echo "$OWNER";;
+"ps -a "*)
+ if [ "$OWNER" = v1 ]; then echo 'running forj-proxy v1'; fi;;
+"exec forj-proxy "*) printf 'shop.example.com {\n reverse_proxy shop-web:3000 {\n';;
 *) exit 2;;
 esac`
 	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {

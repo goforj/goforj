@@ -419,7 +419,12 @@ esac`
 
 // TestDeployStatusCommand inspects host-owned state from a checkout with no production bundle.
 func TestDeployStatusCommand(t *testing.T) {
-	const docker = `"ps -a") echo '{"service":"app","id":"BBBB","state":"running","status":"Up (healthy)","build":"AAAA"}';;
+	const docker = `"ps -a")
+ case "$*" in
+ *'name=^/forj-(ingress|proxy)$'*) echo 'running forj-proxy v1';;
+ *) echo '{"service":"app","id":"BBBB","state":"running","status":"Up (healthy)","build":"AAAA"}';;
+ esac;;
+"exec forj-proxy") printf 'shop.test {\n reverse_proxy shop-production-web:3000 {\n';;
 "ps -q"|"ps -aq")
  if [ "$MODE" = lookup-failed ]; then exit 1; fi
  echo "$ROLLBACK_ID";;
@@ -437,7 +442,6 @@ func TestDeployStatusCommand(t *testing.T) {
  esac;;
  *) exit 2;;
  esac;;
-"inspect -f") echo v1;;
 "logs --tail") test "$*" = 'logs --tail 20 BBBB' && test "$MODE" != logfailure;;
 `
 	host := fakeHost(t, docker)
@@ -725,6 +729,10 @@ func TestDeploymentRollbackHint(t *testing.T) {
 	}
 	status.rollingBack = false
 	status.Ingress = "legacy Caddy"
+	h.Previous.target = "stage-west"
+	h.Previous.Manifest += "    environment: {API_HTTP_PORT: '3000'}\n"
+	check("forj deploy --target stage-west")
+	status.Upstream = target.Project + "-web:3000"
 	check("forj deploy:rollback")
 	h.Previous.Migrates = true
 	check("Migrations disable automatic rollback and forj deploy:rollback")

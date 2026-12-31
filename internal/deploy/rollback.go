@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -88,13 +87,16 @@ func (r deploymentRelease) verifyRollbackRoute(ctx context.Context, args []strin
 	if r.Domain == "" {
 		return rollbackSwitch{}, nil
 	}
-	stack := deploymentStack{Name: r.Project, Domain: r.Domain}
-	upstream, err := stack.activeUpstream(ctx, args)
+	route, err := savedProjectRoute(ctx, args, r.Project)
 	if err != nil {
-		if hasLegacyProxy(ctx, args) {
-			return rollbackSwitch{}, nil
-		}
 		return rollbackSwitch{}, fmt.Errorf("cannot verify the HTTPS route before rollback: %w", err)
+	}
+	if route.legacy {
+		return rollbackSwitch{}, r.checkLegacyRollback(route.Domain, route.Upstream)
+	}
+	upstream := route.Upstream
+	if route.Domain != r.Domain {
+		upstream = ""
 	}
 	pending, err := r.pendingRollback(ctx, args, upstream, liveID)
 	if err != nil || pending.candidate != "" {
@@ -183,25 +185,6 @@ func (r deploymentRelease) rollbackStack() *deploymentStack {
 	}
 	stack, _ := r.ingressStack()
 	return stack
-}
-
-// ingressStack recovers the listener from the saved manifest, independent of the current checkout.
-func (r deploymentRelease) ingressStack() (*deploymentStack, error) {
-	var manifest releaseManifest
-	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
-		return nil, fmt.Errorf("read release listener: %w", err)
-	}
-	port := manifest.Services[project.DefaultAppName].Environment["API_HTTP_PORT"]
-	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
-		return nil, errors.New("HTTPS release lacks a valid App port")
-	}
-	stack := newDeploymentStack(r.Project)
-	stack.work = r.work
-	stack.Domain = r.Domain
-	for name, service := range manifest.Services {
-		stack.Services[name] = map[string]any{"environment": service.Environment}
-	}
-	return &stack, nil
 }
 
 // rollback resumes a verified switch before changing descriptors or building another temporary App.

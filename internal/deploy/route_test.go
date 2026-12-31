@@ -207,6 +207,62 @@ esac`
 	}
 }
 
+// TestLegacyRouteRecovery exercises the first deployment after a lost history
+// write. A live container and an unrelated or stale Caddy route are insufficient.
+func TestLegacyRouteRecovery(t *testing.T) {
+	const proxy = "running forj-proxy v1"
+	const route = "shop.test {\n\treverse_proxy shop-production-web:4000 {"
+	for _, tc := range []struct {
+		name, owner, route, want string
+	}{
+		{"active", proxy, route, "recovered"},
+		{"older syntax", proxy, "shop.test {\n reverse_proxy shop-production-web:4000", "recovered"},
+		{"wrong port", proxy, "shop.test {\n reverse_proxy shop-production-web:3000 {", ""},
+		{"wrong upstream", proxy, "shop.test {\n reverse_proxy other-web:4000 {", ""},
+		{"wrong domain", proxy, "other.test {\n reverse_proxy shop-production-web:4000 {", ""},
+		{"no upstream", proxy, "shop.test {", ""},
+		{"no route", proxy, "", ""},
+		{"bad route", proxy, "invalid", "cannot read"},
+		{"stopped proxy", "forj-proxy v1", route, "proxy exec"},
+		{"other engine", "running forj-ingress go-v1", route, "proxy exec"},
+		{"ambiguous", proxy + "\nrunning forj-ingress go-v1", route, "proxy exec"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := fakeHost(t, `"ps -a")
+ case "$*" in
+ *'name=^/forj-(ingress|proxy)$'*) printf '%s\n' "$PROXY";;
+ *) echo '{"project":"shop-production","id":"BBBB","service":"app","state":"running","status":"Up (healthy)","build":"AAAA"}';;
+ esac;;
+"exec forj-ingress") exit 1;;
+"exec forj-proxy") test "$7" = shop-production; printf '%s\n' "$ROUTE";;`)
+			t.Setenv("PROXY", tc.owner)
+			t.Setenv("ROUTE", tc.route)
+			r := h.record.History.Active
+			r.Domain = "shop.test"
+			r.Manifest += "    environment: {API_HTTP_PORT: '4000'}\n"
+			h.record.Pending = &pendingRelease{Release: r, Environment: h.record.Environment}
+			h.record.History = deploymentHistory{}
+			if err := os.WriteFile("owner", []byte("test"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			err := h.recoverPending(t.Context())
+			if (tc.want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+			recovered := tc.want == "recovered"
+			if (h.record.Pending == nil) != recovered || (h.record.History.Active.ID == r.ID) != recovered {
+				t.Fatalf("wrong release promotion, expected recovered=%t", recovered)
+			}
+			if tc.owner == proxy && tc.route != "" && tc.want != "cannot read" {
+				_, err := r.verifyRollbackRoute(t.Context(), nil, r.ID)
+				if (err == nil) != recovered {
+					t.Fatalf("rollback disagrees with recovery: %v", err)
+				}
+			}
+		})
+	}
+}
+
 // TestDeploymentChangingHost makes public exposure a deliberate choice at the new destination.
 func TestDeploymentChangingHost(t *testing.T) {
 	target := deploymentTarget{Host: "old", Domain: "shop.example.com", Ingress: "loopback"}

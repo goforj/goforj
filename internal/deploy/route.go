@@ -3,14 +3,20 @@ package deploy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+
+	"goforj.dev/project"
+	"gopkg.in/yaml.v3"
 )
 
 // ingressRoute keeps transport listeners out of the one-domain-per-Project checks.
 type ingressRoute struct {
 	Project, Domain, Upstream, Listen string
+	legacy                            bool
 }
 
 // ingressEndpoints maps container IDs to names on one Project's private network.
@@ -106,6 +112,85 @@ func projectRoute(ctx context.Context, args []string, project string) (ingressRo
 	return found, nil
 }
 
+// ingressStack recovers the listener from the saved manifest, independent of the current checkout.
+func (r deploymentRelease) ingressStack() (*deploymentStack, error) {
+	var manifest releaseManifest
+	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+		return nil, fmt.Errorf("read release listener: %w", err)
+	}
+	port := manifest.Services[project.DefaultAppName].Environment["API_HTTP_PORT"]
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		return nil, errors.New("HTTPS release lacks a valid App port")
+	}
+	stack := newDeploymentStack(r.Project)
+	stack.work = r.work
+	stack.Domain = r.Domain
+	for name, service := range manifest.Services {
+		stack.Services[name] = map[string]any{"environment": service.Environment}
+	}
+	return &stack, nil
+}
+
+// matchesRoute ties a running release to its public listener. Matching the
+// domain or the network alias alone would miss an interrupted port change.
+func (r deploymentRelease) matchesRoute(domain, upstream string) (bool, error) {
+	stack, err := r.ingressStack()
+	if err != nil {
+		return false, err
+	}
+	return domain == r.Domain && upstream == webAlias(r.Project)+":"+stack.httpPort(), nil
+}
+
+// checkLegacyRollback keeps the status recommendation and actual rollback
+// aligned on Caddy hosts, which cannot repair a changed listener during a switch.
+func (r deploymentRelease) checkLegacyRollback(domain, upstream string) error {
+	matches, err := r.matchesRoute(domain, upstream)
+	if err != nil {
+		return err
+	}
+	if !matches {
+		return fmt.Errorf("the Caddy route for %s does not match the saved listener. Run %s to reconcile it before rollback", r.Domain, deploymentCommand(r.target, "deploy"))
+	}
+	return nil
+}
+
+// savedProjectRoute resolves a release without the stack that originally
+// published it. Only one running, managed Caddy proxy can explain a missing
+// registry. A failed registry lookup on a Go or NGINX host stays an error.
+func savedProjectRoute(ctx context.Context, args []string, project string) (ingressRoute, error) {
+	route, err := projectRoute(ctx, args, project)
+	if err == nil {
+		return route, nil
+	}
+	proxy, lookupErr := managedHostProxy(ctx, args)
+	if lookupErr != nil || !proxy.running || proxy.name != legacyProxyContainer {
+		return ingressRoute{}, err
+	}
+	return legacyProjectRoute(ctx, args, project)
+}
+
+// legacyProjectRoute reads only the two lines emitted by proxyUpdate that
+// identify a Project's route. A hostname alone cannot confirm a port change.
+func legacyProjectRoute(ctx context.Context, args []string, project string) (ingressRoute, error) {
+	const read = `file="/data/routes/$1.caddy"; if [ -f "$file" ]; then head -n 2 "$file"; fi`
+	raw, err := proxyDocker(ctx, args, "exec", legacyProxyContainer, "sh", "-ec", read, "route", project)
+	if err != nil || raw == "" {
+		return ingressRoute{}, err
+	}
+	first, second, _ := strings.Cut(raw, "\n")
+	name, ok := strings.CutSuffix(first, " {")
+	domain, err := deploymentDomain(name)
+	if !ok || err != nil || domain == "" {
+		return ingressRoute{}, fmt.Errorf("cannot read the Caddy route for %s", project)
+	}
+	route := ingressRoute{Project: project, Domain: domain, legacy: true}
+	fields := strings.Fields(strings.TrimSuffix(second, " {"))
+	if len(fields) == 2 && fields[0] == "reverse_proxy" {
+		route.Upstream = fields[1]
+	}
+	return route, nil
+}
+
 // managedHostProxy ignores custom proxies on hosts that only use private Compose services.
 func managedHostProxy(ctx context.Context, args []string) (sharedProxy, error) {
 	row, err := proxyDocker(ctx, args, "ps", "-a", "--filter", "name=^/forj-(ingress|proxy)$", "--filter", "label="+proxyOwner,
@@ -139,19 +224,11 @@ func checkPrivateRoute(ctx context.Context, args []string, project, target strin
 func (s deploymentStack) checkProjectRoute(ctx context.Context, args []string, target, previousDomain string) error {
 	project, domain := s.Name, s.Domain
 	if s.legacyProxy {
-		const read = `file="/data/routes/$1.caddy"; if [ -f "$file" ]; then head -n 1 "$file"; fi`
-		first, err := proxyDocker(ctx, args, "exec", legacyProxyContainer, "sh", "-ec", read, "route", project)
-		if err != nil || first == "" {
+		route, err := legacyProjectRoute(ctx, args, project)
+		if err != nil || route.Domain == "" || route.Domain == domain {
 			return err
 		}
-		live, err := deploymentDomain(strings.TrimSuffix(first, " {"))
-		if err != nil || live == "" {
-			return fmt.Errorf("cannot read the Caddy route for %s", project)
-		}
-		if live != domain {
-			return fmt.Errorf("%s already uses managed Caddy HTTPS for %s. Run %s --domain %s from the Project root", project, live, deploymentCommand(target, "deploy"), live)
-		}
-		return nil
+		return fmt.Errorf("%s already uses managed Caddy HTTPS for %s. Run %s --domain %s from the Project root", project, route.Domain, deploymentCommand(target, "deploy"), route.Domain)
 	}
 	route, err := projectRoute(ctx, args, project)
 	if err != nil {
