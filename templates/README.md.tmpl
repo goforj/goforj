@@ -110,7 +110,13 @@ forj logs -f
 
 Run `forj use local` to return to local development. Runtime commands use the selected target. Source commands such as `forj build`, `forj dev` and `forj make:controller` stay local. For one command without changing the selection, run `forj use production about`.
 
-Keep `deploy/<target>/.env` private. Track `deploy/<target>/compose.override.yaml` when the team needs a Compose override. Back up host deployment state, App data and databases privately.
+### Settings and Recovery
+
+With the target selected, run `forj deploy:settings --out "$HOME/production-settings"` to save a private copy of the deployed settings. Use a new directory outside Git. Keep `deploy/<target>/.env` private. Share team overrides in `deploy/<target>/compose.override.yaml`. Back up App data, databases and Ingress separately.
+
+Check `forj deploy:status` before using `forj deploy:rollback`. A migration service disables rollback even for code-only updates. To recover, check out a revision compatible with the current database schema, review `deploy.yaml` and run `forj deploy --target production --revision "$(git rev-parse HEAD)"`.
+
+### GitHub Actions
 
 After a push workflow named `CI` exists for `main` in `.github/workflows`, run `forj deploy:ci --target production` to generate a deployment workflow. The generated workflow deploys only after `CI` succeeds. Use `--workflow Tests` if your existing build workflow has a different name, and `--branch stable` if it builds a different branch.
 

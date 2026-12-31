@@ -89,6 +89,7 @@ func TestDeploymentReadme(t *testing.T) {
 		for _, hint := range []string{
 			"forj deploy --dry-run", "forj deploy:status", "forj use production\n",
 			"forj use production about", "forj use local", "deploy.yaml", "deploy/<target>/.env",
+			"forj deploy:settings --out", "forj deploy:rollback", "even for code-only updates", "forj deploy --target production --revision",
 			"After a push workflow named `CI` exists for `main`", "forj deploy:ci --target production",
 			"deploys only after `CI` succeeds", "--workflow Tests", "--branch stable",
 			"Replace `production` with your target name in `deploy.yaml`",

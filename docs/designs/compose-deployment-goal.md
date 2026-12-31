@@ -32,9 +32,13 @@ On the Linux amd64 SSH node, a later run confirmed that `--host` can start a new
 | Migration and image recovery | `7f75a232`, `1df04a8a`, `7a31af78` | [Service controls](../../internal/deploy/active_migration_test.go) protect running migrations and skip completed migrations on restart. [Image tests](../../internal/deploy/image_test.go) check renamed tags and partial rebuilds. [Retry tests](../../internal/deploy/pending_recovery_test.go) check inspection, credentials and rollback eligibility. |
 | Production data and build inputs | `a02b446e`, `1d4ffd41` | [Database tests](../../internal/deploy/database_selection_test.go) verify separate App connections and migration settings. [Revision tests](../../internal/deploy/revision_test.go) exclude ignored local settings. [Packaging tests](../../internal/deploy/integration_test.go) run templ on the host and inspect the Linux executable's architecture. |
 | Guides, examples and review | `d74adaae`, `af64b98d`, [docs PR #209](https://github.com/goforj/docs/pull/209) | Compare [CLI usage](../context/compose-deployment.md), [upgrade notes](../../UPGRADING.md#deployments-with-docker-compose), generated Project guidance and the PR walkthrough. |
+| Interrupted releases and recovery advice | `556f6be8`, `fcdd9ddb`, `02bd0a7d` | [Status tests](../../internal/deploy/status_pending_test.go) distinguish pending work from the live release and prioritize draining a withdrawn route. The [transition table](compose-deployment-transitions.md) links retry instructions to regression tests. |
+| Settings and replacement hosts | `0be81053`, `901fdf83`, `56b8c485`, `8a6860b1` | [Settings tests](../../internal/deploy/settings_test.go) cover private copies, conflicting destinations and mismatches. The [recovery fixture](../../scripts/test-deployment-recovery.sh) verifies private Compose inputs and SQLite data on a second daemon. |
+| Operational feedback | `4e01a3a8`, `773dcfd0`, `a91a0509` | [Backup tests](../../internal/backupcli/commands_test.go) check the checkout cue and script output. [Generated instructions](../../internal/forj/new_project_summary_test.go) cover build prerequisites. [Lock tests](../../internal/deploy/lock_test.go) check operation and creation metadata. |
 
 ## Lab observations
 
+- **Host replacement, December 31, 2026 UTC.** On Linux amd64 over SSH, a generated SQLite App rejected rollback after a code-only update. Deploying an earlier compatible revision preserved a known row. We changed one setting and copied the stopped App's data to a separate Linux arm64 daemon. The old selection failed closed. We verified a private first deployment, byte-identical settings, a Compose override and its referenced file, the known row and an App data file. A later migration failure left the prior release serving with `pending.operation` set to `deploy`. Each Project returned 749 verified HTTPS responses during the traffic check with GoForj Ingress v0.3.0 and a private ACME issuer. The second Project kept its container when the first withdrew HTTPS.
 - **Fresh checkout, December 31, 2026 UTC.** On the Linux amd64 SSH host, CI updated Shop from `0df34b4a3ccb` to `8c894bb036a7`. After both checkouts were deleted, the operator detected and repaired the wrong image, then restored `0df34b4a3ccb`. Ledger kept its original container. The signed webhook and a separate CI rollback also passed.
 - **Overlapping names.** On Linux arm64, target `qa` with App `east-app` and target `qa-east` with App `app` produced the same default Compose container name. The second deployment stopped before the build. A distinct `container_name` in the override let both targets run. With a moved tag, repairing one App downloaded 22,842,128 bytes of build inputs. A healthy `up` downloaded none.
 - **Migration output.** A SQLite migration exited with code 39. Default CI output omitted a marker printed by the migration. Running the suggested `forj use stage logs --tail 30 migrate_app` retrieved it.
@@ -81,6 +85,13 @@ bash scripts/test-compose-deployment.sh --sqlite ghcr.io/goforj/ingress:v0.3.0 "
 ```
 
 For a local team test, run `FORJ_TEAM_CONTEXT=default bash scripts/test-deployment-team.sh` instead of setting `FORJ_TEAM_HOST`. Failed acceptance runs retain private transcripts in the reported temporary directory. Keep them private and delete them after diagnosis.
+
+To repeat the host replacement, set `LAB_HOST` to `user@host` for the source. Set `RECOVERY_CONTEXT` to a separate disposable Docker context on a local Unix socket. The destination needs free ports 80 and 443 and the verified Ingress image. Install `sqlite3` on the test client. The script creates a new fixture on the source and cleans up its resources on both daemons.
+
+```sh
+DOCKER_CONTEXT="$RECOVERY_CONTEXT" FORJ_RECOVERY_SOURCE_HOST="$LAB_HOST" \
+  bash scripts/test-compose-deployment.sh --sqlite ghcr.io/goforj/ingress:v0.3.0
+```
 
 <details>
 <summary>Repeat with three SSH accounts</summary>
