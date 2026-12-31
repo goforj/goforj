@@ -433,7 +433,7 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 			if reason := p.handoffExclusion(p.override); reason != "" {
 				fmt.Fprintln(&b, "  Warning    "+handoffWarning(reason))
 			} else {
-				fmt.Fprintln(&b, "  Handoff    Eligible if GoForj Ingress serves this domain and no override is active")
+				fmt.Fprintln(&b, "  Handoff    Eligible with an active managed route and no Compose override")
 			}
 		case "external":
 			fmt.Fprintf(&b, "  HTTP       Internal port %s for an external proxy\n", app.InternalPort)

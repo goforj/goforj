@@ -33,8 +33,8 @@ func (c *UseCmd) Define(cmd *command.Command) {
   forj use local              Return to local development
 
 Run once without switching
-  forj use staging about                 Run an App command
-  forj use staging logs -f               Follow service logs
+  forj use staging about                  Run an App command
+  forj use staging logs -f                Follow service logs
   forj deploy --target staging --dry-run  Preview a source deployment
 
 Your selection persists across terminals for this checkout. It applies to
@@ -219,7 +219,7 @@ func listTargets(w io.Writer) error {
 	case active.Name == "":
 		fmt.Fprintln(w, "\nSelect with forj use NAME or inspect once with forj use NAME ps.")
 	default:
-		fmt.Fprintln(w, "\nInspect with forj ps or return to development with forj use local.")
+		fmt.Fprintln(w, "\nInspect with forj ps or switch back with forj use local.")
 	}
 	return nil
 }
