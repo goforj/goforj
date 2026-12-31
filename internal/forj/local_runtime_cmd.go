@@ -10,6 +10,7 @@ import (
 
 	"goforj.dev/command"
 	"goforj.dev/console"
+	"goforj.dev/internal/build"
 	"goforj.dev/project"
 )
 
@@ -153,5 +154,9 @@ func runLocalCompose(ctx context.Context, operation string, options, services []
 	args = append(args, services...)
 	process := exec.CommandContext(ctx, selected.executable, args...)
 	process.Stdin, process.Stdout, process.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return process.Run()
+	err = process.Run()
+	if code, ok := build.ProcessExitCode(err); ok {
+		return build.ChildExitError{Code: code, Err: err}
+	}
+	return err
 }

@@ -61,7 +61,7 @@ func (c *RunCmd) Run() error {
 		c.outputGate.Release()
 	}
 	if err := c.waitForRunProcess(); err != nil {
-		if code, ok := exitCodeFromError(err); ok {
+		if code, ok := ProcessExitCode(err); ok {
 			return ChildExitError{Code: code, Err: err}
 		}
 		return fmt.Errorf("run app: %w", err)
@@ -351,7 +351,7 @@ func (c *RunCmd) waitForRunProcessSignalsUsing(signals <-chan os.Signal, signalP
 	}
 }
 
-// ChildExitError reports that the app process exited non-zero after its output was already streamed.
+// ChildExitError preserves a delegated command's status after its output has streamed.
 type ChildExitError struct {
 	Code int
 	Err  error
@@ -370,7 +370,7 @@ func (e ChildExitError) Unwrap() error {
 	return e.Err
 }
 
-// ChildExitCode extracts the child process exit code from an error returned by RunCmd.
+// ChildExitCode lets the CLI exit without repeating a delegated command's diagnostics.
 func ChildExitCode(err error) (int, bool) {
 	var childErr ChildExitError
 	if errors.As(err, &childErr) {
@@ -379,8 +379,8 @@ func ChildExitCode(err error) (int, bool) {
 	return 0, false
 }
 
-// exitCodeFromError extracts an exit code from an exec process error.
-func exitCodeFromError(err error) (int, bool) {
+// ProcessExitCode preserves shell signal statuses for delegated App and Compose commands.
+func ProcessExitCode(err error) (int, bool) {
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"goforj.dev/internal/build"
 	"goforj.dev/internal/commandtest"
 	"goforj.dev/project"
 )
@@ -57,12 +58,53 @@ func TestLocalRuntimeCommands(t *testing.T) {
 			t.Errorf("%q: got %q, want %q", test.args, got, want)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(bin, "docker-compose"), []byte("#!/bin/sh\nexit 17\n"), 0700); err != nil {
+}
+
+// TestLocalRuntimeFailureStatus distinguishes child exits from validation and launch failures.
+func TestLocalRuntimeFailureStatus(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Compose fixture")
+	}
+	t.Chdir(t.TempDir())
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	config := "project_name: Example\nmodule_name: example.com/app\ndev:\n  pre:\n    - name: Run Docker Compose\n      cmd: docker-compose up -d\n"
+	if err := os.WriteFile(".goforj.yml", []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
-	var exit *exec.ExitError
-	if err := runLocalCompose(t.Context(), "stop", nil, nil); !errors.As(err, &exit) || exit.ExitCode() != 17 {
-		t.Fatalf("Compose failure lost its exit status: %v", err)
+	for _, test := range []struct {
+		name     string
+		script   string
+		services []string
+		code     int
+	}{
+		{name: "exit 17", script: "exit 17", code: 17},
+		{name: "exit 130", script: "exit 130", code: 130},
+		{name: "signal", script: "kill -TERM $$", code: 143},
+		{name: "launch", script: "#!/missing/interpreter\n"},
+		{name: "validation", script: "exit 17", services: []string{"invalid service"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			script := test.script
+			if !strings.HasPrefix(script, "#!") {
+				script = "#!/bin/sh\n" + script + "\n"
+			}
+			if err := os.WriteFile(filepath.Join(bin, "docker-compose"), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			err := runLocalCompose(t.Context(), "stop", nil, test.services)
+			if err == nil {
+				t.Fatal("expected failure")
+			}
+			code, child := build.ChildExitCode(err)
+			if code != test.code || child != (test.code != 0) {
+				t.Fatalf("child status = %d, %v; want %d, %v: %v", code, child, test.code, test.code != 0, err)
+			}
+			var exit *exec.ExitError
+			if errors.As(err, &exit) != child {
+				t.Fatalf("underlying process error does not match child status: %v", err)
+			}
+		})
 	}
 }
 
