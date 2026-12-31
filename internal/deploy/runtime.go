@@ -153,6 +153,12 @@ func (h *hostDeployment) mutate(ctx context.Context, d selectedDeployment, app s
 		}
 		return run.write(ctx, h.engine.args, out)
 	}
+	switch argv[0] {
+	case "up", "start", "restart":
+		if err := checkManagedMounts(h.record.Override); err != nil {
+			return err
+		}
+	}
 	if argv[0] == "up" {
 		// Check ownership and the Compose build set first. A moved image tag
 		// is repairable by up, so verify images separately before startup.
@@ -232,11 +238,16 @@ func runDeploymentCommand(cmd *exec.Cmd, out io.Writer) error {
 
 // unlock keeps other clients out until daemon-side writes have stopped.
 func (h *hostDeployment) unlock(runErr error, unlock func() error) error {
+	return unlockDeployment(h.project, runErr, unlock)
+}
+
+// unlockDeployment keeps portable and managed writers under the same completion policy.
+func unlockDeployment(project string, runErr error, unlock func() error) error {
 	if errors.Is(runErr, errAppExitUnconfirmed) {
-		return fmt.Errorf("kept forj-deploy-lock-%s. Check running commands on the host before clearing this lock: %w", h.project, runErr)
+		return fmt.Errorf("kept forj-deploy-lock-%s. Check running commands on the host before clearing this lock: %w", project, runErr)
 	}
 	if errors.Is(runErr, hoststate.ErrCleanupUnconfirmed) {
-		return fmt.Errorf("kept the deployment lock for %s until helper cleanup can be verified: %w", h.project, runErr)
+		return fmt.Errorf("kept the deployment lock for %s until helper cleanup can be verified: %w", project, runErr)
 	}
 	return errors.Join(runErr, unlock())
 }

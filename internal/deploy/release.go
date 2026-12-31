@@ -623,6 +623,9 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 	if h.record.pendingMigration() {
 		return fmt.Errorf("%s The last deployment is unfinished. Check %s and retry %s after correcting the failure", migrationRollbackReason, deploymentCommand(h.name, "deploy:status"), deploymentCommand(h.name, "deploy"))
 	}
+	if err := checkManagedMounts(h.record.Override); err != nil {
+		return err
+	}
 	if err = h.workingFiles(); err != nil {
 		return err
 	}

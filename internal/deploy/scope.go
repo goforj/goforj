@@ -9,6 +9,27 @@ import (
 	"goforj.dev/project"
 )
 
+// AppOwnedCommand preserves App ownership of command names introduced by deployment support.
+// These names belong to the framework only when no App selector precedes them.
+func AppOwnedCommand(name string) bool {
+	switch name {
+	case "up", "ps", "logs", "start", "stop", "restart", "use", "deploy", "host:provision",
+		"deploy:render", "deploy:status", "deploy:settings", "deploy:listen", "deploy:ci", "deploy:rollback", "deploy:unroute":
+		return true
+	default:
+		return false
+	}
+}
+
+// scopedRuntimeCommand resolves new framework names as App commands after an App selector.
+func scopedRuntimeCommand(args []string) bool {
+	args = runtimeArgs(args)
+	if len(args) > 1 && args[0] == "help" {
+		return scopedRuntimeCommand(args[1:])
+	}
+	return len(args) > 0 && AppOwnedCommand(args[0]) || runtimeCommand(args)
+}
+
 // runtimeArgs separates framework flags from arguments owned by the App.
 // Unknown flags stay in the runtime path to prevent a local fallback.
 func runtimeArgs(args []string) []string {
@@ -44,7 +65,7 @@ func runtimeCommand(args []string) bool {
 		if len(args) == 3 && (args[2] == "--help" || args[2] == "-h" || args[2] == "help") {
 			return true
 		}
-		return runtimeCommand(args[2:])
+		return scopedRuntimeCommand(args[2:])
 	}
 	if sourceCommand(args[0]) {
 		return false
@@ -57,7 +78,7 @@ func runtimeCommand(args []string) bool {
 		if args[1] == "--help" || args[1] == "-h" || args[1] == "help" && len(args) == 2 {
 			return true
 		}
-		return runtimeCommand(args[1:])
+		return scopedRuntimeCommand(args[1:])
 	}
 	return true
 }

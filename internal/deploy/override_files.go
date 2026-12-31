@@ -35,6 +35,9 @@ func collectOverrideFiles(dir string, override []byte) (overrideFiles, error) {
 	if len(override) == 0 {
 		return files, nil
 	}
+	if err := checkManagedMounts(override); err != nil {
+		return nil, err
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err

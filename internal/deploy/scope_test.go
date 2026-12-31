@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"goforj.dev/internal/compose"
 	"goforj.dev/internal/deploy/targets"
 )
 
@@ -212,7 +214,7 @@ func TestDeploymentOnlySelector(t *testing.T) {
 			}
 			for _, args := range [][]string{
 				{"admin", "backup:restore", "--help"}, {"help", "admin", "backup:plan"},
-				{"admin", "help", "build"}, {"admin", "--dev", "make:controller"}, {"admin", "deploy"},
+				{"admin", "help", "build"}, {"admin", "--dev", "make:controller"},
 			} {
 				cmd, handled, err := Dispatch(args, io.Discard)
 				if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "runs locally") || !strings.Contains(err.Error(), "forj use production -- admin --help") {
@@ -325,5 +327,80 @@ func TestExplicitAppOwnsBackupNames(t *testing.T) {
 	calls, err := os.ReadFile("docker.log")
 	if err != nil || strings.Count(string(calls), "/app backup:create") != 2 {
 		t.Fatalf("App backup did not reach selected App twice: %q, %v", calls, err)
+	}
+}
+
+// TestScopedDeploymentCommandOwnership requires target lookup before any App command can execute locally.
+func TestScopedDeploymentCommandOwnership(t *testing.T) {
+	for _, source := range []bool{true, false} {
+		t.Run(fmt.Sprint(source), func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			t.Setenv("FORJ_CONFIG_DIR", "relative-invalid-directory")
+			path := "bin/admin"
+			if source {
+				path = "cmd/admin/main.go"
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, nil, 0700); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"up", "ps", "logs", "start", "stop", "restart", "use", "deploy", "host:provision",
+				"deploy:render", "deploy:status", "deploy:settings", "deploy:listen", "deploy:ci", "deploy:rollback", "deploy:unroute"} {
+				for _, selector := range [][]string{{"admin"}, {"--", "admin"}} {
+					for _, rest := range [][]string{{name}, {name, "--help"}, {name, "-h"}, {"help", name}} {
+						args := append(slices.Clone(selector), rest...)
+						if !runtimeCommand(args) {
+							t.Errorf("App runtime classification lost for %q", args)
+						}
+						cmd, handled, err := Dispatch(args, io.Discard)
+						if cmd != nil || !handled || err == nil {
+							t.Errorf("App command %q bypassed target lookup: handled=%v, error=%v", args, handled, err)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestSelectedAppDeploymentNames preserves App grammar even when the checkout no longer has the deployed App.
+func TestSelectedAppDeploymentNames(t *testing.T) {
+	for _, mode := range []string{"persisted-managed", "persisted-custom"} {
+		for _, present := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/local-app=%v", mode, present), func(t *testing.T) {
+				setupEscapedAppTarget(t, mode)
+				if !present {
+					if err := os.Remove("cmd/admin/main.go"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				binding, err := compose.ParseBinding([]byte("project: shop-production\nfiles: [compose.yml]\napps:\n  admin: {service: app, binary: /admin}\n"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, name := range []string{"deploy", "use", "deploy:status", "up", "host:provision"} {
+					for _, selector := range [][]string{{"admin"}, {"--", "admin"}} {
+						for _, rest := range [][]string{{name}, {name, "--help"}, {name, "-h"}, {"help", name}} {
+							args := append(slices.Clone(selector), rest...)
+							d := selectedDeployment{composeDeployment: composeDeployment{Binding: binding}, target: "production", args: args}
+							app, argv, err := d.invocation()
+							want := rest
+							if rest[0] == "help" && selector[0] != "--" {
+								want = []string{name, "--help"}
+							}
+							if err != nil || app != "admin" || !slices.Equal(argv, want) {
+								t.Fatalf("selected App %q: app=%q argv=%q error=%v", args, app, argv, err)
+							}
+							cmd, handled, err := Dispatch(args, io.Discard)
+							if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "Confirmation required") || !strings.Contains(err.Error(), `change data in "admin"`) {
+								t.Errorf("selected App %q did not reach App consent: handled=%v error=%v", args, handled, err)
+							}
+						}
+					}
+				}
+			})
+		}
 	}
 }

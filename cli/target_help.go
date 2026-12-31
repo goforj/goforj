@@ -5,20 +5,19 @@ import (
 	"io"
 	"os"
 
+	"goforj.dev/internal/deploy"
 	"goforj.dev/internal/deploy/targets"
 )
 
-// scopedComposeCommand preserves App-owned commands that share newly introduced lifecycle names.
-func scopedComposeCommand(args []string) bool {
+// scopedAppCommand preserves App commands that share newly introduced deployment names.
+func scopedAppCommand(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
-	switch args[0] {
-	case "ps", "logs", "start", "stop", "restart":
-		return true
-	default:
-		return false
+	if args[0] == "help" {
+		return scopedAppCommand(args[1:])
 	}
+	return deploy.AppOwnedCommand(args[0])
 }
 
 // printTargetHelp takes one offline snapshot for the banner and every App hint.

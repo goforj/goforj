@@ -203,11 +203,13 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 	if status.liveID != "" && status.liveID == h.Previous.ID && status.liveID != h.Active.ID {
 		live = h.Previous
 	}
-	status.resolveAccess(target.Host, live)
+	status.resolveAccess(ctx, target.Host, live)
 	if remote.record.pendingMigration() {
 		status.RollbackReason = migrationRollbackReason + " The last deployment is unfinished."
 	} else if h.migrationsBlockRollback() {
 		status.RollbackReason = migrationRecovery(remote.name)
+	} else if err := checkManagedMounts(remote.record.Override); err != nil {
+		status.RollbackReason = err.Error()
 	} else if status.Previous != nil {
 		if remote.record.Override == nil && (status.needsRouteRepair() || status.liveID != "" && status.liveID == h.Previous.ID) {
 			pending, err := h.Previous.pendingRollback(ctx, args, status.Upstream, status.liveID)
@@ -648,7 +650,7 @@ func (s deploymentStatus) printRecovery(out io.Writer, apps []string) {
 
 // resolveAccess pairs live loopback mappings with the last release's HTTP ports for text and JSON.
 // Missing or older manifests still allow service inspection without guessing a URL.
-func (s *deploymentStatus) resolveAccess(host string, release deploymentRelease) {
+func (s *deploymentStatus) resolveAccess(ctx context.Context, host string, release deploymentRelease) {
 	var manifest releaseManifest
 	if yaml.Unmarshal([]byte(release.Manifest), &manifest) != nil {
 		return
@@ -693,7 +695,7 @@ func (s *deploymentStatus) resolveAccess(host string, release deploymentRelease)
 			}
 		}
 	}
-	s.Tunnel = deploymentTunnel(host, forwards)
+	s.Tunnel = deploymentTunnel(ctx, host, forwards)
 }
 
 // printAccess uses the readiness route because an API may have no homepage.
@@ -733,7 +735,7 @@ func (r deploymentRelease) printRestoredAccess(ctx context.Context, out io.Write
 		}
 	}
 	status := deploymentStatus{Ingress: r.Ingress, Services: slices.Clone(services)}
-	status.resolveAccess(host.shared.Host, r)
+	status.resolveAccess(ctx, host.shared.Host, r)
 	if !status.printAccess(out) && !status.noHTTP {
 		fmt.Fprintln(out, "Check current addresses with", deploymentCommand(host.name, "deploy:status"))
 	}

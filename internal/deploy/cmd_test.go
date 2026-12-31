@@ -291,11 +291,13 @@ func TestDeploymentProvisionRequiresExplicitHost(t *testing.T) {
 
 // TestDeploymentTunnel covers custom SSH ports and ignores untrusted or public port output.
 func TestDeploymentTunnel(t *testing.T) {
+	t.Setenv("DOCKER_HOST", "")
+	t.Setenv("DOCKER_CONTEXT", "")
 	endpoints := []string{"127.0.0.1:4001", "127.0.0.1:4002", "0.0.0.0:80", "bad", "127.0.0.1:0", "127.0.0.1:bad"}
-	if got := deploymentTunnel("user@host:2222", endpoints); got != "ssh -N -L 127.0.0.1:4001:127.0.0.1:4001 -L 127.0.0.1:4002:127.0.0.1:4002 -o ExitOnForwardFailure=yes -p 2222 user@host" {
+	if got := deploymentTunnel(t.Context(), "user@host:2222", endpoints); got != "ssh -N -L 127.0.0.1:4001:127.0.0.1:4001 -L 127.0.0.1:4002:127.0.0.1:4002 -o ExitOnForwardFailure=yes -p 2222 user@host" {
 		t.Fatal(got)
 	}
-	if deploymentTunnel("", endpoints) != "" || deploymentTunnel("host", nil) != "" {
+	if deploymentTunnel(t.Context(), "", endpoints) != "" || deploymentTunnel(t.Context(), "host", nil) != "" {
 		t.Fatal("unexpected tunnel for local or private services")
 	}
 }

@@ -66,7 +66,7 @@ func completions(root *command.Help, words []string, generated bool) []string {
 		nodes = append(nodes, &root.Commands[i])
 	}
 	nativeNodes := nodes
-	appRuntime := scoped && scopedComposeCommand(args)
+	appRuntime := scoped && scopedAppCommand(args)
 	if appRuntime {
 		nodes = nil
 	}
@@ -146,6 +146,11 @@ func safeSuggestion(s string) bool {
 
 // normalizeHelp accepts both help <app> <command> and <app> help <command>.
 func normalizeHelp(args []string, generated bool) []string {
+	if len(args) > 0 && args[0] == "--" {
+		if app, rest, ok := resolveAppPrefix(args, generated); ok && len(rest) > 1 && rest[0] == "help" && scopedAppCommand(rest) && !slices.Contains(rest, "--") {
+			return append(append([]string{"--", app}, rest[1:]...), "--help")
+		}
+	}
 	if len(args) < 2 || slices.Contains(args, "--") {
 		return args
 	}
@@ -180,7 +185,7 @@ func printSourceHelp(args []string) bool {
 		}
 		return true
 	}
-	if len(rest) != 2 || (rest[1] != "--help" && rest[1] != "-h") || isNativeCommandName(rest[0]) && !(scoped && scopedComposeCommand(rest)) {
+	if len(rest) != 2 || (rest[1] != "--help" && rest[1] != "-h") || isNativeCommandName(rest[0]) && !(scoped && scopedAppCommand(rest)) {
 		return false
 	}
 	c := discoverCommands(app)

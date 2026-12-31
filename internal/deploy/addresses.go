@@ -7,8 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"time"
 
 	"goforj.dev/internal/compose"
+	"goforj.dev/internal/provision"
 	"goforj.dev/project"
 )
 
@@ -66,4 +69,70 @@ func (s deploymentStack) addresses(ctx context.Context, args []string) (map[stri
 		}
 	}
 	return addresses, web, nil
+}
+
+// deploymentLoopback limits suggested forwarding commands to published host-local TCP ports.
+func deploymentLoopback(endpoint string) bool {
+	addr, port, err := net.SplitHostPort(endpoint)
+	n, parseErr := strconv.ParseUint(port, 10, 16)
+	return err == nil && addr == "127.0.0.1" && parseErr == nil && n > 0
+}
+
+// deploymentTunnel forwards private HTTP ports on a validated SSH target without exposing public listeners.
+func deploymentTunnel(ctx context.Context, host string, endpoints []string) string {
+	args := []string{"ssh", "-N"}
+	for _, endpoint := range endpoints {
+		if !deploymentLoopback(endpoint) {
+			continue
+		}
+		args = append(args, "-L", endpoint+":"+endpoint)
+	}
+	if len(args) == 2 {
+		return ""
+	}
+	if host == "" {
+		host = dockerSSHHost(ctx)
+		if host == "" {
+			return ""
+		}
+	}
+	// Without this option ssh can stay connected after a local port conflict.
+	args = append(args, "-o", "ExitOnForwardFailure=yes")
+	name, port, custom := strings.Cut(host, ":")
+	if custom {
+		args = append(args, "-p", port)
+	}
+	return strings.Join(append(args, name), " ")
+}
+
+// dockerSSHHost resolves the transport only when a private HTTP port needs
+// forwarding. A missing local context must never turn a healthy deploy into
+// an error. Only a validated SSH destination may enter the suggested command.
+func dockerSSHHost(ctx context.Context) string {
+	name := compose.DockerContext(ctx)
+	if name == "" {
+		name = os.Getenv("DOCKER_CONTEXT")
+	}
+	endpoint := os.Getenv("DOCKER_HOST")
+	if name != "" {
+		if name == "default" || !deploymentContextName.MatchString(name) {
+			return ""
+		}
+		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		raw, err := compose.Docker(probe, nil, "context", "inspect", name, "--format", "{{.Endpoints.docker.Host}}").Output()
+		if err != nil {
+			return ""
+		}
+		endpoint = strings.TrimSpace(string(raw))
+	}
+	authority, ok := strings.CutPrefix(endpoint, "ssh://")
+	if !ok {
+		return ""
+	}
+	host, _, _ := strings.Cut(authority, "/")
+	if _, err := provision.SSHArgs(host); err != nil {
+		return ""
+	}
+	return host
 }

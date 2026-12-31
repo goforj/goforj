@@ -11,7 +11,33 @@ import (
 	"time"
 
 	"goforj.dev/internal/compose"
+	"goforj.dev/internal/deploy/hoststate"
 )
+
+// writePortableApp excludes other writers until the replica confirms completion.
+func (d selectedDeployment) writePortableApp(ctx context.Context, app string, argv []string, out io.Writer) (runErr error) {
+	ctx, stop := deploymentSignals(ctx)
+	defer stop()
+	unlock, err := lockDeploymentHost(ctx, nil, d.Project, lockRuntime)
+	if err != nil {
+		return err
+	}
+	defer func() { runErr = unlockDeployment(d.Project, runErr, unlock) }()
+	// A bundle cannot verify the active and pending releases in managed state.
+	// Refuse its writes even when its local migration list or builds match.
+	managed, err := (hoststate.Store{Project: d.Project}).Exists(ctx)
+	if err != nil {
+		return fmt.Errorf("check managed deployment state: %w", err)
+	}
+	if managed {
+		return fmt.Errorf("%s has managed deployment state on this host. Run App commands through its source Project with forj use NAME COMMAND", d.Project)
+	}
+	run, err := d.execApp(ctx, app, argv, nil)
+	if err != nil {
+		return err
+	}
+	return run.write(ctx, nil, out)
+}
 
 // appExecution binds completion to one invocation on the selected replica.
 type appExecution struct {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -180,24 +181,42 @@ func inspectForMutation(ctx context.Context, args []string, binding compose.Bind
 	if err != nil {
 		return nil, err
 	}
-	for _, service := range services {
-		if service.activeApp() && slices.Contains(binding.Migrations, service.Service) {
-			return nil, fmt.Errorf("migration %s is still %s on %s. Wait for it to finish before retrying", service.Service, service.State, binding.Project)
-		}
-	}
-	return services, nil
+	return services, checkActiveMigrations(services, binding)
 }
 
-// checkBundleControls prevents an old bundle from restarting a retired worker on a newer stack.
-func (d selectedDeployment) checkBundleControls(ctx context.Context, raw []byte) error {
-	services, err := inspectForMutation(ctx, nil, d.Binding)
-	if err != nil {
-		return err
-	}
-	if err := checkServiceBuilds(raw, services); err != nil {
-		return fmt.Errorf("%w. Use the bundle matching the live release", err)
+// checkActiveMigrations guards App writes and service changes using the same
+// container snapshot that identifies the release.
+func checkActiveMigrations(services []serviceStatus, binding compose.Binding) error {
+	for _, service := range services {
+		if service.activeApp() && slices.Contains(binding.Migrations, service.Service) {
+			return fmt.Errorf("migration %s is still %s on %s. Wait for it to finish before retrying", service.Service, service.State, binding.Project)
+		}
 	}
 	return nil
+}
+
+// inspectBundle checks the manifest before contacting Docker and returns full
+// IDs so an App command runs on the replica whose build was just verified.
+func (d selectedDeployment) inspectBundle(ctx context.Context) ([]serviceStatus, error) {
+	raw, err := os.ReadFile(d.Files[0])
+	if err != nil {
+		return nil, err
+	}
+	output, err := proxyDocker(ctx, nil, append(serviceQuery(d.Project), "--no-trunc")...)
+	if err != nil {
+		return nil, err
+	}
+	services, err := deploymentServices(output, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkActiveMigrations(services, d.Binding); err != nil {
+		return nil, err
+	}
+	if err := checkServiceBuilds(raw, services); err != nil {
+		return nil, fmt.Errorf("%w. Use the bundle matching the live release", err)
+	}
+	return services, nil
 }
 
 // checkServiceBuilds ignores stopped orphans but checks stopped services that Compose could start.

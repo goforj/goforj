@@ -239,6 +239,7 @@ func (d selectedDeployment) dispatch(ctx context.Context, out io.Writer, pinned 
 		}
 	}
 	locked := changesStack(args[0]) && d.portable(d.prefix)
+	appWrite := app != "" && d.portable(d.prefix) && !appInspection(argv)
 	migrating := args[0] == "deploy" && len(d.Migrations) > 0
 	// A single unverified Compose command has no gap between subprocesses to protect.
 	if pinned == nil && (locked || app != "" || migrating) {
@@ -249,6 +250,9 @@ func (d selectedDeployment) dispatch(ctx context.Context, out io.Writer, pinned 
 	}
 	if locked {
 		return nil, d.runLocked(ctx, out)
+	}
+	if appWrite {
+		return nil, d.writePortableApp(ctx, app, argv, out)
 	}
 	if pinned != nil {
 		target := deploymentTarget{Project: d.Project, Host: d.Host}
@@ -296,10 +300,7 @@ func (d selectedDeployment) runLocked(ctx context.Context, out io.Writer) error 
 		if err != nil {
 			return err
 		}
-		raw, err := os.ReadFile(d.Files[0])
-		if err == nil {
-			err = d.checkBundleControls(ctx, raw)
-		}
+		_, err = d.inspectBundle(ctx)
 		if err == nil {
 			err = activate()
 		}
@@ -381,7 +382,7 @@ func (d selectedDeployment) invocation() (string, []string, error) {
 		name, args = args[0], args[1:]
 		// The live release can have an App missing from this branch. Its
 		// selector was invisible to the checkout's source-command check.
-		if cmd := runtimeArgs(args); d.target != "" && !d.explicit && len(cmd) > 0 && cmd[0] != "help" && sourceCommand(cmd[0]) {
+		if cmd := runtimeArgs(args); d.target != "" && !d.explicit && len(cmd) > 0 && cmd[0] != "help" && sourceCommand(cmd[0]) && !AppOwnedCommand(cmd[0]) {
 			return "", nil, fmt.Errorf("framework command %q runs locally. Check out App %q to use it, or see deployed commands with forj use %s -- %s --help", cmd[0], name, d.target, name)
 		}
 	}
@@ -579,31 +580,39 @@ func appInspection(argv []string) bool {
 // errNoRunningService distinguishes an empty Compose listing from a replica still starting.
 var errNoRunningService = errors.New("no running container")
 
+// appServices pins writes to the same snapshot used for release checks.
+// Read-only commands only need the named service, even on a partial deployment.
+func (d selectedDeployment) appServices(ctx context.Context, service string, write bool, release *deploymentRelease) ([]serviceStatus, error) {
+	if write && !d.saved {
+		return d.inspectBundle(ctx)
+	}
+	if write && release == nil {
+		return nil, fmt.Errorf("no matching release on the host. Run %s", deploymentCommand(d.target, "deploy:status"))
+	}
+	query := append(serviceQuery(d.Project), "--no-trunc")
+	if !write {
+		query = append(query, "--filter", "label=com.docker.compose.service="+service)
+	}
+	output, err := d.docker(ctx, query...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("list %s: %w", service, err)
+	}
+	services, err := deploymentServices(strings.TrimSpace(string(output)), nil)
+	if err == nil && write && len(release.Apps) > 0 {
+		err = release.verifyServices(services)
+	}
+	return services, err
+}
+
 // execApp selects the live replica directly, without loading the next release's files or secrets.
 // Writes check every managed service in the same snapshot, including on noninteractive calls.
 func (d selectedDeployment) execApp(ctx context.Context, name string, args []string, release *deploymentRelease) (appExecution, error) {
 	app := d.Apps[name]
 	service := app.Service
-	verify := d.saved && !appInspection(args)
-	if verify && release == nil {
-		return appExecution{}, fmt.Errorf("no matching release on the host. Run %s", deploymentCommand(d.target, "deploy:status"))
-	}
-	query := append(serviceQuery(d.Project), "--no-trunc")
-	if !verify {
-		query = append(query, "--filter", "label=com.docker.compose.service="+service)
-	}
-	output, err := d.docker(ctx, query...).Output()
-	if err != nil {
-		return appExecution{}, fmt.Errorf("list %s: %w", service, err)
-	}
-	services, err := deploymentServices(strings.TrimSpace(string(output)), nil)
+	write := !appInspection(args) && (d.saved || d.portable(d.prefix))
+	services, err := d.appServices(ctx, service, write, release)
 	if err != nil {
 		return appExecution{}, err
-	}
-	if verify && len(release.Apps) > 0 {
-		if err := release.verifyServices(services); err != nil {
-			return appExecution{}, err
-		}
 	}
 	prefix := d.prefix
 	if prefix != "" {
@@ -626,7 +635,7 @@ func (d selectedDeployment) execApp(ctx context.Context, name string, args []str
 	}
 	run := appExecution{container: id}
 	execution = append(execution, id)
-	if verify {
+	if write {
 		run.token = rand.Text()
 		execution = append(execution, "/bin/sh", "-c", appWriteScript, run.token, run.receiptPath())
 	}

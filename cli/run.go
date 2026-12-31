@@ -106,7 +106,7 @@ func Run() {
 	}
 	appContext := ""
 	if appName, remaining, ok := resolveAppPrefix(args, inGeneratedApp); ok {
-		if scopedComposeCommand(remaining) {
+		if scopedAppCommand(remaining) {
 			if !isConventionalSourceApp(appName) && runAppBinary(appName, remaining) {
 				return
 			}

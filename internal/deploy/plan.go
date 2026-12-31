@@ -58,7 +58,18 @@ func (c Cmd) previewPlan(ctx context.Context) (_ *deploymentPlan, runErr error) 
 	}
 	defer func() { runErr = errors.Join(runErr, cleanup()) }()
 	work := &releaseWork{dir: filepath.Join("deploy", c.Target)}
-	return planTargetInputs(source, c.Target, work, c.EnvFile)
+	plan, err := planTargetInputs(source, c.Target, work, c.EnvFile)
+	if err != nil || !plan.override {
+		return plan, err
+	}
+	raw, err := optionalInput(filepath.Join(work.dir, "compose.override.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	if err := checkManagedMounts(raw); err != nil {
+		return nil, err
+	}
+	return plan, nil
 }
 
 // configureRouting keeps exposure checks identical in previews and real deployments.

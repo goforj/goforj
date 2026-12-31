@@ -607,7 +607,7 @@ func TestDeploymentAccess(t *testing.T) {
 		{Service: "db", State: "running", Ports: "127.0.0.1:6->3306/tcp"},
 	}}
 	var out strings.Builder
-	status.resolveAccess("dev@host:2222", release)
+	status.resolveAccess(t.Context(), "dev@host:2222", release)
 	status.printAccess(&out)
 	raw, err := json.Marshal(status)
 	if err != nil || !strings.Contains(string(raw), `"http_addresses":["127.0.0.1:41001"]`) || !strings.Contains(string(raw), `"tunnel":"ssh -N -L`) {
@@ -632,20 +632,20 @@ func TestDeploymentAccess(t *testing.T) {
 	}
 	out.Reset()
 	status = deploymentStatus{Ingress: "loopback", Listeners: deploymentListeners{"tcp:9000": "admin:8080", "udp:9001": "app:3000"}}
-	status.resolveAccess("host", release)
+	status.resolveAccess(t.Context(), "host", release)
 	status.print(&out, release.Apps)
 	if !strings.Contains(out.String(), "Public HTTP on TCP 9000 reaches admin:8080 without TLS") || strings.Count(out.String(), "without TLS") != 1 {
 		t.Fatalf("missing HTTP exposure warning: %s", out.String())
 	}
 	out.Reset()
 	status = deploymentStatus{Ingress: "external", Services: []serviceStatus{{Service: "app", State: "running", Ports: "127.0.0.1:41001->3000/tcp"}}}
-	status.resolveAccess("host", release)
+	status.resolveAccess(t.Context(), "host", release)
 	status.printAccess(&out)
 	if out.String() != "HTTP     app · internal port 3000\n" || status.Tunnel != "" {
 		t.Fatalf("unexpected external access: %s", out.String())
 	}
 	status = deploymentStatus{Ingress: "loopback", Services: []serviceStatus{{Service: "worker", State: "running"}}}
-	status.resolveAccess("host", deploymentRelease{Apps: []string{"worker"}, Manifest: release.Manifest})
+	status.resolveAccess(t.Context(), "host", deploymentRelease{Apps: []string{"worker"}, Manifest: release.Manifest})
 	out.Reset()
 	status.print(&out, []string{"worker"})
 	if strings.Contains(out.String(), "Ingress") || strings.Contains(out.String(), "HTTP ") || !strings.Contains(out.String(), "worker") {
@@ -653,7 +653,7 @@ func TestDeploymentAccess(t *testing.T) {
 	}
 	out.Reset()
 	release.Manifest = "broken"
-	status.resolveAccess("host", release)
+	status.resolveAccess(t.Context(), "host", release)
 	status.printAccess(&out)
 	if out.Len() != 0 {
 		t.Fatal(out.String())
@@ -723,7 +723,7 @@ func TestDeploymentStatusListener(t *testing.T) {
 		{"shop-handoff:3000", "handoff", release.ID, "handoff"},
 	} {
 		s := deploymentStatus{Target: "staging", Project: "shop", Domain: "shop.test", Ingress: "managed", RouteState: tc.route, Upstream: tc.upstream, liveID: tc.live}
-		s.resolveAccess("host", release)
+		s.resolveAccess(t.Context(), "host", release)
 		var out strings.Builder
 		s.print(&out, release.Apps)
 		if s.RouteState != tc.want || strings.Contains(out.String(), "port 4000. Run forj deploy --target staging") != (tc.want == "wrong-port") {

@@ -454,6 +454,9 @@ func (h *hostDeployment) sourceInputs(envFile string) error {
 		return err
 	}
 	if override == nil {
+		if err := checkManagedMounts(saved); err != nil {
+			return err
+		}
 		return h.prepareWork(env, saved, files)
 	}
 	if len(override) == 0 {

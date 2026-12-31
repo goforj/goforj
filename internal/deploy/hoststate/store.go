@@ -43,6 +43,11 @@ type Store struct {
 	Args    []string
 }
 
+// Exists verifies ownership without reading a deployment's private settings.
+func (s Store) Exists(ctx context.Context) (bool, error) {
+	return s.volume(ctx, false)
+}
+
 // volume verifies ownership without implicitly provisioning volumes on reads.
 func (s Store) volume(ctx context.Context, create bool) (bool, error) {
 	if !projectName.MatchString(s.Project) {

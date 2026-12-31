@@ -6,14 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -494,7 +492,7 @@ func (c Cmd) report(ctx context.Context, plan *deploymentPlan, host *hostDeploym
 			forwards = append(forwards, endpoint)
 		}
 	}
-	report.Tunnel = deploymentTunnel(c.Host, forwards)
+	report.Tunnel = deploymentTunnel(ctx, c.Host, forwards)
 	if c.JSON {
 		return json.NewEncoder(os.Stdout).Encode(report)
 	}
@@ -518,37 +516,6 @@ func (c Cmd) report(ctx context.Context, plan *deploymentPlan, host *hostDeploym
 	}
 	fmt.Println("Status   " + status)
 	return nil
-}
-
-// deploymentLoopback limits suggested forwarding commands to published host-local TCP ports.
-func deploymentLoopback(endpoint string) bool {
-	addr, port, err := net.SplitHostPort(endpoint)
-	n, parseErr := strconv.ParseUint(port, 10, 16)
-	return err == nil && addr == "127.0.0.1" && parseErr == nil && n > 0
-}
-
-// deploymentTunnel forwards private HTTP ports on a validated SSH target without exposing public listeners.
-func deploymentTunnel(host string, endpoints []string) string {
-	if host == "" {
-		return ""
-	}
-	args := []string{"ssh", "-N"}
-	for _, endpoint := range endpoints {
-		if !deploymentLoopback(endpoint) {
-			continue
-		}
-		args = append(args, "-L", endpoint+":"+endpoint)
-	}
-	if len(args) == 2 {
-		return ""
-	}
-	// Without this option ssh can stay connected after a local port conflict.
-	args = append(args, "-o", "ExitOnForwardFailure=yes")
-	name, port, custom := strings.Cut(host, ":")
-	if custom {
-		args = append(args, "-p", port)
-	}
-	return strings.Join(append(args, name), " ")
 }
 
 // activateDeployment keeps the default output short while retaining Docker diagnostics on failure.

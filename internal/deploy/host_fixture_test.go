@@ -41,6 +41,7 @@ if [ "$1" = "--host" ]; then test "$2" = ssh://ops@fixture;shift 2;fi
 case "$1 $2" in
 "context show") echo fixture; exit 0;;
 "info --format") case "$3" in *Architecture*) echo "x86_64 $FORJ_FAKE_DAEMON";; *) echo "$FORJ_FAKE_DAEMON";; esac; exit 0;;
+` + extra + `
 "volume ls") case "$*" in *dev.goforj.deploy.state*) echo 'forj-deploy-state-shop-production|1|shop-production';exit 0;; esac;;
 "volume create") test ! -e owner; echo "${4#*=}" >owner;exit 0;;
 "volume inspect") /bin/cat owner;exit 0;;
@@ -49,11 +50,8 @@ case "$1 $2" in
 "create --pull=missing") echo 'BBBB';exit 0;;
 "start --attach") test -f owner;test "$FORJ_FAKE_SAVE_FAIL" != 1;/bin/cat >host.state;exit 0;;
 "rm --force") exit 0;;
-esac
-case "$1 $2" in
-` + extra + `
 "ps -a") echo '{"project":"shop-production","id":"BBBB","service":"app","state":"running","status":"Up 1 minute (healthy)","build":"AAAA"}';;
-"ps -aq"|"volume ls"|"ps --no-trunc") ;;
+"ps -aq"|"ps --no-trunc") ;;
 "compose --project-name") echo "$*" >>changes;;
 *) exit 72;;
 esac
