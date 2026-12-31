@@ -3,6 +3,8 @@ package resourceenv
 import (
 	"testing"
 
+	"github.com/joho/godotenv"
+
 	"goforj.dev/project"
 )
 
@@ -83,10 +85,11 @@ func TestConsumersSearchValueFallback(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			components := project.Components{Search: true}
-			resolver, err := newResourceConsumerResolver([]byte("SEARCH_URL=base-root\n"+test.extra), defaultResourcePlanForTest(t, components), components)
+			env, err := godotenv.Unmarshal("SEARCH_URL=base-root\n" + test.extra)
 			if err != nil {
 				t.Fatal(err)
 			}
+			resolver := newResourceConsumerResolver(env, defaultResourcePlanForTest(t, components), components)
 			resolver.appPrefixes = []string{"BILLING"}
 			scope := resourceConsumerScope{app: resourceAppPrefix{prefix: "BILLING"}}
 			connection := resourceConnection{definition: definition, name: "catalog"}
@@ -96,10 +99,9 @@ func TestConsumersSearchValueFallback(t *testing.T) {
 		})
 	}
 	// A resource-word App owns its root key, so another App's index with the same name inherits its own root.
-	resolver, err := newResourceConsumerResolver([]byte("SEARCH_URL=base-root\nSEARCH_SEARCH_URL=other-app-root\n"), defaultResourcePlanForTest(t, project.Components{Search: true}), project.Components{Search: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	components := project.Components{Search: true}
+	env := Environment{"SEARCH_URL": "base-root", "SEARCH_SEARCH_URL": "other-app-root"}
+	resolver := newResourceConsumerResolver(env, defaultResourcePlanForTest(t, components), components)
 	resolver.appPrefixes = []string{"SEARCH", "BILLING"}
 	if value := resolver.scopedValue(resourceConsumerScope{app: resourceAppPrefix{prefix: "BILLING"}}, resourceConnection{definition: definition, name: "search"}, "URL"); value != "base-root" {
 		t.Fatalf("other App root became named override: %q", value)

@@ -76,8 +76,8 @@ func GenerateDBFiles(projectDir string) (int, error) {
 
 // ProjectDatabaseSelection reports the root driver and compiled inventory from
 // exactly the Project-owned snapshot used to emit database accessors.
-func ProjectDatabaseSelection(projectDir string, layers resourceenv.DotenvLayers) (project.DriverSelection, error) {
-	input, err := projectGenerationInput(projectDir, layers)
+func ProjectDatabaseSelection(projectDir string, env resourceenv.Environment) (project.DriverSelection, error) {
+	input, err := projectGenerationInput(projectDir, env)
 	if err != nil {
 		return project.DriverSelection{}, err
 	}

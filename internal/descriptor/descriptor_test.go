@@ -176,3 +176,36 @@ func TestDatabaseRequirementsUseGenerationInventory(t *testing.T) {
 		})
 	}
 }
+
+// TestProjectSettingsExpansion keeps the planned services aligned with the
+// App when a variable is defined in the example file but absent in the owner file.
+func TestProjectSettingsExpansion(t *testing.T) {
+	for _, tc := range []struct {
+		name, owner string
+		drivers     []string
+	}{
+		{"fallback does not supply interpolation", "", []string{"sqlite"}},
+		{"owner interpolates its own values", "CHOICE=postgres\n", []string{"postgres", "sqlite"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for name, source := range map[string]string{
+				".goforj.yml":  "project_name: Shop\nmodule_name: example.com/shop\nrender:\n  components: [cli, web_api, docker, database_sqlite]\n",
+				".env.example": "CHOICE=mysql\nDB_DRIVER=sqlite\n",
+				".env":         tc.owner + "DB_DRIVER=${CHOICE}\n",
+			} {
+				if err := os.WriteFile(filepath.Join(root, name), []byte(source), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			config, err := project.LoadProjectConfigAt(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inventory, err := ResolveServices(root, config)
+			if err != nil || !reflect.DeepEqual(inventory.DatabaseDrivers, tc.drivers) {
+				t.Fatalf("compiled driver mismatch: %+v, %v", inventory, err)
+			}
+		})
+	}
+}

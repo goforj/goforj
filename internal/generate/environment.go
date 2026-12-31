@@ -102,21 +102,17 @@ func (input generationInput) knownAppNames(config *project.Config) []string {
 
 // loadProjectGenerationInput reads one project-owned environment snapshot without changing process state.
 func loadProjectGenerationInput(projectDir string) (generationInput, error) {
-	layers, err := resourceenv.ReadDotenvLayers(projectDir)
+	env, err := resourceenv.ReadProjectEnvironment(projectDir)
 	if err != nil {
 		return generationInput{}, err
 	}
-	return projectGenerationInput(projectDir, layers)
+	return projectGenerationInput(projectDir, env)
 }
 
 // projectGenerationInput shares filtering and validation between code
 // generation and the deployment plan that supplies the build inputs.
-func projectGenerationInput(projectDir string, layers resourceenv.DotenvLayers) (generationInput, error) {
+func projectGenerationInput(projectDir string, merged resourceenv.Environment) (generationInput, error) {
 	if _, err := readGenerationConfig(projectDir); err != nil {
-		return generationInput{}, err
-	}
-	merged, err := layers.Values()
-	if err != nil {
 		return generationInput{}, err
 	}
 	source := generationEnvironment{values: merged}

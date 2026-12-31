@@ -71,21 +71,20 @@ func ResolveServices(root string, config *project.Config) (ServiceInventory, err
 	if err != nil {
 		return ServiceInventory{}, fmt.Errorf("default resource plan: %w", err)
 	}
-	layers, err := resourceenv.ReadDotenvLayers(root)
+	env, err := resourceenv.ReadProjectEnvironment(root)
 	if err != nil {
 		return ServiceInventory{}, err
 	}
 	var inventory ServiceInventory
-	source := layers.Source()
 	// A source-only checkout without either dotenv file still uses the
 	// component defaults. Named drivers come from the generator's inputs.
 	if _, ok := plan.Selection(project.ResourceDatabase); ok {
-		selection, err := generate.ProjectDatabaseSelection(root, layers)
+		selection, err := generate.ProjectDatabaseSelection(root, env)
 		if err != nil {
 			return ServiceInventory{}, fmt.Errorf("resolve compiled database drivers: %w", err)
 		}
 		inventory.DatabaseDrivers = selection.Supported
-		if len(source) > 0 {
+		if len(env) > 0 {
 			plan = plan.WithSelection(project.ResourceDatabase, selection)
 		}
 	}
@@ -94,12 +93,11 @@ func ResolveServices(root string, config *project.Config) (ServiceInventory, err
 	for _, app := range knownApps {
 		knownAppNames = append(knownAppNames, app.Name)
 	}
-	consumers, err := resourceenv.ResolveConsumers(source, plan, components, config, knownAppNames...)
+	consumers, err := env.ResolveConsumers(plan, components, config, knownAppNames...)
 	if err != nil {
 		return ServiceInventory{}, fmt.Errorf("resolve effective resource consumers: %w", err)
 	}
-	intent := resourceenv.ResolveServiceIntent(source, project.LocalServiceIntent{})
-	servicePlan, err := project.ResolveServicePlanWithConsumers(plan, components, intent, consumers)
+	servicePlan, err := project.ResolveServicePlanWithConsumers(plan, components, env.ServiceIntent(), consumers)
 	if err != nil {
 		return ServiceInventory{}, fmt.Errorf("resolve service plan: %w", err)
 	}
