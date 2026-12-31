@@ -23,6 +23,30 @@ func (c *Cmd) firstRun(configured bool) bool {
 		c.Host == "" && c.Domain == "" && c.Ingress == "" && len(c.Publish) == 0 && !c.Provision && !c.GrantDockerAccess
 }
 
+// approveDeploy only supplies the missing consent flags. Reconstructing a
+// replacement command can drop routing choices or expose a private file path.
+func (c Cmd) approveDeploy(d destination, host string) error {
+	reason := deployWarning
+	if c.EnvFile != "" {
+		reason += ". --env-file replaces the complete settings file for this Project"
+	}
+	switch {
+	case len(c.Publish) == 1 && c.Publish[0] == "none":
+		reason += ". --publish none closes the published TCP and UDP ports for this Project"
+	case len(c.Publish) > 0:
+		reason += ". --publish replaces the saved port list and binds ports on all IPv4 interfaces"
+	}
+	var flags []string
+	if c.Target == "" {
+		flags = append(flags, "--target", d.name)
+	}
+	if !c.NoInteraction {
+		flags = append(flags, "--no-interaction")
+	}
+	hint := strings.Join(flags, " ") + " with the same deploy command"
+	return approveOperation(d.name, d.project, host, c.Target != "", c.NoInteraction, reason, hint)
+}
+
 // deploymentTerminal keeps prompts on stderr when the operator pipes the report through tee.
 func deploymentTerminal() bool {
 	return os.Getenv("CI") == "" && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))

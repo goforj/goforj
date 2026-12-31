@@ -262,6 +262,45 @@ func TestDeploymentDockerUnavailable(t *testing.T) {
 	}
 }
 
+// TestDeployApproval preserves the operator's original flags without copying
+// private paths or turning shared routing defaults into explicit instructions.
+func TestDeployApproval(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api")
+	t.Setenv("CI", "true")
+	target := targets.Target{Host: "ops@host", Domain: "shop.example.com", Publish: []string{"9000:7000/tcp"}}
+	if err := (targets.Config{}).Save("stage-east", target); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		cmd     Cmd
+		add     string
+		warning string
+	}{
+		{"implicit", Cmd{}, "--target stage-east --no-interaction", ""},
+		{"implicit unattended", Cmd{NoInteraction: true}, "--target stage-east", ""},
+		{"replace settings", Cmd{Target: "stage-east", EnvFile: "private edit.env", JSON: true}, "--no-interaction", "--env-file replaces the complete settings file"},
+		{"close ports", Cmd{Target: "stage-east", Publish: []string{"none"}}, "--no-interaction", "--publish none closes the published TCP and UDP ports"},
+		{"replace ports", Cmd{Publish: []string{"8000:7000/udp"}}, "--target stage-east --no-interaction", "--publish replaces the saved port list"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stdout, stderr, err := captureUseOutput(t, func() error { return tc.cmd.Run(t.Context()) })
+			if err == nil || stdout != "" || !strings.Contains(stderr, "[stage-east]") {
+				t.Fatalf("expected a refusal before Docker access, got %q, %q, %v", stdout, stderr, err)
+			}
+			msg := err.Error()
+			if !strings.HasSuffix(msg, "For automation use "+tc.add+" with the same deploy command") || !strings.Contains(msg, tc.warning) {
+				t.Fatalf("wrong retry guidance: %s", msg)
+			}
+			for _, unwanted := range []string{"private edit.env", "shop.example.com", "9000:7000", "forj deploy "} {
+				if strings.Contains(stderr+msg, unwanted) {
+					t.Errorf("unexpected %q in refusal: %s", unwanted, msg)
+				}
+			}
+		})
+	}
+}
+
 // TestDeploymentProvisionRequiresExplicitHost prevents a saved destination from authorizing host changes.
 func TestDeploymentProvisionRequiresExplicitHost(t *testing.T) {
 	t.Chdir(t.TempDir())

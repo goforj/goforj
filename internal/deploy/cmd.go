@@ -139,13 +139,10 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	if bootstrapContext && (requested.NoInteraction || !deploymentTerminal()) {
 		return fmt.Errorf("choose a deployment destination before continuing. Run forj deploy interactively, pass --host USER@HOST, or set targets.%s.context in deploy.yaml and use --target %s --no-interaction", d.name, d.name)
 	}
-	approve := func(host string) error {
-		return approveOperation(d.name, d.project, host, requested.Target != "", requested.NoInteraction, deployWarning, deploymentCommand(d.name, "deploy")+" --no-interaction")
-	}
 	unattended := requested.Target != "" && requested.NoInteraction
 	confirmed := false
 	if d.configured && !unattended {
-		if err := approve(d.label()); err != nil {
+		if err := requested.approveDeploy(d, d.label()); err != nil {
 			return err
 		}
 		confirmed = true
@@ -160,7 +157,7 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 		}
 	}
 	if bootstrapContext {
-		if err := approve(deploymentDockerChoice(ctx, "")); err != nil {
+		if err := requested.approveDeploy(d, deploymentDockerChoice(ctx, "")); err != nil {
 			return err
 		}
 		confirmed = true
@@ -191,7 +188,7 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	// Choosing a host during setup does not authorize replacing an existing
 	// release. A fresh clone may be missing its shared targets file.
 	if !confirmed && !unattended && h.record.hasRelease() {
-		if err := approve(deploymentDockerChoice(ctx, c.Host)); err != nil {
+		if err := requested.approveDeploy(d, deploymentDockerChoice(ctx, c.Host)); err != nil {
 			return err
 		}
 	}
