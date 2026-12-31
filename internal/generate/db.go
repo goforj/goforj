@@ -2,6 +2,7 @@ package generate
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"go/format"
 	"os"
@@ -182,31 +183,32 @@ func renderDBAccessors(names []string, driverPlan dbDriverPlan, scoped bool) ([]
 	return b.Bytes(), nil
 }
 
-// databaseComponentDrivers fills in build inputs for a checkout without a
-// driver manifest. Explicit dotenv choices take precedence over components.
+// databaseComponentDrivers infers missing drivers per App. Only a supported
+// driver manifest limits all Apps, while DB_DRIVER selects the default App.
 func databaseComponentDrivers(input generationInput, supported string) (string, []generationActiveDriver) {
-	if driver := canonicalDBDriver(input.environment.Get("DB_DRIVER", "")); driver != "" {
-		return driver, nil
-	}
+	root := canonicalDBDriver(input.environment.Get("DB_DRIVER", ""))
 	if supported != "" {
-		return "sqlite", nil
+		return cmp.Or(root, "sqlite"), nil
 	}
 	config, err := input.projectConfig()
 	if err != nil {
 		// Standalone generators also work before a Project has been created.
-		return "sqlite", nil
-	}
-	root := config.Render.Components.WithResolvedDependencies().DatabaseDriver()
-	if root == "" {
-		root = project.ProjectComponents(config).DatabaseDriver()
+		return cmp.Or(root, "sqlite"), nil
 	}
 	if root == "" {
-		return "sqlite", nil
+		root = config.Render.Components.WithResolvedDependencies().DatabaseDriver()
+	}
+	if root == "" {
+		root = cmp.Or(project.ProjectComponents(config).DatabaseDriver(), "sqlite")
 	}
 	var apps []generationActiveDriver
 	for name, app := range config.Apps {
+		prefix := project.AppEnvironmentPrefix(name)
+		if prefix == "" {
+			continue
+		}
 		driver := project.NormalizeConfiguredAppComponents(config, app.Components).DatabaseDriver()
-		key := project.AppEnvironmentPrefix(name) + "_DB_DRIVER"
+		key := prefix + "_DB_DRIVER"
 		if driver != "" && driver != root && input.environment.Get(key, "") == "" {
 			apps = append(apps, generationActiveDriver{key: key, driver: driver})
 		}

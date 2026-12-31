@@ -242,6 +242,29 @@ func TestProductionDatabaseDriverCompose(t *testing.T) {
 	}
 }
 
+// checkGeneratedDrivers compares the plan to real generated Go source so
+// a valid preview cannot conceal a missing import in the built App.
+func checkGeneratedDrivers(t *testing.T, drivers []string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(generate.DatabaseConnectionsPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := generate.RestoreDatabaseAccessors("."); err != nil {
+		t.Fatal(err)
+	}
+	code, err := os.ReadFile(generate.DatabaseConnectionsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := "var compiledDatabaseDrivers = []string{\n"
+	for _, built := range drivers {
+		manifest += "\t\"" + built + "\",\n"
+	}
+	if !strings.Contains(string(code), manifest+"}") {
+		t.Fatalf("generated driver manifest disagrees with plan: %v", drivers)
+	}
+}
+
 // TestComponentDatabaseDrivers compares both services against the Go source
 // generated from the same checkout, including repositories with no dotenv files.
 func TestComponentDatabaseDrivers(t *testing.T) {
@@ -261,22 +284,9 @@ func TestComponentDatabaseDrivers(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := os.MkdirAll(filepath.Dir(generate.DatabaseConnectionsPath), 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := generate.RestoreDatabaseAccessors("."); err != nil {
-					t.Fatal(err)
-				}
-				code, err := os.ReadFile(generate.DatabaseConnectionsPath)
-				if err != nil {
-					t.Fatal(err)
-				}
-				manifest := "var compiledDatabaseDrivers = []string{\n"
-				for _, built := range plan.dbDrivers {
-					manifest += "\t\"" + built + "\",\n"
-				}
-				if !strings.Contains(string(code), manifest+"}") || !slices.Contains(plan.dbDrivers, driver) {
-					t.Fatalf("generated manifest disagrees with %s plan: %v", driver, plan.dbDrivers)
+				checkGeneratedDrivers(t, plan.dbDrivers)
+				if !slices.Contains(plan.dbDrivers, driver) {
+					t.Fatalf("missing %s in plan: %v", driver, plan.dbDrivers)
 				}
 				for _, name := range []string{"app", "migrate_app"} {
 					if got := plan.Services[name]["environment"].(map[string]string)["DB_DRIVER"]; got != driver {
@@ -314,27 +324,49 @@ func TestComponentDriverContract(t *testing.T) {
 	}
 }
 
-// TestSourceDatabasePerApp keeps a sibling App from selecting the default
-// App's driver when the repository relies on components alone.
+// TestSourceDatabasePerApp keeps the root setting independent of a sibling
+// App's component when the Project has no driver manifest.
 func TestSourceDatabasePerApp(t *testing.T) {
-	writePreviewFixture(t, "cli, web_api, docker, database_mysql")
-	raw, err := os.ReadFile(".goforj.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(".goforj.yml", append(raw, "  reports:\n    components: [cli, web_api, database_postgres]\n"...), 0600); err != nil {
-		t.Fatal(err)
-	}
-	plan, err := planDeployment()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(plan.dbDrivers, []string{"mysql", "postgres", "sqlite"}) {
-		t.Fatalf("compiled drivers: %v", plan.dbDrivers)
-	}
-	for name, want := range map[string]string{"app": "mysql", "reports": "postgres"} {
-		if got := plan.previewApp(name); got.Database != want || got.DatabaseOwner != "compose" {
-			t.Errorf("%s uses %s/%s, want %s/compose", name, got.Database, got.DatabaseOwner, want)
-		}
+	for _, tc := range []struct{ name, source, wantError string }{
+		{"components", "", ""},
+		{"explicit root", "DB_DRIVER=mysql\n", ""},
+		{"root alias", "DB_DRIVER=mariadb\n", ""},
+		{"explicit manifest", "DB_DRIVER=mysql\nDB_SUPPORTED_DRIVERS=mysql,postgres\n", ""},
+		{"excluded sibling", "DB_DRIVER=mysql\nDB_SUPPORTED_DRIVERS=mysql\n", "database_postgres"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writePreviewFixture(t, "cli, web_api, docker, database_mysql")
+			raw, err := os.ReadFile(".goforj.yml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(".goforj.yml", append(raw, "  reports:\n    components: [cli, web_api, database_postgres]\n"...), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.source != "" {
+				if err := os.WriteFile(".env.example", []byte(tc.source), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			plan, err := planDeployment()
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) || !strings.Contains(err.Error(), "DB_SUPPORTED_DRIVERS") {
+					t.Fatalf("missing sibling driver instructions: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkGeneratedDrivers(t, plan.dbDrivers)
+			if !slices.Equal(plan.dbDrivers, []string{"mysql", "postgres", "sqlite"}) {
+				t.Fatalf("compiled drivers: %v", plan.dbDrivers)
+			}
+			for name, want := range map[string]string{"app": "mysql", "reports": "postgres"} {
+				if got := plan.previewApp(name); got.Database != want || got.DatabaseOwner != "compose" {
+					t.Errorf("%s uses %s/%s, want %s/compose", name, got.Database, got.DatabaseOwner, want)
+				}
+			}
+		})
 	}
 }
