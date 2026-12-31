@@ -156,7 +156,11 @@ trap cleanup_deployment EXIT
 trap 'echo "HTTPS acceptance stopped at line $LINENO" >&2' ERR
 
 unset FORJ_INGRESS_IMAGE
-go build -o "$work/forj" ./cmd/forj
+if [[ -n ${FORJ_INTEGRATION_FORJ_PATH:-} ]]; then
+  cp "$FORJ_INTEGRATION_FORJ_PATH" "$work/forj"
+else
+  go build -o "$work/forj" ./cmd/forj
+fi
 export PATH="$work:$PATH"
 export FORJ_CONFIG_DIR=$work/settings-a
 cd "$work"

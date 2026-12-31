@@ -102,7 +102,11 @@ for fixture in "${projects[@]}"; do
 done
 trap cleanup_ports EXIT
 export FORJ_CONFIG_DIR=$work/settings
-go build -o "$work/forj" ./cmd/forj
+if [[ -n ${FORJ_INTEGRATION_FORJ_PATH:-} ]]; then
+  cp "$FORJ_INTEGRATION_FORJ_PATH" "$work/forj"
+else
+  go build -o "$work/forj" ./cmd/forj
+fi
 export PATH="$work:$PATH"
 cd "$work"
 forj new --name "$name" --module example.com/ports --path source --components cli,web_api,docker --no-global --atlas skip --no-interaction

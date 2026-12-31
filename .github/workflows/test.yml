@@ -93,6 +93,45 @@ jobs:
           FORJ_TEAM_CONTEXT: default
         run: FORJ_TEAM_CLI="$FORJ_INTEGRATION_FORJ_PATH" bash scripts/test-deployment-team.sh
 
+  deployment-traffic:
+    name: deployment traffic (${{ matrix.fixture }})
+    needs: framework-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [ports, https, sqlite]
+    env:
+      GOWORK: "off"
+      DOCKER_CONTEXT: default
+    steps:
+      - *checkout-project
+      - *setup-render-go
+      - *restore-render-cache
+      - *download-framework
+      - *install-framework
+      - name: verify TCP and UDP publication and withdrawal
+        if: matrix.fixture == 'ports'
+        run: bash scripts/test-compose-ports.sh
+      - name: build the checksum-pinned ingress with its pinned base image
+        if: matrix.fixture != 'ports'
+        run: |
+          set -euo pipefail
+          manifest="$RUNNER_TEMP/ingress-module.json"
+          go mod download -json github.com/goforj/ingress@v0.3.0 > "$manifest"
+          jq -e '.Sum == "h1:SdI9NRQPfYtgVmvxNmHY7iO3WGV0q0lYQ4KuVVbnu/I=" and .GoModSum == "h1:64+bwrQ280aO+AgsakHLIMUOoooqP5PCm5pHbgwBKQs="' "$manifest" >/dev/null
+          docker build --iidfile "$RUNNER_TEMP/ingress.id" "$(jq -r .Dir "$manifest")"
+      - name: verify managed HTTPS with a private test issuer
+        if: matrix.fixture != 'ports'
+        env:
+          FIXTURE: ${{ matrix.fixture }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$FIXTURE" == sqlite ]]; then args+=(--sqlite); fi
+          bash scripts/test-compose-deployment.sh "${args[@]}" "$(cat "$RUNNER_TEMP/ingress.id")"
+
   platform:
     name: platform (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
@@ -540,7 +579,7 @@ jobs:
   integration:
     name: integration
     if: ${{ always() }}
-    needs: [integration-shards, checks, migration-editor, mysql-readiness, deployment-team]
+    needs: [integration-shards, checks, migration-editor, mysql-readiness, deployment-team, deployment-traffic]
     runs-on: ubuntu-latest
     steps:
       - name: require every integration shard
@@ -550,9 +589,10 @@ jobs:
           READINESS_RESULT: ${{ needs.mysql-readiness.result }}
           EDITOR_RESULT: ${{ needs.migration-editor.result }}
           TEAM_RESULT: ${{ needs.deployment-team.result }}
+          TRAFFIC_RESULT: ${{ needs.deployment-traffic.result }}
         run: |
-          if [[ "$SHARD_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success || "$READINESS_RESULT" != success || "$TEAM_RESULT" != success ]]; then
-            echo "Integration shards: $SHARD_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT. Database readiness: $READINESS_RESULT. Team deployment: $TEAM_RESULT."
+          if [[ "$SHARD_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success || "$READINESS_RESULT" != success || "$TEAM_RESULT" != success || "$TRAFFIC_RESULT" != success ]]; then
+            echo "Integration shards: $SHARD_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT. Database readiness: $READINESS_RESULT. Team deployment: $TEAM_RESULT. Deployment traffic: $TRAFFIC_RESULT."
             exit 1
           fi
 
