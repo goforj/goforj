@@ -637,7 +637,7 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 	}
 	ctx, stop := deploymentSignals(ctx)
 	defer stop()
-	unlock, err := h.lock(ctx)
+	unlock, err := h.lock(ctx, lockRollback)
 	if err != nil {
 		return err
 	}

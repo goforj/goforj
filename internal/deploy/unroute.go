@@ -52,7 +52,7 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 	defer stop()
 	args := h.engine.args
 	run := func(a ...string) (string, error) { return proxyDocker(ctx, args, a...) }
-	release, err := h.lock(ctx)
+	release, err := h.lock(ctx, lockUnroute)
 	if err != nil {
 		return err
 	}

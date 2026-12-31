@@ -332,7 +332,7 @@ func (c Cmd) prepareRelease(ctx context.Context, h *hostDeployment) (_ *deployme
 func (c Cmd) apply(ctx context.Context, plan *deploymentPlan, h *hostDeployment) (runErr error) {
 	engine := h.engine
 	stack := plan.deploymentStack
-	releaseLock, err := h.lock(ctx)
+	releaseLock, err := h.lock(ctx, lockDeploy)
 	if err != nil {
 		return err
 	}

@@ -57,7 +57,7 @@ func TestHostLockChecksActiveAndPendingMigrations(t *testing.T) {
 			if tc.fail {
 				t.Setenv("FORJ_TEST_INSPECT_FAIL", "yes")
 			}
-			unlock, err := h.lock(compose.WithDockerContext(t.Context(), "fixture"))
+			unlock, err := h.lock(compose.WithDockerContext(t.Context(), "fixture"), lockDeploy)
 			if tc.want == "" {
 				if err != nil || unlock == nil {
 					t.Fatalf("migration guard refused safe state: %v", err)
@@ -100,7 +100,7 @@ func TestDispatchRefusesActiveMigrationWithoutPending(t *testing.T) {
 				}
 			}
 			t.Setenv("FORJ_TEST_SERVICES", `{"service":"migrate_app","state":"exited"}`)
-			unlock, err := h.lock(compose.WithDockerContext(t.Context(), "fixture"))
+			unlock, err := h.lock(compose.WithDockerContext(t.Context(), "fixture"), lockDeploy)
 			if err != nil {
 				t.Fatalf("cannot retry after migration finishes: %v", err)
 			}

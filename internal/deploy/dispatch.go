@@ -292,7 +292,7 @@ func (d selectedDeployment) runLocked(ctx context.Context, out io.Writer) error 
 		return runDeploymentCommand(cmd, out)
 	}
 	if d.args[0] != "deploy" && d.args[0] != "up" {
-		unlock, err := lockDeploymentHost(ctx, nil, d.Project)
+		unlock, err := lockDeploymentHost(ctx, nil, d.Project, lockBundle)
 		if err != nil {
 			return err
 		}

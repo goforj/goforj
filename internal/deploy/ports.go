@@ -303,7 +303,7 @@ func (d selectedDeployment) startBundle(ctx context.Context, activate func() err
 		// The source controller already holds the lock through this child process.
 		return activate()
 	}
-	unlock, err := lockDeploymentHost(ctx, nil, d.Project)
+	unlock, err := lockDeploymentHost(ctx, nil, d.Project, lockBundle)
 	if err != nil {
 		return err
 	}

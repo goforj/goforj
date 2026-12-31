@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
@@ -107,7 +108,11 @@ func (s Store) runHelper(ctx context.Context, readonly bool, input io.Reader, ou
 		cmd := compose.Docker(ctx, s.Args, append(command, args...)...)
 		cmd.Stdin, cmd.Stdout = input, output
 		if err := cmd.Run(); err != nil {
-			return errors.New("read deployment state helper failed; check Docker access, data integrity, and pinned Alpine image availability")
+			var exit *exec.ExitError
+			if errors.As(err, &exit) && exit.ExitCode() == 125 {
+				return fmt.Errorf("read deployment state helper failed; check Docker access and helper startup. If the pinned helper image is unavailable, prefetch it with docker pull %s using the same Docker target, then retry; fetching a missing image requires registry access", helperImage)
+			}
+			return errors.New("read deployment state helper failed; check Docker access and data integrity")
 		}
 		return nil
 	}

@@ -140,7 +140,7 @@ func serviceControlManifest(manifest []byte, migrations []string) (string, error
 func (h *hostDeployment) mutate(ctx context.Context, d selectedDeployment, app string, argv []string, out io.Writer) (runErr error) {
 	ctx, stop := deploymentSignals(ctx)
 	defer stop()
-	unlock, err := h.lock(ctx)
+	unlock, err := h.lock(ctx, lockRuntime)
 	if err != nil {
 		return err
 	}

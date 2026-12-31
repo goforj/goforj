@@ -210,11 +210,11 @@ func (h *hostDeployment) prepareWork(env, override []byte, files overrideFiles) 
 
 // lock repeats destination verification under the existing per-Project lock.
 // Another checkout can finish a deployment while this client is compiling.
-func (h *hostDeployment) lock(ctx context.Context) (func() error, error) {
+func (h *hostDeployment) lock(ctx context.Context, operation lockOperation) (func() error, error) {
 	if _, err := (deploymentTarget{Project: h.project, Host: h.shared.Host}).verifiedDocker(ctx, deploymentRelease{Project: h.project, Daemon: h.engine.id}); err != nil {
 		return nil, err
 	}
-	unlock, err := lockDeploymentHost(ctx, h.engine.args, h.project)
+	unlock, err := lockDeploymentHost(ctx, h.engine.args, h.project, operation)
 	if err != nil {
 		return nil, err
 	}

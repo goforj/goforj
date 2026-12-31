@@ -100,7 +100,7 @@ func TestDeploymentHostLock(t *testing.T) {
 [ "$4" != "$FAIL" ] || exit 11
 case "$4" in
 create)
-  if [ ! -e "$7" ]; then echo "${6#*=}" > "$7"; fi
+  if [ ! -e "$9" ]; then echo "${6#*=}" > "$9"; fi
   [ "$FAIL" != lost-create ] || exit 11
   ;;
 inspect)
@@ -127,7 +127,7 @@ esac`
 						t.Fatal(err)
 					}
 				}
-				if _, err := lockDeploymentHost(t.Context(), args, project); err == nil || !strings.Contains(err.Error(), operation) {
+				if _, err := lockDeploymentHost(t.Context(), args, project, lockDeploy); err == nil || !strings.Contains(err.Error(), operation) {
 					t.Fatalf("accepted an unverified lock: %v", err)
 				}
 				body, err := os.ReadFile(name)
@@ -145,7 +145,7 @@ esac`
 			t.Setenv("FAIL", fail)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			unlock, err := lockDeploymentHost(ctx, args, fail)
+			unlock, err := lockDeploymentHost(ctx, args, fail, lockDeploy)
 			if fail == "create" || fail == "inspect" {
 				if err == nil || !strings.Contains(err.Error(), fail) {
 					t.Fatalf("expected %s error, got %v", fail, err)
@@ -155,7 +155,7 @@ esac`
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := lockDeploymentHost(ctx, args, fail); err == nil || !strings.Contains(err.Error(), "held") {
+			if _, err := lockDeploymentHost(ctx, args, fail, lockDeploy); err == nil || !strings.Contains(err.Error(), "held") {
 				t.Fatalf("second client: %v", err)
 			}
 			path := "forj-deploy-lock-" + fail
@@ -175,5 +175,115 @@ esac`
 				t.Fatalf("expected retained volume: %v, %v", err, statErr)
 			}
 		})
+	}
+}
+
+// TestDeploymentLockDiagnostics preserves foreign locks while showing only safe metadata.
+func TestDeploymentLockDiagnostics(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	for _, test := range []struct{ name, metadata, operation, created string }{
+		{"current", "|rollback|2026-12-30T14:12:15Z", "rollback", "2026-12-30T14:12:15Z"},
+		{"legacy", "|<no value>|2026-12-30T14:12:15Z", "unknown", "2026-12-30T14:12:15Z"},
+		{"legacy response", "", "unknown", "unknown"},
+		{"untrusted", "|SECRET_ARGUMENT|SECRET_TIMESTAMP", "unknown", "unknown"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("PATH", dir)
+			t.Setenv("LOCK_TEST_METADATA", test.metadata)
+			script := `#!/bin/sh
+set -eu
+printf '%s\n' "$1 $2" >> calls
+case "$1 $2" in
+ 'volume create')
+  test "$3" = --label
+  case "$4" in dev.goforj.deploy.owner=*) ;; *) exit 1;; esac
+  test "$5" = --label
+  test "$6" = dev.goforj.deploy.operation=deploy
+  test "$7" = forj-deploy-lock-shop
+  ;;
+ 'volume inspect') printf 'foreign-owner%s\n' "$LOCK_TEST_METADATA" ;;
+ *) exit 1 ;;
+esac
+`
+			if err := os.WriteFile("docker", []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			_, err := lockDeploymentHost(t.Context(), nil, "shop", lockDeploy)
+			if err == nil {
+				t.Fatal("accepted foreign lock")
+			}
+			for _, want := range []string{"operation: " + test.operation, "created: " + test.created, "docker volume inspect forj-deploy-lock-shop", "owning operation has stopped", "docker volume rm forj-deploy-lock-shop", "lock age alone"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("missing %q in %v", want, err)
+				}
+			}
+			if strings.Contains(err.Error(), "SECRET") || strings.Contains(err.Error(), "foreign-owner") {
+				t.Fatalf("exposed arbitrary lock metadata: %v", err)
+			}
+			calls, readErr := os.ReadFile("calls")
+			if readErr != nil || string(calls) != "volume create\nvolume inspect\n" {
+				t.Fatalf("foreign lock caused extra calls or removal: %s, %v", calls, readErr)
+			}
+		})
+	}
+}
+
+// TestLockOperationNames prevents arbitrary caller input from becoming Docker metadata.
+func TestLockOperationNames(t *testing.T) {
+	for _, operation := range []lockOperation{lockDeploy, lockRollback, lockUnroute, lockRuntime, lockBundle} {
+		if got := operation.safeName(); got != string(operation) {
+			t.Errorf("operation %q became %q", operation, got)
+		}
+	}
+	for _, operation := range []lockOperation{"", "--secret=private", "a\nb"} {
+		if got := operation.safeName(); got != "unknown" {
+			t.Errorf("unsafe operation became %q", got)
+		}
+	}
+}
+
+// TestDeploymentLockMetadata keeps acquisition and release at two Docker calls each.
+func TestDeploymentLockMetadata(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	script := `#!/bin/sh
+set -eu
+printf '%s\n' "$1 $2" >> calls
+case "$1 $2" in
+ 'volume create')
+  printf '%s|%s|2026-12-30T14:12:15Z\n' "${4#*=}" "${6#*=}" > owner ;;
+ 'volume inspect') /bin/cat owner ;;
+ 'volume rm') /bin/rm owner ;;
+ *) exit 1 ;;
+esac
+`
+	if err := os.WriteFile("docker", []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := lockDeploymentHost(t.Context(), nil, "shop", lockRollback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := os.ReadFile("owner")
+	if err != nil || !strings.HasSuffix(string(metadata), "|rollback|2026-12-30T14:12:15Z\n") {
+		t.Fatalf("missing operation metadata: %s, %v", metadata, err)
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("owner"); !os.IsNotExist(err) {
+		t.Fatalf("retained owned lock: %v", err)
+	}
+	calls, err := os.ReadFile("calls")
+	if err != nil || string(calls) != "volume create\nvolume inspect\nvolume inspect\nvolume rm\n" {
+		t.Fatalf("unexpected happy-path round trips: %s, %v", calls, err)
 	}
 }

@@ -474,7 +474,7 @@ func TestInterruptedMigration(t *testing.T) {
 	}
 	for _, state := range []string{"running", "restarting", "paused"} {
 		t.Setenv("FORJ_TEST_SERVICES", `{"service":"migrate_app","state":"`+state+`"}`)
-		unlock, err := h.lock(ctx)
+		unlock, err := h.lock(ctx, lockDeploy)
 		if err == nil || !strings.Contains(err.Error(), "migration migrate_app") || unlock != nil {
 			t.Fatalf("managed deployment accepted %s migration: %v", state, err)
 		}
@@ -489,13 +489,13 @@ func TestInterruptedMigration(t *testing.T) {
 		t.Fatal("Compose changed a service during migration")
 	}
 	t.Setenv("FORJ_TEST_INSPECT_FAIL", "yes")
-	if _, err := h.lock(ctx); err == nil || !strings.Contains(err.Error(), "proxy ps") {
+	if _, err := h.lock(ctx, lockDeploy); err == nil || !strings.Contains(err.Error(), "proxy ps") {
 		t.Fatalf("accepted an unverified migration: %v", err)
 	}
 	t.Setenv("FORJ_TEST_INSPECT_FAIL", "")
 	t.Setenv("FORJ_TEST_SERVICES", `{"service":"migrate_app","state":"exited"}
 {"service":"migrate_unrelated","state":"running"}`)
-	unlock, err := h.lock(ctx)
+	unlock, err := h.lock(ctx, lockDeploy)
 	if err != nil {
 		t.Fatalf("retry after completion: %v", err)
 	}
@@ -504,7 +504,7 @@ func TestInterruptedMigration(t *testing.T) {
 	}
 	h.record.Pending.Release.Binding = "bad: ["
 	writeFakeHost(t, h)
-	if _, err := h.lock(ctx); err == nil || !strings.Contains(err.Error(), "pending migration") {
+	if _, err := h.lock(ctx, lockDeploy); err == nil || !strings.Contains(err.Error(), "pending migration") {
 		t.Fatalf("accepted an unreadable pending binding: %v", err)
 	}
 	if _, err := os.Stat("owner"); !os.IsNotExist(err) {
@@ -530,7 +530,7 @@ func TestHostRuntimeRejectsConcurrentUpdates(t *testing.T) {
 				t.Fatal("stale client restored production inputs")
 			}
 			// A fresh reader must acquire the lock after the rejected client exits.
-			unlock, err := h.lock(ctx)
+			unlock, err := h.lock(ctx, lockDeploy)
 			if err != nil {
 				t.Fatalf("rejected client stranded its host lock: %v", err)
 			}
@@ -551,7 +551,7 @@ func TestHostLockRejectsDaemonSwap(t *testing.T) {
 	h := liveHostFixture(t)
 	t.Setenv("FORJ_FAKE_DAEMON", "other")
 	ctx := compose.WithDockerContext(t.Context(), "fixture")
-	unlock, err := h.lock(ctx)
+	unlock, err := h.lock(ctx, lockDeploy)
 	if unlock != nil || err == nil || !strings.Contains(err.Error(), "daemon") {
 		t.Fatalf("accepted changed daemon: %v", err)
 	}
@@ -780,7 +780,7 @@ func TestHostLockReleasesAfterUnreadableRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := compose.WithDockerContext(t.Context(), "fixture")
-	unlock, err := h.lock(ctx)
+	unlock, err := h.lock(ctx, lockDeploy)
 	if unlock != nil || err == nil {
 		t.Fatalf("accepted unreadable record: %v", err)
 	}
@@ -788,7 +788,7 @@ func TestHostLockReleasesAfterUnreadableRecord(t *testing.T) {
 		t.Fatalf("unreadable record stranded host lock: %v", err)
 	}
 	writeFakeHost(t, h)
-	unlock, err = h.lock(ctx)
+	unlock, err = h.lock(ctx, lockDeploy)
 	if err != nil {
 		t.Fatalf("could not retry after restoring host record: %v", err)
 	}

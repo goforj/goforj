@@ -699,3 +699,59 @@ esac
 		t.Fatal("batch upload lost lock signal", err)
 	}
 }
+
+// TestReadHelperStartupFailure keeps reads blocked and gives conditional prefetch guidance.
+func TestReadHelperStartupFailure(t *testing.T) {
+	for _, test := range []struct {
+		name, code string
+		prefetch   bool
+	}{
+		{"missing image with offline registry", "125", true},
+		{"daemon access failure", "125", true},
+		{"state integrity failure", "1", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			log := filepath.Join(dir, "calls")
+			t.Setenv("HOSTSTATE_TEST_CALLS", log)
+			t.Setenv("HOSTSTATE_TEST_EXIT", test.code)
+			t.Setenv("HOSTSTATE_TEST_IMAGE", helperImage)
+			script := `#!/bin/sh
+set -eu
+printf '%s\n' "$1 $2" >> "$HOSTSTATE_TEST_CALLS"
+test "$1 $2" = '--context fixture' || exit 99
+shift 2
+case "$1 $2" in
+ 'volume ls') printf 'forj-deploy-state-test|1|test\n' ;;
+ 'run --rm')
+  case "$*" in *--pull=missing*',readonly '*"$HOSTSTATE_TEST_IMAGE"*) ;; *) exit 99;; esac
+  printf 'SECRET_DOCKER_ERROR' >&2
+  exit "$HOSTSTATE_TEST_EXIT"
+  ;;
+ *) exit 99 ;;
+esac
+`
+			if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir)
+			data, err := (Store{Project: "test", Args: []string{"--context", "fixture"}}).Load(t.Context())
+			if err == nil || data != nil {
+				t.Fatalf("read failure exposed data or succeeded: %q, %v", data, err)
+			}
+			if strings.Contains(err.Error(), "SECRET") {
+				t.Fatalf("read failure exposed raw Docker output: %v", err)
+			}
+			if got := strings.Contains(err.Error(), "docker pull "+helperImage); got != test.prefetch {
+				t.Fatalf("unexpected prefetch guidance: %v", err)
+			}
+			if test.prefetch && (!strings.Contains(err.Error(), "If the pinned helper image is unavailable") || !strings.Contains(err.Error(), "same Docker target")) {
+				t.Fatalf("startup failure misdiagnosed or missing target: %v", err)
+			}
+			calls, readErr := os.ReadFile(log)
+			if readErr != nil || string(calls) != "--context fixture\n--context fixture\n" {
+				t.Fatalf("failed read performed extra operations: %s, %v", calls, readErr)
+			}
+		})
+	}
+}
