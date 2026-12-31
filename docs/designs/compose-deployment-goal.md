@@ -21,7 +21,12 @@ On the Linux amd64 SSH node, a later run confirmed that `--host` can start a new
 
 | Requirement | Commits | Reproducible check |
 | --- | --- | --- |
-| Everyday commands | `8720d77d`, `73db9a2e`, `5d8e6c71` | [Scope tests](../../internal/deploy/scope_test.go) check command ownership. [Inspection tests](../../internal/deploy/inspection_cost_test.go) count four Docker calls for `ps` and `logs`, including daemon and volume checks. |
+| Release activation | `c4df7e9b`, `7171c166`, `d6f04102` | [Activation tests](../../internal/deploy/activation_test.go) check the selected host and settings, repeated migrations, unchanged images and bounded error output. |
+| Interrupted changes | `c0405341`, `5ef2a329`, `8bda3517` | [Lock tests](../../internal/deploy/lock_test.go) block a second writer. [Handoff tests](../../internal/deploy/handoff_test.go) keep the replacement serving. [Route tests](../../internal/deploy/route_test.go) verify the saved listener. |
+| Rollback readiness | `e438c3ce`, `9011a97c` | [Status tests](../../internal/deploy/status_artifacts_test.go) check retained images and require saved binaries only for missing builds. |
+| Large settings over SSH | `3de49292` | [Transfer tests](../../internal/deploy/hoststate/store_test.go) verify bounded responses, checksums, short streams and compression. |
+| Shared repositories | `36515362`, `5b63121d`, `5fc0b14f` | [Workflow tests](../../internal/deploy/ci_projects_test.go) isolate nested Projects. [Registration tests](../../internal/deploy/targets/locking_test.go) simulate a crash. [Database tests](../../internal/deploy/database_guidance_test.go) check first-deploy hints. |
+| Everyday commands | `978e789f`, `8720d77d`, `73db9a2e`, `5d8e6c71` | [Scope tests](../../internal/deploy/scope_test.go) check command ownership. [Inspection tests](../../internal/deploy/inspection_cost_test.go) count four Docker calls for `ps` and `logs`, including daemon and volume checks. |
 | Verified rollback and HTTPS | `1520f7fd`, `8e1081aa`, `5ff75dd7` | [Image tests](../../internal/deploy/rollback_images_test.go) distinguish reuse, repair and rebuild. The [traffic jobs](../../.github/workflows/test.yml) run HTTPS, SQLite and TCP/UDP fixtures on separate runners. |
 | Delivery recovery and lock ownership | `a1f5c13e`, `ac56dc97` | [Queue tests](../../internal/deploy/queue_test.go) exercise concurrent delivery, sync failures and recovery. [Lock tests](../../internal/deploy/lock_test.go) check safe GitHub run IDs and preserve locks owned by other operations. |
 | Bundle ownership and recovery | `24570c0a` | [Bundle tests](../../internal/deploy/portable_app_test.go) reject all independent writers on a managed Project. [Status tests](../../internal/deploy/status_test.go) check the recommended command against surviving services. [App execution tests](../../internal/deploy/app_exec_test.go) distinguish unsupported custom images from unconfirmed writes. |
@@ -50,6 +55,10 @@ On the Linux amd64 SSH node, a later run confirmed that `--host` can start a new
 | Operational feedback | `4e01a3a8`, `773dcfd0`, `a91a0509` | [Backup tests](../../internal/backupcli/commands_test.go) check the checkout cue and script output. [Generated instructions](../../internal/forj/new_project_summary_test.go) cover build prerequisites. [Lock tests](../../internal/deploy/lock_test.go) check operation and creation metadata. |
 
 ## Lab observations
+
+- **Repeat deployments and recovery, December 31, 2026 UTC.** On an isolated Linux arm64 Docker engine, the same deployment from another checkout kept the healthy container. Two Projects each served 1,168 verified HTTPS responses during updates and interrupted rollback retries with a private test issuer. The TCP and UDP test checked container identity, collisions and port withdrawal.
+- **First external database.** The [PostgreSQL example](../context/compose-deployment.md#connect-an-existing-database) used the hidden password prompt and an isolated PostgreSQL 16 container. The first deployment created the schema. A second deployment reused the settings, and `deploy:settings` exported the original bytes.
+- **Large settings.** Run `TestDockerStateTransfer` with Docker enabled as shown below. The synthetic active and pending records held 22,370,121 bytes. An SSH read transferred 963,286 bytes with compression and 22,370,203 bytes without it. Both responses restored identical data.
 
 - **Host replacement, December 31, 2026 UTC.** On Linux amd64 over SSH, a generated SQLite App rejected rollback after a code-only update. Deploying an earlier compatible revision preserved a known row. We changed one setting and copied the stopped App's data to a separate Linux arm64 daemon. The old selection failed closed. We verified a private first deployment, byte-identical settings, a Compose override and its referenced file, the known row and an App data file. A later migration failure left the prior release serving with `pending.operation` set to `deploy`. Each Project returned 749 verified HTTPS responses during the traffic check with GoForj Ingress v0.3.0 and a private ACME issuer. The second Project kept its container when the first withdrew HTTPS.
 - **Fresh checkout, December 31, 2026 UTC (`3bd91e31`).** On the Linux amd64 SSH host, CI updated Shop from `87dd6b059531` to `582f4586a5d9`. After both checkouts were deleted, the operator detected and repaired the wrong image, then restored `87dd6b059531`. Ledger kept its original container. The signed webhook and a separate CI rollback also passed.
@@ -90,6 +99,7 @@ go test -tags=integration ./internal/forj -run '^TestSearchResourceFullCompositi
 
 # The following two checks use the current Docker daemon.
 GOFORJ_HOSTSTATE_DOCKER=1 go test -race ./internal/deploy/hoststate -count=1 -timeout=5m
+GOFORJ_HOSTSTATE_DOCKER=1 go test ./internal/deploy/hoststate -run '^TestDockerStateTransfer$' -v -count=1
 go test -race -tags 'integration docker' ./internal/deploy -run '^TestManagedDatabaseVolumes$' -count=1 -timeout=6m
 
 # These scripts use the disposable SSH host.

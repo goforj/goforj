@@ -8,6 +8,8 @@ GoForj generates production Compose services from the Apps and components in `.g
 
 ## Deploy a Project
 
+If the App needs an existing database, [prepare its connection settings](#connect-an-existing-database) first.
+
 Run `forj deploy` from the Project root. The first interactive deployment asks where to run the Project and how to expose its default HTTP App. On a new SSH host, GoForj checks for Docker and Compose and offers to install missing packages. On subsequent deploys, confirm the full Compose project name when prompted.
 
 ```sh
@@ -172,9 +174,33 @@ The output directory must be new. It contains plaintext credentials, the saved C
 
 To use a different database in production, set `DB_DRIVER` to `sqlite`, `postgres` or `mysql` in the production settings. The App and its migration use the same driver. For example, to develop with SQLite and deploy with PostgreSQL, include `postgres` in the Project's `DB_SUPPORTED_DRIVERS`, run `forj generate --db` and set `DB_DRIVER=postgres` in the production file. For `--revision` builds, commit the supported driver list in `.env.example`. GoForj checks the drivers available in that revision. Switching drivers does not transfer data.
 
-If the Project declares a database as external, supply its connection settings before the first deploy. A Project created with `database_postgres` and no `docker` component uses an external database by default.
+### Connect an existing database
 
-For an existing PostgreSQL or MariaDB instance, also supply `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`. Use an address reachable from the container. GoForj omits the managed database service for that connection. For a named App, prefix its connection settings, including any driver override. For example, `admin` uses `ADMIN_DB_DRIVER`, `ADMIN_DB_HOST`, `ADMIN_DB_PORT`, `ADMIN_DB_DATABASE`, `ADMIN_DB_USERNAME` and `ADMIN_DB_PASSWORD`. This keeps its migrations separate from the default App's database.
+A Project with `database_postgres` and no `docker` component expects an external database. For a **first deploy**, create a private settings file outside Git. Use an address the App container can reach. Replace the host, database and username below.
+
+```sh
+settings=$(mktemp -d "$HOME/shop-settings.XXXXXXXX")
+cat > "$settings/.env.example" <<'ENV'
+APP_KEY=
+APP_DIAG_TOKEN=
+API_JWT_SECRET_KEY=
+DB_HOST=db.example.com
+DB_PORT=5432
+DB_DATABASE=shop
+DB_USERNAME=shop
+DB_PASSWORD=
+ENV
+(cd "$settings" && forj env:init && forj env:set DB_PASSWORD)
+```
+
+`env:init` creates fresh App secrets. Enter the database password at the hidden prompt. Add any other settings the App requires to `$settings/.env`. For a named App such as `admin`, use `ADMIN_DB_HOST`, `ADMIN_DB_PORT`, `ADMIN_DB_DATABASE`, `ADMIN_DB_USERNAME` and `ADMIN_DB_PASSWORD`. Prefix `DB_DRIVER` too if you override it. For MariaDB, use the `mysql` driver and the server's port, usually `3306`.
+
+```sh
+forj deploy --host deploy@shop.example.com --env-file "$settings/.env" --dry-run
+forj deploy --host deploy@shop.example.com --env-file "$settings/.env"
+```
+
+GoForj skips the managed database for this connection. Later deploys reuse the host settings. To change an existing deployment, export its current settings before using `--env-file` again.
 
 ### Choose a recovery path
 
@@ -213,6 +239,8 @@ Correct the failure and run `forj deploy --target production`. GoForj reruns the
 If deployment or rollback stops during HTTPS handoff, do not remove either App container. Run status and follow its retry command against the same target. GoForj keeps a temporary App available until it can verify readiness and route state. If rollback has completed and status reports only a stopped temporary container for removal, remove only that named container as directed.
 
 An App command such as `forj migrate` can finish in the container after your terminal disconnects. Check its result before retrying. GoForj waits up to 30 seconds for the container to confirm that the command exited. If it cannot confirm the exit, the error names the container and the lock that GoForj kept.
+
+If Compose disconnects during a change, Docker may still be working. When GoForj keeps the lock, run `forj use production ps -a` and check the containers on the target host. Wait for Docker to finish before clearing the lock or retrying.
 
 Lock errors show the operation, creation time and GitHub Actions run ID when available. Check the run before removing a CI lock. Age alone cannot establish that a lock is stale. On the target host, run `docker top <container-id> -eo pid,comm`. Check with other operators and CI before removing a stale `forj-deploy-lock-<compose-project>` volume. Verify that no command or deployment is active and check the lock's `dev.goforj.deploy.owner` label. Keep the deployment state and App data volumes.
 
@@ -272,13 +300,15 @@ If a workflow named `CI` runs on pushes to `main`, deploy production after it su
 forj deploy:ci --target production
 ```
 
-GoForj checks the build workflow's push branch filters. Review and commit `deploy.yaml` and the generated workflow. Production uses `.github/workflows/forj-deploy.yml`. Each other target gets a separate file. For example, to deploy staging after `Tests` succeeds on a push to `staging`, run the following command.
+GoForj checks the build workflow's push branch filters. Review and commit `deploy.yaml` and the generated workflow. At the repository root, production uses `.github/workflows/forj-deploy.yml`. Each other target gets a separate file. For example, to deploy staging after `Tests` succeeds on a push to `staging`, run the following command.
 
 ```sh
 forj deploy:ci --target staging --workflow Tests --branch staging
 ```
 
-Staging now has its own `.github/workflows/forj-deploy-staging.yml` and production stays enabled. For a new workflow, `--on push` deploys without waiting for a build and `--on release` deploys published releases.
+Staging now has its own `.github/workflows/forj-deploy-staging.yml` and production stays enabled. A nested Project gets its own workflow and concurrency group per target. For example, deploying `services/shop` to production creates `.github/workflows/forj-deploy.services.shop.production.yml`.
+
+For a new workflow, `--on push` deploys without waiting for a build and `--on release` deploys published releases.
 
 To switch triggers, run `forj deploy:ci` with the same target and the new trigger. Follow the CLI's backup instructions for that target, rerun the command, then reapply your customizations and review the diff before committing. Regeneration updates the event, job condition and checked-out revision together.
 
@@ -320,12 +350,16 @@ WorkingDirectory=/srv/shop
 EnvironmentFile=/etc/forj/shop-webhook.env
 Environment=PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/local/bin/forj deploy:listen owner/shop --target production
+KillMode=mixed
+TimeoutStopSec=6min
 Restart=on-failure
 RestartSec=10
 
 [Install]
 WantedBy=multi-user.target
 ```
+
+On shutdown, `KillMode=mixed` signals the listener first. The six-minute grace period gives GoForj time to finish cleanup. If the result of a change is still unknown, GoForj keeps the lock for inspection.
 
 Enable the service, restart it while idle and check that the listener rejects an unsigned request with HTTP `401`. If startup fails, read `sudo journalctl -u shop-deploy -n 30`.
 
