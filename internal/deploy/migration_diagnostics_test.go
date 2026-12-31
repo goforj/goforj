@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,7 +10,62 @@ import (
 	"testing"
 
 	"goforj.dev/internal/compose"
+	"goforj.dev/internal/deploy/targets"
 )
+
+// TestCustomMigrationFailureTarget keeps one-shot diagnostics on the requested binding despite another saved target.
+func TestCustomMigrationFailureTarget(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	const fixture = `#!/bin/sh
+printf '%s\n' "$*" >> calls
+case "$*" in
+ *"config --services") printf 'api\nmigrate_app\n' ;;
+ *" build"|*"up --detach --no-build --force-recreate migrate_app") ;;
+ *"ps --all --quiet migrate_app") echo container ;;
+ "wait container") echo 39 ;;
+ *) exit 97 ;;
+esac
+`
+	for _, tc := range []struct{ name, ci, parent string }{
+		{name: "one-shot"},
+		{name: "CI one-shot", ci: "true"},
+		{name: "child override", parent: strconv.Itoa(os.Getppid())},
+		{name: "CI child override", ci: "true", parent: strconv.Itoa(os.Getppid())},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Chdir(root)
+			t.Setenv("PATH", root)
+			t.Setenv("FORJ_CONFIG_DIR", filepath.Join(root, "config"))
+			t.Setenv("DOCKER_CONTEXT", "fixture")
+			t.Setenv("CI", tc.ci)
+			t.Setenv(deploymentParent, tc.parent)
+			t.Setenv(migrationTarget, "production")
+			if err := targets.Select(targets.Selection{Name: "production", Project: "shop-production", Context: "other", Daemon: "other"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir("deploy", 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile("deploy/stage.yml", []byte(deploymentFixture+"migrations: [migrate_app]\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile("docker", []byte(fixture), 0700); err != nil {
+				t.Fatal(err)
+			}
+			cmd, handled, err := Dispatch([]string{"use", "stage", "--no-interaction", "deploy"}, io.Discard)
+			if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "exit status 39. Check forj use stage logs --tail 30 migrate_app") {
+				t.Fatalf("one-shot migration lost its selected target: cmd=%v, handled=%v, error=%v", cmd, handled, err)
+			}
+			calls, readErr := os.ReadFile("calls")
+			if readErr != nil || strings.Contains(string(calls), "logs --tail") {
+				t.Fatalf("migration fetched App logs automatically: %q, %v", calls, readErr)
+			}
+		})
+	}
+}
 
 // TestMigrationDiagnosticsPrivacy keeps App output out of unattended failures while preserving explicit log access.
 func TestMigrationDiagnosticsPrivacy(t *testing.T) {

@@ -27,6 +27,7 @@ type composeDeployment struct {
 	generated     bool
 	withdrawPorts bool
 	inputs        compose.Inputs
+	logsTarget    string
 	savedManifest string
 }
 
@@ -223,6 +224,7 @@ func (d selectedDeployment) preflight(out io.Writer, label string) (bool, error)
 
 // dispatch runs portable bundles and operator-owned Compose bindings.
 func (d selectedDeployment) dispatch(ctx context.Context, out io.Writer, pinned *deploymentRelease, approve func(string, []string) error) (*exec.Cmd, error) {
+	d.logsTarget = d.target
 	if handled, err := d.preflight(out, deploymentDockerChoice(ctx, d.Host)); handled {
 		return nil, err
 	}
@@ -536,13 +538,13 @@ func (d composeDeployment) lifecycle(ctx context.Context, base, args []string) (
 
 // migrateBeforeReplace uses the same migration order for a portable bundle and a routed update.
 func (d composeDeployment) migrateBeforeReplace(ctx context.Context, base, enabled []string) (*exec.Cmd, error) {
-	prefix := "forj"
-	if os.Getenv(deploymentParent) == strconv.Itoa(os.Getppid()) {
-		prefix = runtimePrefix(os.Getenv(migrationTarget))
+	target := d.logsTarget
+	if target == "" && os.Getenv(deploymentParent) == strconv.Itoa(os.Getppid()) {
+		target = os.Getenv(migrationTarget)
 	}
 	plan := compose.MigrationPlan{
 		Inputs:      d.inputs,
-		LogsCommand: prefix + " logs",
+		LogsCommand: runtimePrefix(target) + " logs",
 		Compose:     func(args ...string) *exec.Cmd { return d.docker(ctx, append(base, args...)...) },
 		Docker:      func(args ...string) *exec.Cmd { return d.docker(ctx, args...) },
 		Run: func(cmd *exec.Cmd) error {
