@@ -174,7 +174,7 @@ func (s *deploymentStack) externalDatabase(name string, requirement descriptor.S
 		return false, nil
 	}
 	if strings.TrimSpace(host) == "" {
-		return false, fmt.Errorf("set %s in the production settings for the external %s database", hostKey, requirement.Driver)
+		return false, fmt.Errorf("set %s in the production settings for the external %s database. %s", hostKey, requirement.Driver, externalDatabaseSettingsGuidance(name))
 	}
 	env := s.Services[name]["environment"].(map[string]string)
 	env["DB_DRIVER"] = requirement.Driver
@@ -182,17 +182,26 @@ func (s *deploymentStack) externalDatabase(name string, requirement descriptor.S
 		source := databaseKey(name, key)
 		value := values[source]
 		if strings.TrimSpace(value) == "" {
-			return false, fmt.Errorf("set %s in the production settings for App %s", source, name)
+			return false, fmt.Errorf("set %s in the production settings for App %s. %s", source, name, externalDatabaseSettingsGuidance(name))
 		}
 		env[key] = compose.FileValue(source)
 		if key == "DB_PORT" {
 			if port, err := strconv.ParseUint(value, 10, 16); err != nil || port == 0 {
-				return false, fmt.Errorf("expected %s between 1 and 65535 in the production settings", source)
+				return false, fmt.Errorf("expected %s between 1 and 65535 in the production settings. %s", source, externalDatabaseSettingsGuidance(name))
 			}
 		}
 	}
 	pinAppDatabase(name, env)
 	return true, nil
+}
+
+// externalDatabaseSettingsGuidance makes initial connection inputs discoverable without replacing live settings with a partial file.
+func externalDatabaseSettingsGuidance(name string) string {
+	keys := []string{"DB_HOST", "DB_PORT", "DB_DATABASE", "DB_USERNAME", "DB_PASSWORD"}
+	for i, key := range keys {
+		keys[i] = databaseKey(name, key)
+	}
+	return fmt.Sprintf("Include %s and the App secrets in one private file outside Git.\nFirst deploy    forj deploy --env-file PATH\nExisting host   Export with forj deploy:settings --out DIR, edit DIR/.env and redeploy with --env-file DIR/.env. Use the same --target", strings.Join(keys, ", "))
 }
 
 // databaseService reuses the catalog's image and health policy without its development port bindings.
