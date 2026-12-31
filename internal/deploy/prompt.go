@@ -18,8 +18,8 @@ import (
 )
 
 // firstRun keeps saved destinations, explicit flags and automation deterministic.
-func (c *Cmd) firstRun(target deploymentTarget) bool {
-	return target == (deploymentTarget{}) && !c.DryRun && !c.NoInteraction && !c.JSON && c.Revision == "" &&
+func (c *Cmd) firstRun(configured bool) bool {
+	return !configured && !c.DryRun && !c.NoInteraction && !c.JSON && c.Revision == "" &&
 		c.Host == "" && c.Domain == "" && c.Ingress == "" && len(c.Publish) == 0 && !c.Provision && !c.GrantDockerAccess
 }
 

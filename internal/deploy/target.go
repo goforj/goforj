@@ -11,6 +11,15 @@ import (
 	"goforj.dev/internal/provision"
 )
 
+// deploymentTarget combines the active release's routing with its verified Docker destination.
+type deploymentTarget struct {
+	Publish string
+	Ingress string
+	Project string
+	Host    string
+	Domain  string
+}
+
 // resolveTarget requires explicit approval for installation before reading a saved SSH destination.
 func (c *Cmd) resolveTarget(target deploymentTarget) error {
 	if len(c.Publish) == 0 && target.Publish != "" {

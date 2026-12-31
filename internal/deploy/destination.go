@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -25,6 +26,8 @@ type destination struct {
 	selected   targets.Selection
 	configured bool
 }
+
+var deploymentSeparators = regexp.MustCompile("[^a-z0-9]+")
 
 // composeProject keeps four inputs consistent: the lock, volume, route and Compose stack.
 func composeProject(projectName, target string) (string, error) {

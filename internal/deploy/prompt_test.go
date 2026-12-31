@@ -50,13 +50,12 @@ func TestDeploymentTerminal(t *testing.T) {
 
 // TestDeploymentPromptSelection protects unattended deployments and saved local selections.
 func TestDeploymentPromptSelection(t *testing.T) {
-	empty := deploymentTarget{}
 	cmd := Cmd{}
-	if !cmd.firstRun(empty) || cmd.firstRun(deploymentTarget{Project: "local"}) || cmd.firstRun(deploymentTarget{Host: "remote"}) {
+	if !cmd.firstRun(false) || cmd.firstRun(true) {
 		t.Fatal("unexpected first deployment detection")
 	}
 	for _, c := range []Cmd{{DryRun: true}, {JSON: true}, {NoInteraction: true}, {Revision: "sha"}, {Host: "host"}, {Domain: "a.test"}, {Ingress: "external"}, {Provision: true}, {GrantDockerAccess: true}} {
-		if c.firstRun(empty) {
+		if c.firstRun(false) {
 			t.Fatalf("unexpected prompt for %+v", c)
 		}
 	}

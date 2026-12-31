@@ -345,7 +345,7 @@ func TestDeploymentSavedPorts(t *testing.T) {
 	if err := (&Cmd{Host: "ops@another", Publish: []string{"none"}}).resolveTarget(target); err != nil {
 		t.Fatal(err)
 	}
-	if (&Cmd{Publish: []string{"9000"}}).firstRun(deploymentTarget{}) {
+	if (&Cmd{Publish: []string{"9000"}}).firstRun(false) {
 		t.Fatal("explicit port requested an interactive deployment")
 	}
 	release := deploymentRelease{Daemon: "d", Project: target.Project, Apps: []string{"app"}, Manifest: deploymentHeader + "services: {forj-ports: {build: ./image-transport}}", Binding: deploymentHeader, Publish: target.Publish}
