@@ -318,8 +318,9 @@ func testRevisionSubmodule(t *testing.T, link string) {
 		t.Fatal(err)
 	}
 	child := filepath.Join(dependency, "codec")
-	writeOverrideInput(t, projectDir, "go.mod", "module example.com/shop\nreplace example.com/shared => \"./"+filepath.ToSlash(dependency)+"\"\n")
-	writeOverrideInput(t, link, "go.mod", "module example.com/shared\n")
+	writeOverrideInput(t, projectDir, "go.mod", "module example.com/shop\n\ngo 1.27.0\nrequire example.com/shared v0.0.0\nreplace example.com/shared => \"./"+filepath.ToSlash(dependency)+"\"\n")
+	writeOverrideInput(t, projectDir, "shop.go", "package shop\nimport _ \"example.com/shared/codec\"\n")
+	writeOverrideInput(t, link, "go.mod", "module example.com/shared\n\ngo 1.27.0\n")
 	initRepo := func(dir, link string) {
 		t.Helper()
 		git("init", "-q", dir)
@@ -351,6 +352,12 @@ func testRevisionSubmodule(t *testing.T, link string) {
 		}
 		if body, err := os.ReadFile(filepath.Join(dir, child, "codec.go")); err != nil || string(body) != "package codec\n" {
 			t.Errorf("missing pinned dependency: %s, %v", body, err)
+		}
+		cmd := exec.CommandContext(t.Context(), "go", "build", "-mod=readonly", "-buildvcs=false", ".")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("build staged dependency (preview=%t): %v: %s", preview, err, output)
 		}
 		for _, file := range []string{filepath.Join(child, ".env"), filepath.Join(child, ".git"), "../other/scratch.txt"} {
 			if _, err := os.Lstat(filepath.Join(dir, file)); !os.IsNotExist(err) {
