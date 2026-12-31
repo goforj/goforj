@@ -36,8 +36,9 @@ func (c *StatusCmd) Define(cmd *command.Command) {
   forj deploy:status --json
 
 The report combines live Docker state with the host's release history.
-In JSON, check service health even when the command succeeds. Read
-rollback_available and rollback_reason before attempting recovery.
+Check service health and pending.recovery even when the command succeeds.
+An unfinished first deploy returns JSON with live_state "unfinished" and
+a nonzero exit code. Check rollback_available before attempting recovery.
 Logs can contain private data and cannot be combined with --json.`)
 	cmd.Flag(&c.Target).Help("Deployment target in deploy.yaml")
 	cmd.Flag(&c.JSON).Help("Print the deployment status as JSON")
@@ -113,20 +114,16 @@ func (h *hostDeployment) pendingSummary(rollbackAvailable bool) *pendingStatus {
 	if p == nil {
 		return nil
 	}
-	operation := "deploy"
-	if p.Rollback {
-		operation = "rollback"
-	}
-	prefix := runtimePrefix(h.name)
-	recovery := fmt.Sprintf("Inspect services with %s ps -a and logs with %s logs --tail 30", prefix, prefix)
 	if !p.Rollback {
-		recovery = h.firstReleaseHint()
-	} else if rollbackAvailable {
+		return &pendingStatus{Release: p.Release.summary(), Operation: "deploy", Recovery: h.firstReleaseHint()}
+	}
+	recovery := h.inspectionHint()
+	if rollbackAvailable {
 		recovery += " before retrying " + deploymentCommand(h.name, "deploy:rollback")
 	} else {
-		recovery += ". Check rollback_reason before retrying recovery"
+		recovery += ". Review the rollback reason before making changes"
 	}
-	return &pendingStatus{Release: p.Release.summary(), Operation: operation, Recovery: recovery}
+	return &pendingStatus{Release: p.Release.summary(), Operation: "rollback", Recovery: recovery}
 }
 
 // summary excludes environment fingerprints and the full Compose descriptors from status.
@@ -138,10 +135,15 @@ func (r deploymentRelease) summary() releaseStatus {
 	return releaseStatus{ID: fmt.Sprintf("%x", digest[:6]), Revision: r.Revision, DeployedAt: r.DeployedAt}
 }
 
-// firstReleaseHint keeps inspection on the staged target, even when another one is selected.
-func (h *hostDeployment) firstReleaseHint() string {
+// inspectionHint keeps diagnostics on the staged target, even when another one is selected.
+func (h *hostDeployment) inspectionHint() string {
 	prefix := runtimePrefix(h.name)
-	return fmt.Sprintf("Inspect services with %s ps -a and logs with %s logs --tail 30 before retrying %s", prefix, prefix, deploymentCommand(h.name, "deploy"))
+	return fmt.Sprintf("Inspect services with %s ps -a and logs with %s logs --tail 30", prefix, prefix)
+}
+
+// firstReleaseHint also works before a completed release is available.
+func (h *hostDeployment) firstReleaseHint() string {
+	return h.inspectionHint() + " before retrying " + deploymentCommand(h.name, "deploy")
 }
 
 // Run checks daemon identity before comparing host-owned history with live services.
@@ -197,7 +199,9 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 	}
 	status.resolveAccess(target.Host, live)
 	if remote.record.pendingMigration() {
-		status.RollbackReason = "disabled while a deployment with migrations is unfinished"
+		status.RollbackReason = migrationRollbackReason + " The last deployment is unfinished."
+	} else if h.migrationsBlockRollback() {
+		status.RollbackReason = migrationRecovery(remote.name)
 	} else if status.Previous != nil {
 		if remote.record.Override == nil && (status.needsRouteRepair() || status.liveID != "" && status.liveID == h.Previous.ID) {
 			pending, err := h.Previous.pendingRollback(ctx, args, status.Upstream, status.liveID)
@@ -508,7 +512,7 @@ func (s deploymentStatus) rollbackReason(h deploymentHistory, target deploymentT
 		return err.Error()
 	}
 	if err := h.rollbackEligibility(target); err != nil {
-		return strings.TrimPrefix(err.Error(), "automatic rollback is ")
+		return err.Error()
 	}
 	return ""
 }
@@ -569,7 +573,7 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 		fmt.Fprintf(out, "Rollback %s  (finish the interrupted rollback)\n", deploymentCommand(s.Target, "deploy:rollback"))
 	} else if s.RollbackAvailable {
 		fmt.Fprintln(out, "Rollback", deploymentCommand(s.Target, "deploy:rollback"))
-	} else if s.Previous != nil && s.RollbackReason != "" {
+	} else if s.RollbackReason != "" {
 		fmt.Fprintln(out, "Rollback", s.RollbackReason)
 	}
 	s.printRecovery(out, apps)

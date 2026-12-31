@@ -288,6 +288,7 @@ type deploymentPreview struct {
 	Override          bool                            `json:"compose_override"`
 	Apps              map[string]deploymentPreviewApp `json:"apps"`
 	Migrations        []string                        `json:"migrations,omitempty"`
+	RollbackReason    string                          `json:"rollback_reason,omitempty"`
 }
 
 // deploymentPreviewApp describes planned exposure without predicting host-assigned ports.
@@ -382,6 +383,9 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 	for _, name := range p.apps {
 		report.Apps[name] = p.previewApp(name)
 	}
+	if len(report.Migrations) > 0 {
+		report.RollbackReason = migrationRollbackReason
+	}
 	if cmd.JSON {
 		return json.NewEncoder(out).Encode(report)
 	}
@@ -445,7 +449,7 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 		fmt.Fprintln(&b, "\n  Ports      Remove this Project's TCP and UDP proxy")
 	}
 	if len(report.Migrations) > 0 {
-		fmt.Fprintf(&b, "\n  Migrations %s before App replacement. Automatic rollback is disabled.\n", strings.Join(report.Migrations, ", "))
+		fmt.Fprintf(&b, "\n  Migrations %s before App replacement.\n             %s\n", strings.Join(report.Migrations, ", "), report.RollbackReason)
 	}
 	if p.override {
 		fmt.Fprintf(&b, "\n  Override   %s/compose.override.yaml may change these settings.\n", p.work.directory())

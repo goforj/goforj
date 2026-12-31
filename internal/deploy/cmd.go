@@ -377,7 +377,7 @@ func (c Cmd) apply(ctx context.Context, plan *deploymentPlan, h *hostDeployment)
 		return err
 	}
 	if len(stack.Migrations) > 0 {
-		deploymentProgress.Infof("Migrations run before App replacement. Keep schema changes compatible with the running release. Automatic rollback is disabled.")
+		deploymentProgress.Infof("Keep schema changes compatible with the running release. %s", migrationRollbackReason)
 	}
 	release.Revision = c.Revision
 	if err := h.stage(ctx, pendingRelease{Release: release, WithdrawPorts: slices.Equal(c.Publish, []string{"none"})}); err != nil {
@@ -423,6 +423,9 @@ func (c Cmd) report(ctx context.Context, plan *deploymentPlan, host *hostDeploym
 	}
 	report := deploymentReport{Revision: c.Revision, SchemaVersion: 1, Target: c.Target, Project: stack.Name, Environment: "production", Host: c.Host, Domain: stack.Domain, Architecture: engine.arch, Apps: stack.Roles}
 	report.Excluded = plan.excluded
+	if len(stack.Migrations) > 0 {
+		report.RollbackReason = migrationRollbackReason
+	}
 	report.Release = fmt.Sprintf("%.12s", stack.releaseID)
 	if len(stack.HTTPApps) == len(stack.Apps) && !plan.override {
 		deploymentProgress.Successf("Services ready · %s · release %s", stack.Name, report.Release)
@@ -576,22 +579,23 @@ func deploymentConsole() *console.Console {
 }
 
 type deploymentReport struct {
-	RouteState    string                         `json:"route_state,omitempty"`
-	Release       string                         `json:"release,omitempty"`
-	Proxy         string                         `json:"proxy,omitempty"`
-	Excluded      []string                       `json:"excluded,omitempty"`
-	Listeners     deploymentListeners            `json:"listeners,omitempty"`
-	Certificate   *deploymentCertificate         `json:"certificate,omitempty"`
-	Tunnel        string                         `json:"tunnel,omitempty"`
-	Revision      string                         `json:"revision,omitempty"`
-	SchemaVersion int                            `json:"schema_version"`
-	Target        string                         `json:"target,omitempty"`
-	Project       string                         `json:"project"`
-	Environment   string                         `json:"environment"`
-	Host          string                         `json:"host,omitempty"`
-	Domain        string                         `json:"domain,omitempty"`
-	Architecture  string                         `json:"architecture"`
-	Apps          map[string]deploymentAppReport `json:"apps"`
+	RollbackReason string                         `json:"rollback_reason,omitempty"`
+	RouteState     string                         `json:"route_state,omitempty"`
+	Release        string                         `json:"release,omitempty"`
+	Proxy          string                         `json:"proxy,omitempty"`
+	Excluded       []string                       `json:"excluded,omitempty"`
+	Listeners      deploymentListeners            `json:"listeners,omitempty"`
+	Certificate    *deploymentCertificate         `json:"certificate,omitempty"`
+	Tunnel         string                         `json:"tunnel,omitempty"`
+	Revision       string                         `json:"revision,omitempty"`
+	SchemaVersion  int                            `json:"schema_version"`
+	Target         string                         `json:"target,omitempty"`
+	Project        string                         `json:"project"`
+	Environment    string                         `json:"environment"`
+	Host           string                         `json:"host,omitempty"`
+	Domain         string                         `json:"domain,omitempty"`
+	Architecture   string                         `json:"architecture"`
+	Apps           map[string]deploymentAppReport `json:"apps"`
 }
 
 type deploymentAppReport struct {

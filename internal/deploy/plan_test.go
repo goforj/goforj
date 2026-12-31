@@ -74,7 +74,7 @@ func TestDeploymentPreview(t *testing.T) {
 	writePreviewFixture(t, "cli, web_api, database_sqlite")
 	flags := []string{"--domain", "Shop.EXAMPLE.com.", "--host", "ops@host:2222", "--provision", "--grant-docker-access"}
 	human := deploymentPreviewOutput(t, flags...)
-	for _, hint := range []string{"app-24-hours-production", "https://shop.example.com", "ports 80 and 443", "app (http)", "invoices (worker, scheduler)", "migrate_app", "Automatic rollback is disabled", "forj host:provision ops@host:2222 --dry-run", "root-equivalent", "Offline preview"} {
+	for _, hint := range []string{"app-24-hours-production", "https://shop.example.com", "ports 80 and 443", "app (http)", "invoices (worker, scheduler)", "migrate_app", "automatic rollback and forj deploy:rollback, even for code-only updates", "forj host:provision ops@host:2222 --dry-run", "root-equivalent", "Offline preview"} {
 		if !strings.Contains(human, hint) {
 			t.Errorf("missing %q in %s", hint, human)
 		}
@@ -86,7 +86,7 @@ func TestDeploymentPreview(t *testing.T) {
 	}
 	app := report.Apps["app"]
 	if !report.DryRun || report.SchemaVersion != 1 || !report.Provision || !report.GrantDockerAccess ||
-		report.Environment != "production" || report.Host != "ops@host:2222" || report.Domain != "shop.example.com" ||
+		report.Environment != "production" || report.Host != "ops@host:2222" || report.Domain != "shop.example.com" || report.RollbackReason != migrationRollbackReason ||
 		report.Override || len(report.Apps) != 2 || app.HTTP != "https" || app.Database != "sqlite" || app.DatabaseOwner != "volume" ||
 		app.InternalPort != "3000" || report.Apps["invoices"].HTTP != "" || strings.Join(report.Migrations, ",") != "migrate_app" {
 		t.Fatal(raw)

@@ -175,6 +175,46 @@ func TestPendingMigrationRollback(t *testing.T) {
 	}
 }
 
+// TestMigrationRecoveryAdvice keeps inspection and recovery on the same target
+// even when only one of the saved releases includes a migration service.
+func TestMigrationRecoveryAdvice(t *testing.T) {
+	for _, scenario := range []string{"first", "active", "previous"} {
+		t.Run(scenario, func(t *testing.T) {
+			h := liveHostFixture(t)
+			history := &h.record.History
+			if scenario != "first" {
+				history.Previous = history.Active
+				history.Previous.ID = strings.Repeat("b", 64)
+			}
+			migrating := &history.Active
+			if scenario == "previous" {
+				migrating = &history.Previous
+			}
+			migrating.Migrates = true
+			migrating.Binding += "migrations: [migrate_app]\n"
+			writeFakeHost(t, h)
+			out, _, err := captureUseOutput(t, func() error { return (&StatusCmd{JSON: true}).Run(t.Context()) })
+			var status deploymentStatus
+			if err != nil || json.Unmarshal([]byte(out), &status) != nil || status.RollbackAvailable {
+				t.Fatalf("unexpected recovery status %s, %v", out, err)
+			}
+			err = (&RollbackCmd{Target: "production", NoInteraction: true}).Run(t.Context())
+			if err == nil || err.Error() != status.RollbackReason {
+				t.Fatalf("status %q differs from rollback %v", status.RollbackReason, err)
+			}
+			for _, want := range []string{"forj deploy:rollback", "code-only", "current database schema", `forj deploy --target production --revision "$(git rev-parse HEAD)"`} {
+				if !strings.Contains(status.RollbackReason, want) {
+					t.Fatalf("missing %q in %q", want, status.RollbackReason)
+				}
+			}
+			out, _, err = captureUseOutput(t, func() error { return (&StatusCmd{}).Run(t.Context()) })
+			if err != nil || !strings.Contains(out, status.RollbackReason) {
+				t.Fatalf("missing recovery instructions in %s, %v", out, err)
+			}
+		})
+	}
+}
+
 // TestPendingMigrationRetry ensures a healthy unchanged App cannot certify a
 // failed migration. A new live release still proves that activation completed.
 func TestPendingMigrationRetry(t *testing.T) {

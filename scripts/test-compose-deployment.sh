@@ -640,7 +640,7 @@ if $sqlite; then
     echo "Expected automatic rollback to stay disabled after migrations" >&2
     exit 1
   fi
-  grep -F 'automatic rollback is disabled for releases with migrations' "$work/rollback.err"
+  grep -F 'Migrations disable automatic rollback and forj deploy:rollback, even for code-only updates.' "$work/rollback.err"
   git show "$revision:$launcher" >"$launcher"
   git show "$revision:$controller" >"$controller"
   verify_handoff deploy --json

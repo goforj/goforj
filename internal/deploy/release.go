@@ -386,16 +386,31 @@ func (s hostRecord) pendingMigration() bool {
 	return s.Pending != nil && s.Pending.Release.Migrates
 }
 
+// migrationRollbackReason applies to the migration service even if it found no new migrations.
+const migrationRollbackReason = "Migrations disable automatic rollback and forj deploy:rollback, even for code-only updates."
+
+// migrationsBlockRollback checks both directions because either release may
+// depend on schema changes the other version cannot handle.
+func (h deploymentHistory) migrationsBlockRollback() bool {
+	return h.Previous.Migrates || h.Active.Migrates
+}
+
+// migrationRecovery keeps recovery on the inspected target. A revision verifies
+// the checkout, so the operator needs to select compatible source first.
+func migrationRecovery(target string) string {
+	return migrationRollbackReason + " Check out a revision compatible with the current database schema, then run " + deploymentCommand(target, "deploy") + ` --revision "$(git rev-parse HEAD)"`
+}
+
 // rollbackEligibility checks metadata common to inspection and activation.
 func (h deploymentHistory) rollbackEligibility(target deploymentTarget) error {
 	if h.Active.Project == "" {
 		return fmt.Errorf("no completed deployment on the host. Run %s first", deploymentCommand(h.Active.target, "deploy"))
 	}
+	if h.migrationsBlockRollback() {
+		return errors.New(migrationRecovery(h.Active.target))
+	}
 	if h.Previous.Project == "" {
 		return fmt.Errorf("this deployment has only one release. Run %s to inspect it", deploymentCommand(h.Active.target, "deploy:status"))
-	}
-	if h.Previous.Migrates || h.Active.Migrates {
-		return errors.New("automatic rollback is disabled for releases with migrations")
 	}
 	if !h.Previous.compatible(h.Active) {
 		return errors.New("no compatible previous release for this target and configuration")
@@ -590,7 +605,9 @@ func (c *RollbackCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy:rollback").Summary("Restore the previous compatible deployment on the saved Docker host")
 	cmd.Description(`Run forj deploy:status to check whether the previous release is compatible.
 Rollback uses the host's saved settings and builds, even from a fresh clone.
-Releases with migrations require a separate recovery plan.
+Database Apps run migrations on every deploy, even for code-only changes.
+For those Apps, check out a revision compatible with the current schema
+and run forj deploy --revision "$(git rev-parse HEAD)" instead.
 If requests delay an HTTPS switch, leave both containers running and retry.
 For unattended recovery, pass --target NAME --no-interaction.`)
 	cmd.Flag(&c.JSON).Help("Report the restored release as JSON")
@@ -604,7 +621,7 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 		return err
 	}
 	if h.record.pendingMigration() {
-		return fmt.Errorf("automatic rollback is disabled for releases with migrations. The last deployment is unfinished. Check %s and retry %s after correcting the failure", deploymentCommand(h.name, "deploy:status"), deploymentCommand(h.name, "deploy"))
+		return fmt.Errorf("%s The last deployment is unfinished. Check %s and retry %s after correcting the failure", migrationRollbackReason, deploymentCommand(h.name, "deploy:status"), deploymentCommand(h.name, "deploy"))
 	}
 	if err = h.workingFiles(); err != nil {
 		return err
