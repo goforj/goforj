@@ -31,6 +31,7 @@ func TestDeploymentCommandHelp(t *testing.T) {
 		"deploy":          {"forj deploy --dry-run", "forj use --help", "forj use production --help", "--publish 9000:7000/udp", "choices: loopback, external", "forj deploy:unroute"},
 		"deploy:render":   {"forj deploy:render --arch amd64", "deploy/production", ".env", "run forj deploy.", "volume checks"},
 		"deploy:status":   {"forj deploy:status --json", "forj deploy:status --logs"},
+		"deploy:settings": {"forj deploy:settings --target production", "--out", "--env-file", "Back up App files"},
 		"deploy:rollback": {"forj deploy:status", "migrations"},
 		"deploy:unroute":  {"Clear FORJ_DOMAIN", "FORJ_INGRESS", "deploy.yaml", "forj deploy --domain", "plain HTTP", "--publish none", "retry forj deploy:unroute"},
 		"deploy:ci":       {".github/workflows/forj-deploy.yml", "forj deploy:ci --on push", "deploy.yaml", "FORJ_DOMAIN", "FORJ_PUBLISH", "release history stay on the Docker host"},

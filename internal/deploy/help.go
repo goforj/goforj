@@ -260,7 +260,7 @@ func deploymentSourceHint(name string, args []string, unattended bool) string {
 		switch args[0] {
 		case "deploy:status", "deploy:rollback", "deploy:unroute":
 			return "Run " + deploymentSourceCommand(name, args, unattended) + " from the Project root."
-		case "deploy:ci", "deploy:listen":
+		case "deploy:ci", "deploy:listen", "deploy:settings":
 			return "Run " + deploymentCommand(name, args[0]+" --help") + " from the Project root."
 		case "deploy:render":
 			return "Run forj deploy:render --help from the Project root."
@@ -304,13 +304,13 @@ func Hint(args []string, bound bool) string {
 				return "Run " + prefix + " ps to inspect this Compose project."
 			}
 			return "Run forj ps here. Run forj " + args[0] + " from the Project root to inspect host state."
-		case "deploy:render", "deploy:ci", "deploy:listen":
+		case "deploy:render", "deploy:ci", "deploy:listen", "deploy:settings":
 			return deploymentSourceHint(name, args, unattended)
 		}
 	}
 	if !bound && len(args) > 1 && args[0] == "deploy" {
 		switch args[1] {
-		case "status", "rollback", "unroute", "render", "ci", "listen":
+		case "status", "settings", "rollback", "unroute", "render", "ci", "listen":
 			return "Run forj deploy:" + args[1]
 		case "logs":
 			return deploymentLogsHint(prefix, name, bound)
