@@ -31,8 +31,9 @@ Back up App files, databases and Ingress data separately.
 If the first deployment failed, this saves its pending settings so you can
 correct them without replacing the generated App key or database password.
 
-To change a setting, edit the saved .env and submit the complete file.
-  forj deploy --target production --env-file "$HOME/shop-settings/.env"`)
+To change a setting, edit the complete .env and preview it first.
+  forj deploy --target production --env-file "$HOME/shop-settings/.env" --dry-run
+Review the preview and its deploy command. The file replaces all settings.`)
 	cmd.Flag(&c.Target).Help("Deployment target in deploy.yaml")
 	cmd.Flag(&c.Out).Required().Help("New private directory outside the checkout")
 }
@@ -58,9 +59,11 @@ func (c *SettingsCmd) Run(ctx context.Context) error {
 	}
 	if h.record.Pending != nil {
 		fmt.Fprintf(os.Stderr, "Saved pending first deployment settings for %s on %s to %s. Check %s before retrying.\n", h.project, h.label(), dir, deploymentCommand(h.name, "deploy:status"))
-		return nil
+	} else {
+		fmt.Fprintf(os.Stderr, "Saved private settings for %s on %s to %s. Back up App files, databases and Ingress separately.\n", h.project, h.label(), dir)
 	}
-	fmt.Fprintf(os.Stderr, "Saved private settings for %s on %s to %s. Back up App files, databases and Ingress separately.\n", h.project, h.label(), dir)
+	next := Cmd{Target: h.name, EnvFile: filepath.Join(dir, ".env")}
+	fmt.Fprintf(os.Stderr, "To preview edits to the complete settings file, run\n  %s --dry-run\n", next.deployCommand())
 	return nil
 }
 

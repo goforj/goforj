@@ -33,6 +33,10 @@ func TestDeploymentSettingsRoundTrip(t *testing.T) {
 			if err != nil || out != "" || !strings.Contains(notice, h.project) || !strings.Contains(notice, "fixture") {
 				t.Fatalf("settings export %q, %q, %v", out, notice, err)
 			}
+			exported, err := filepath.EvalSymlinks(filepath.Join(dir, ".env"))
+			if err != nil || !strings.Contains(notice, "forj deploy --target production --env-file '"+exported+"' --dry-run") {
+				t.Fatalf("missing a quoted offline preview: %v, %s", err, notice)
+			}
 			if strings.Contains(notice, "fixture-key") || strings.Contains(notice, "fixture-password") || strings.Contains(notice, "private-override") {
 				t.Fatal("the settings receipt printed a private value")
 			}
@@ -184,6 +188,9 @@ func TestFirstDeploymentSettingsRecovery(t *testing.T) {
 	out, notice, err := captureUseOutput(t, save)
 	if err != nil || out != "" || !strings.Contains(notice, "pending first deployment") || strings.Contains(notice, "generated-") {
 		t.Fatalf("invalid pending export receipt: %q, %v", notice, err)
+	}
+	if !strings.Contains(notice, "deploy:status --target production") || !strings.Contains(notice, "forj deploy --target production --env-file ") || !strings.HasSuffix(notice, " --dry-run\n") {
+		t.Fatalf("missing recovery checks before applying settings: %s", notice)
 	}
 	if !strings.Contains(h.firstReleaseHint(), "deploy:settings --target production --out DIR") {
 		t.Fatalf("missing pending recovery hint: %s", h.firstReleaseHint())
