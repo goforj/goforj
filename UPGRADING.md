@@ -4,6 +4,14 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 When a release moves generated code into a framework package, remove each stock local copy as part of the upgrade. Follow the [component migration guides](docs/upgrades/) at the target tag to identify the old files, switch App-owned callers, and rerender. Keep any adapters the guide identifies. If a copy has custom behavior, port it and its tests first, or document the specific reason it must stay.
 
+## Handwritten SQL on models
+
+The CLI now uses ormgen v0.7.0 for `forj dev` and `forj make:model`. If you use handwritten model queries, check for SQL files named after a table before starting development. For example, both `post.sql` and `posts.sql` can define methods on `PostQuery`. Keep the named statements in one file.
+
+When you regenerate, a model `SELECT` returns a query so you can finish it like a typed read. Change `posts.Listed(ctx)` to `posts.Listed().All(ctx)` for `:many`. Use `.First(ctx)` for `:one`. Writes, statements beginning with `WITH` and standalone reports keep `ctx` first. A build using existing generated files needs no caller changes.
+
+Use ORM v0.14.1 for nullable scanner fields on joined models. [Review Boolean parameters and nullable results](https://github.com/goforj/orm/blob/v0.14.1/GUIDE.md#regenerate-model-sql) before regenerating. Use the same CLI in development and CI. If you roll back, restore the previous generated files and their callers together.
+
 ## Database driver updates
 
 Run `forj generate --db` with the upgraded CLI to refresh database imports and their module requirements. This also picks up GoForj SQLite v1.0.1 in Projects that already import the driver. A normal `forj build` can leave existing pins in place when generated imports are unchanged.

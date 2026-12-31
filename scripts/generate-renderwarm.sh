@@ -168,7 +168,7 @@ override_version_for_module() {
     github.com/goforj/auth/authapp) echo "v0.0.0-20261222224623-8bbeaf589874" ;;
     github.com/goforj/authz) echo "v0.3.1" ;;
     github.com/goforj/authz/rbac/ormrbac) echo "v0.1.0" ;;
-    goforj.dev/orm) echo "v0.14.0" ;;
+    goforj.dev/orm) echo "v0.14.1" ;;
     goforj.dev/orm/plugins/pgx) echo "v0.1.0" ;;
     goforj.dev/feature) echo "v0.3.0" ;;
     goforj.dev/notification) echo "v0.2.1" ;;

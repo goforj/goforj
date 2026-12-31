@@ -125,9 +125,22 @@ rows, err := db.Query[Ticket]().
 
 ## Generate typed methods from SQL
 
-Use the fluent builder for composable filters. For a reusable join or report, use ORM v0.8.0 or later and ormgen v0.6.1 or later. Install sqlc v1.32.0 on your PATH. Apply migrations to the App's default development database before generating queries.
+Use the fluent builder for composable filters. For handwritten SQL, install sqlc v1.32.0 on your PATH. Apply migrations to the App's default development database before generating queries.
 
-For a method on `TicketQuery`, put a named statement in `ticket.sql` beside `ticket.go`. For a result that spans models, put the SQL in its own file. This example in `internal/reports/activity.sql` counts entries per ticket.
+With ormgen v0.7.0, save the query below in `posts.sql` or `post.sql` beside `post.go`. Choose one filename per model. For the posts table above, this generates a method on `PostQuery` that returns the same model as a typed read.
+
+```sql
+-- name: Listed :many
+SELECT id, title FROM posts ORDER BY id;
+```
+
+```go
+posts, err := db.Query[Post]().Listed().All(ctx)
+```
+
+Finish a model `SELECT` with `.All(ctx)` for `:many` or `.First(ctx)` for `:one`. Writes, statements beginning with `WITH` and standalone reports take `ctx` first. For apps generated with ormgen v0.6.1, use `post.sql` and `Listed(ctx)` until you regenerate. Use ORM v0.14.1 or newer for joined models with nullable scanner fields.
+
+For a standalone report, put the SQL in its own file. This example in `internal/reports/activity.sql` counts entries per ticket.
 
 ```sql
 -- orm:queries

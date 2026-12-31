@@ -40,6 +40,30 @@ func TestNativeModeGuards(t *testing.T) {
 	}
 }
 
+// TestNativeBindingHeaders limits updates to the schema formats supported by the pinned generator.
+func TestNativeBindingHeaders(t *testing.T) {
+	const model = "package blog\nimport \"goforj.dev/orm\"\n"
+	for _, tc := range []struct {
+		name  string
+		data  string
+		owned bool
+	}{
+		{"schema", nativeHeader + model, true},
+		{"model SQL", nativeModelSQLHeader + model, true},
+		{"future format", strings.Replace(nativeModelSQLHeader, "v2", "v3", 1) + model, false},
+		{"partial marker", strings.TrimSuffix(nativeModelSQLHeader, "\n") + model, false},
+		{"missing native import", nativeModelSQLHeader + "package blog\n", false},
+		{"GORM bindings", nativeModelSQLHeader + model + "import \"gorm.io/gorm\"\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkNativeBindings("queries_gen.go", []byte(tc.data))
+			if (err == nil) != tc.owned {
+				t.Fatalf("owned = %t, error = %v", tc.owned, err)
+			}
+		})
+	}
+}
+
 // TestNativeStageGuards ensures a failed package sync never publishes a partial scaffold.
 func TestNativeStageGuards(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "blog")
