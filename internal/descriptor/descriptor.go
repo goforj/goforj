@@ -76,17 +76,14 @@ func ResolveServices(root string, config *project.Config) (ServiceInventory, err
 		return ServiceInventory{}, err
 	}
 	var inventory ServiceInventory
-	// A source-only checkout without either dotenv file still uses the
-	// component defaults. Named drivers come from the generator's inputs.
+	// The generator owns component defaults and explicit driver manifests.
 	if _, ok := plan.Selection(project.ResourceDatabase); ok {
 		selection, err := generate.ProjectDatabaseSelection(root, env)
 		if err != nil {
 			return ServiceInventory{}, fmt.Errorf("resolve compiled database drivers: %w", err)
 		}
 		inventory.DatabaseDrivers = selection.Supported
-		if len(env) > 0 {
-			plan = plan.WithSelection(project.ResourceDatabase, selection)
-		}
+		plan = plan.WithSelection(project.ResourceDatabase, selection)
 	}
 	knownApps := projectlayout.RuntimeApps(root, config)
 	knownAppNames := make([]string, 0, len(knownApps))

@@ -24,6 +24,7 @@ func TestDatabaseConnectionOverrides(t *testing.T) {
 		"DB_DRAFT_DSN": "", "DB_URL": "unrelated", "OTHER_DB_DSN": "private-other", "DB_BAD-KEY_DSN": "invalid",
 	}
 	stack := newDeploymentStack("shop")
+	stack.dbDrivers = []string{"sqlite"}
 	c := project.Components{DatabaseSQLite: true, WebAPI: true}
 	stack.addApp(descriptor.App{Name: "admin"}, c, nil)
 	if err := stack.database("admin", c, nil, settings); err != nil {

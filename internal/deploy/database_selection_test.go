@@ -5,10 +5,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"goforj.dev/internal/compose"
+	"goforj.dev/internal/generate"
 	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
@@ -237,5 +239,102 @@ func TestProductionDatabaseDriverCompose(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join("deploy", "production")); !os.IsNotExist(err) {
 		t.Fatal("preview created deployment state")
+	}
+}
+
+// TestComponentDatabaseDrivers compares both services against the Go source
+// generated from the same checkout, including repositories with no dotenv files.
+func TestComponentDatabaseDrivers(t *testing.T) {
+	for _, driver := range []string{"sqlite", "postgres", "mysql"} {
+		for _, tc := range []struct{ name, source string }{
+			{"absent", ""}, {"empty", ""}, {"comment", "# example\n"},
+			{"unrelated", "APP_NAME=Shop\n"}, {"manifest", "DB_SUPPORTED_DRIVERS=" + driver + "\n"},
+		} {
+			t.Run(driver+"/"+tc.name, func(t *testing.T) {
+				writePreviewFixture(t, "cli, web_api, docker, database_"+driver)
+				if tc.name != "absent" {
+					if err := os.WriteFile(".env.example", []byte(tc.source), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				plan, err := planDeployment()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Dir(generate.DatabaseConnectionsPath), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := generate.RestoreDatabaseAccessors("."); err != nil {
+					t.Fatal(err)
+				}
+				code, err := os.ReadFile(generate.DatabaseConnectionsPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				manifest := "var compiledDatabaseDrivers = []string{\n"
+				for _, built := range plan.dbDrivers {
+					manifest += "\t\"" + built + "\",\n"
+				}
+				if !strings.Contains(string(code), manifest+"}") || !slices.Contains(plan.dbDrivers, driver) {
+					t.Fatalf("generated manifest disagrees with %s plan: %v", driver, plan.dbDrivers)
+				}
+				for _, name := range []string{"app", "migrate_app"} {
+					if got := plan.Services[name]["environment"].(map[string]string)["DB_DRIVER"]; got != driver {
+						t.Fatalf("%s uses %q, expected %q", name, got, driver)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestComponentDriverContract keeps a development-only choice from silently
+// changing the production database or bypassing the compiled manifest.
+func TestComponentDriverContract(t *testing.T) {
+	for _, tc := range []struct{ name, drivers, want string }{
+		{"supported", "sqlite,postgres", ""},
+		{"excluded", "sqlite", "database_postgres"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writePreviewFixture(t, "cli, web_api, docker, database_postgres")
+			if err := os.WriteFile(".env.example", []byte("DB_DRIVER=sqlite\nDB_SUPPORTED_DRIVERS="+tc.drivers+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			plan, err := planDeployment()
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "DB_SUPPORTED_DRIVERS") {
+					t.Fatalf("missing driver instructions: %v", err)
+				}
+				return
+			}
+			if err != nil || plan.Services["database_app"] == nil || plan.previewApp("app").Database != "postgres" {
+				t.Fatalf("expected the Project's managed database: %v", err)
+			}
+		})
+	}
+}
+
+// TestSourceDatabasePerApp keeps a sibling App from selecting the default
+// App's driver when the repository relies on components alone.
+func TestSourceDatabasePerApp(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api, docker, database_mysql")
+	raw, err := os.ReadFile(".goforj.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(".goforj.yml", append(raw, "  reports:\n    components: [cli, web_api, database_postgres]\n"...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := planDeployment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(plan.dbDrivers, []string{"mysql", "postgres", "sqlite"}) {
+		t.Fatalf("compiled drivers: %v", plan.dbDrivers)
+	}
+	for name, want := range map[string]string{"app": "mysql", "reports": "postgres"} {
+		if got := plan.previewApp(name); got.Database != want || got.DatabaseOwner != "compose" {
+			t.Errorf("%s uses %s/%s, want %s/compose", name, got.Database, got.DatabaseOwner, want)
+		}
 	}
 }

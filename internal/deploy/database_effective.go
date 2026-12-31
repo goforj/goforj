@@ -73,26 +73,19 @@ func (s *deploymentStack) resolveDatabaseConnection(app string, c project.Compon
 		}
 		connection.keys[suffix] = key
 	}
-	if key := connection.keys["DRIVER"]; key != "" {
-		var err error
-		connection.driver, err = s.productionDatabaseDriver(app, key, values[key])
-		if err != nil {
-			return connection, err
-		}
-	} else {
-		switch {
-		case c.DatabaseMySQL:
-			connection.driver = "mysql"
-		case c.DatabasePostgres:
-			connection.driver = "postgres"
-		default:
-			connection.driver = "sqlite"
-		}
+	key := connection.keys["DRIVER"]
+	if key == "" {
+		key = databaseKey(app, "DB_DRIVER")
 	}
-	// An explicitly empty driver is an input error, whereas runtime permits empty
-	// optional fields to fall through to the root connection.
-	if value, ok := values[databaseKey(app, "DB_DRIVER")]; ok && strings.TrimSpace(value) == "" && connection.keys["DRIVER"] == "" {
-		return connection, fmt.Errorf("set %s to sqlite, postgres or mysql in the production settings for App %s", databaseKey(app, "DB_DRIVER"), app)
+	driver, configured := values[key]
+	if !configured {
+		driver = c.DatabaseDriver()
+		key = "database_" + driver
+	}
+	var err error
+	connection.driver, err = s.productionDatabaseDriver(app, key, driver)
+	if err != nil {
+		return connection, err
 	}
 	if connection.keys["DSN"] != "" && connection.keys["HOST"] != "" {
 		return connection, fmt.Errorf("conflicting %s and %s for App %s: supply either a DSN or host settings", connection.keys["DSN"], connection.keys["HOST"], app)

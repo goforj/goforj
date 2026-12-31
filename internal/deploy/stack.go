@@ -33,6 +33,7 @@ type deploymentStack struct {
 	Listeners     deploymentListeners `yaml:"-"`
 	passwordKeys  map[string]string   // Compose volume to its password variable in the production .env.
 	dbDrivers     []string
+	dbManaged     bool
 	rollbackState *rollbackSwitch
 	handoffInputs compose.Inputs
 	legacyProxy   bool

@@ -137,6 +137,7 @@ func planTargetInputs(source, name string, work *releaseWork, envFile string) (*
 		return nil, err
 	}
 	stack.dbDrivers = inventory.DatabaseDrivers
+	stack.dbManaged = cfg.Render.Components.Docker
 	dir := stack.work.directory()
 	var manifest string
 	for _, file := range []string{"compose.yaml", "forj.deploy.yml", ".env.example"} {

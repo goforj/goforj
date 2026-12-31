@@ -37,10 +37,7 @@ func (s *deploymentStack) database(name string, c project.Components, requiremen
 	case connection.keys["DSN"] != "":
 		env["DB_DRIVER"] = connection.driver
 	default:
-		requirement := databaseRequirement(name, connection, requirements)
-		if requirement.Driver == "" {
-			return fmt.Errorf("no database service resolved for %s", name)
-		}
+		requirement := s.databaseRequirement(name, connection, requirements)
 		_, hostSet := settings[connection.key(name, "HOST")]
 		if hostSet || requirement.Owner != "compose" {
 			if err := connection.external(name, env, settings); err != nil {
@@ -113,17 +110,18 @@ func setSQLiteDatabase(env map[string]string) {
 	env["DB_DATABASE"] = "/data/_data/sqlite/app.db"
 }
 
-// databaseRequirement preserves ownership for a matching service. A production-only
-// network driver gets a managed database unless production settings supply a host.
-func databaseRequirement(name string, connection deploymentDatabaseConnection, requirements []descriptor.ServiceRequirement) descriptor.ServiceRequirement {
+// databaseRequirement keeps existing ownership when a local service matches.
+// Explicit production driver overrides can request a managed service. An
+// implicit component default follows the Project's shared Docker choice.
+func (s *deploymentStack) databaseRequirement(name string, connection deploymentDatabaseConnection, requirements []descriptor.ServiceRequirement) descriptor.ServiceRequirement {
 	driver := connection.driver
 	for _, requirement := range requirements {
 		if requirement.Kind == "database" && slices.Contains(requirement.Consumers, name) && requirement.Driver == driver {
 			return requirement
 		}
 	}
-	if connection.keys["DRIVER"] == "" {
-		return descriptor.ServiceRequirement{}
+	if !s.dbManaged && connection.keys["DRIVER"] == "" {
+		return descriptor.ServiceRequirement{Kind: "database", Owner: "external", Driver: driver}
 	}
 	port := 5432
 	if driver == "mysql" {
@@ -143,7 +141,7 @@ func databaseKey(name, key string) string {
 	return key
 }
 
-// productionDatabaseDriver checks explicit overrides against the same Project
+// productionDatabaseDriver checks defaults and overrides against the same Project
 // snapshot used to resolve service ownership for this deployment.
 func (s *deploymentStack) productionDatabaseDriver(name, key, value string) (string, error) {
 	driver := project.CanonicalResourceDriver(project.ResourceDatabase, value)

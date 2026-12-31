@@ -170,6 +170,7 @@ func TestDeploymentDatabase(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			dir := t.TempDir()
 			stack := newDeploymentStack("test-production")
+			stack.dbDrivers = []string{driver}
 			c := project.Components{WebAPI: true, DatabasePostgres: driver == "postgres", DatabaseMySQL: driver == "mysql"}
 			stack.addApp(descriptor.App{Name: "app"}, c, nil)
 			stack.setImage("app", "./image", "amd64")
@@ -315,6 +316,7 @@ func TestDeploymentExternalDatabase(t *testing.T) {
 			t.Helper()
 			settings := envfile.Values(strings.Split(strings.ReplaceAll(values, "DB_", prefix+"DB_"), "\n"))
 			stack := newDeploymentStack("fixture")
+			stack.dbDrivers = []string{"postgres"}
 			stack.addApp(descriptor.App{Name: name}, c, nil)
 			stack.setImage(name, "./app", "amd64")
 			err := stack.database(name, c, []descriptor.ServiceRequirement{req}, settings)
