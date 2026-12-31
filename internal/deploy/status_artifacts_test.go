@@ -75,7 +75,7 @@ func TestStatusRetainedArtifacts(t *testing.T) {
 				t.Setenv(prefix+"_LABEL", a.imageLabel())
 			}
 			if tc.override {
-				h.record.Override = []byte("services: {}\n")
+				r.overrides = map[string]imageOverride{"app": {image: true}}
 			}
 			t.Setenv("BLOBS", tc.blobs)
 			t.Setenv("IMAGES", tc.images)

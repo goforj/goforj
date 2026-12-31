@@ -83,13 +83,17 @@ func TestManagedActivation(t *testing.T) {
 // still receives a new migration container and an independent exit check.
 func TestRepeatActivation(t *testing.T) {
 	for _, tc := range []struct {
-		name                      string
-		migrate, override, legacy bool
+		name, override           string
+		migrate, legacy, rebuild bool
 	}{
 		{name: "verified"},
 		{name: "migration", migrate: true},
-		{name: "operator override", override: true},
-		{name: "legacy recipe", legacy: true},
+		{name: "port binding", override: "app: {ports: !override ['127.0.0.1:3000:3000']}"},
+		{name: "renamed image", override: "app: {image: team/shop}", rebuild: true},
+		{name: "sidecar build", override: "worker: {build: ./custom}", rebuild: true},
+		{name: "operator platform", override: "app: {platform: linux/arm64}", rebuild: true},
+		{name: "operator pull policy", override: "app: {pull_policy: build}", rebuild: true},
+		{name: "legacy recipe", legacy: true, rebuild: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := fakeHost(t, `"image inspect") echo "$IMAGE $LABEL" ;;
@@ -120,8 +124,18 @@ esac;;
 			t.Setenv("IMAGE", tag)
 			t.Setenv("LABEL", saved.imageLabel())
 			r.Manifest = deploymentHeader + "services:\n  app: {build: ./" + name + ", image: " + tag + "}\n"
-			if tc.override {
+			if tc.override != "" {
 				r.Binding = strings.Replace(r.Binding, "[compose.yaml]", "[compose.yaml, compose.override.yaml]", 1)
+				raw := []byte("services: {" + tc.override + "}")
+				files := overrideFiles{"custom/Dockerfile": {Data: []byte("FROM scratch\n")}}
+				overrides, err := files.references(nil, raw, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.overrides = overrides
+				if err := r.work.settings(nil, raw); err != nil {
+					t.Fatal(err)
+				}
 			}
 			want := "reuse\n"
 			if tc.migrate {
@@ -129,7 +143,7 @@ esac;;
 				r.Binding += "migrations: [migrate_app]\n"
 				r.Manifest += "  migrate_app: {image: " + tag + "}\n"
 				want = "migration\nconfirmed\nreuse\n"
-			} else if tc.legacy || tc.override {
+			} else if tc.rebuild {
 				want = "build\n"
 			}
 			ctx := compose.WithDockerContext(t.Context(), "fixture")

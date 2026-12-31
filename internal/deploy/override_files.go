@@ -96,6 +96,8 @@ func (collector *overrideCollector) references(root *os.Root, raw []byte, genera
 			LabelFile      yaml.Node `yaml:"label_file"`
 			Build          yaml.Node `yaml:"build"`
 			Image          yaml.Node `yaml:"image"`
+			Platform       yaml.Node `yaml:"platform"`
+			PullPolicy     yaml.Node `yaml:"pull_policy"`
 			Extends        yaml.Node `yaml:"extends"`
 			CredentialSpec yaml.Node `yaml:"credential_spec"`
 			Develop        yaml.Node `yaml:"develop"`
@@ -112,7 +114,7 @@ func (collector *overrideCollector) references(root *os.Root, raw []byte, genera
 		return errors.New("use a self-contained Compose override without include")
 	}
 	for name, service := range document.Services {
-		if !generated && (service.Build.Kind != 0 || service.Image.Kind != 0) {
+		if !generated && (service.Build.Kind != 0 || service.Image.Kind != 0 || service.Platform.Kind != 0 || service.PullPolicy.Kind != 0) {
 			if collector.images == nil {
 				collector.images = make(map[string]imageOverride)
 			}

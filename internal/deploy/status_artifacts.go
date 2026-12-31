@@ -23,9 +23,8 @@ func (h *hostDeployment) checkArtifacts(ctx context.Context, r deploymentRelease
 }
 
 // checkRetainedArtifacts accepts verified host images when recovery blobs are unavailable.
-// An override or legacy recipe retains the rollback path's original rebuild policy.
 func (h *hostDeployment) checkRetainedArtifacts(ctx context.Context, r deploymentRelease, blobErr error) error {
-	if h.record.Override != nil || ctx.Err() != nil || errors.Is(blobErr, hoststate.ErrCleanupUnconfirmed) {
+	if ctx.Err() != nil || errors.Is(blobErr, hoststate.ErrCleanupUnconfirmed) {
 		return blobErr
 	}
 	var manifest releaseManifest

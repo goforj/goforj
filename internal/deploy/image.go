@@ -192,6 +192,12 @@ func imageRecipe(dockerfile, binaryDigest string) string {
 // managedImages permits reuse only for private tags with a verifiable build
 // identity. Old recipes and operator-owned images keep their build policy.
 func (r deploymentRelease) managedImages(manifest releaseManifest, artifacts map[string]artifact) []handoffImage {
+	// --no-build applies to every service. A ports or environment override
+	// leaves the generated images intact, but even one operator build needs
+	// Compose to resolve the complete project.
+	if len(r.overrides) != 0 {
+		return nil
+	}
 	var images []handoffImage
 	for _, name := range r.runtimeServices() {
 		service := manifest.Services[name]
@@ -261,11 +267,8 @@ func (r deploymentRelease) repairImages(ctx context.Context, d composeDeployment
 // containers. Builders can publish a new image ID even for identical layers.
 // Only generated, privately tagged images are eligible for this shortcut.
 func (r deploymentRelease) prepareManagedImages(ctx context.Context, d composeDeployment, verbose bool) ([]handoffImage, error) {
-	if r.work == nil || len(d.Files) != 1 {
+	if r.work == nil {
 		return nil, nil
-	}
-	if _, err := os.Stat(filepath.Join(r.work.dir, "compose.override.yaml")); !os.IsNotExist(err) {
-		return nil, err
 	}
 	var manifest releaseManifest
 	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {

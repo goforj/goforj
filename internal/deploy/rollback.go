@@ -292,7 +292,7 @@ func (h deploymentHistory) applyRollback(ctx context.Context, host string, args 
 }
 
 // prepareRollbackImages repairs only missing managed images before changing live services.
-// Operator overrides and older image recipes keep their original rebuild policy.
+// Operator image policies and older recipes keep their original build behavior.
 func (r deploymentRelease) prepareRollbackImages(ctx context.Context, host string) ([]handoffImage, error) {
 	if r.work == nil {
 		return nil, r.fetchBuilds(ctx)

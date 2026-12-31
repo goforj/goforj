@@ -64,9 +64,7 @@ esac;;`)
 				t.Setenv(strings.ToUpper(service)+"_LABEL", a.imageLabel())
 			}
 			if scenario == "override" {
-				if err := os.WriteFile(filepath.Join(r.work.dir, "compose.override.yaml"), []byte("services: {}\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
+				r.overrides = map[string]imageOverride{"app": {image: true}}
 			}
 			wantErr := ""
 			switch scenario {
