@@ -303,10 +303,10 @@ func removePortProxy(ctx context.Context, args []string, projectName string) err
 		return err
 	}
 	for _, id := range strings.Fields(ids) {
-		if _, err := proxyDocker(ctx, args, "stop", id); err != nil {
+		if _, err := proxyDockerChange(ctx, args, "stop", id); err != nil {
 			return err
 		}
-		if _, err := proxyDocker(ctx, args, "rm", id); err != nil {
+		if _, err := proxyDockerChange(ctx, args, "rm", id); err != nil {
 			return err
 		}
 	}
@@ -318,7 +318,7 @@ func removePortProxy(ctx context.Context, args []string, projectName string) err
 		return err
 	}
 	for _, network := range strings.Fields(networks) {
-		if _, err := proxyDocker(ctx, args, "network", "rm", network); err != nil {
+		if _, err := proxyDockerChange(ctx, args, "network", "rm", network); err != nil {
 			return err
 		}
 	}

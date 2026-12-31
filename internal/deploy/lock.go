@@ -62,6 +62,9 @@ func lockDeploymentHost(ctx context.Context, dockerArgs []string, project string
 	run := func(ctx context.Context, args ...string) (string, error) {
 		cmd := compose.Docker(ctx, dockerArgs, append([]string{"volume"}, args...)...)
 		output, err := cmd.Output()
+		if args[0] != "inspect" {
+			err = dockerChangeResult(ctx, cmd, err, nil)
+		}
 		if err != nil {
 			return "", fmt.Errorf("deployment lock %s on target Docker host (%s): %w", name, args[0], err)
 		}
@@ -106,6 +109,9 @@ func lockDeploymentHost(ctx context.Context, dockerArgs []string, project string
 		create = append(create, "--label", "dev.goforj.deploy.github-run="+id)
 	}
 	_, err := run(ctx, append(create, name)...)
+	if errors.Is(err, errDockerExitUnconfirmed) {
+		return nil, fmt.Errorf("deployment lock creation is unconfirmed. Verify Docker has finished before removing %s: %w", name, err)
+	}
 	if err == nil {
 		err = check(ctx)
 	}
@@ -129,7 +135,7 @@ func (h *hostDeployment) unlock(runErr error, unlock func() error) error {
 
 // unlockDeployment keeps portable and managed writers under the same completion policy.
 func unlockDeployment(project string, runErr error, unlock func() error) error {
-	if errors.Is(runErr, errComposeExitUnconfirmed) {
+	if errors.Is(runErr, errDockerExitUnconfirmed) {
 		return fmt.Errorf("kept forj-deploy-lock-%s. Inspect services with docker ps -a --filter label=com.docker.compose.project=%s on the target host. Verify Docker has finished before removing the lock: %w", project, project, runErr)
 	}
 	if errors.Is(runErr, errAppExitUnconfirmed) {
@@ -139,4 +145,10 @@ func unlockDeployment(project string, runErr error, unlock func() error) error {
 		return fmt.Errorf("kept the deployment lock for %s until helper cleanup can be verified: %w", project, runErr)
 	}
 	return errors.Join(runErr, unlock())
+}
+
+// deploymentOutcomeUnconfirmed keeps delivery claims for writes whose completion still needs reconciliation.
+func deploymentOutcomeUnconfirmed(err error) bool {
+	return errors.Is(err, errDockerExitUnconfirmed) || errors.Is(err, errAppExitUnconfirmed) ||
+		errors.Is(err, hoststate.ErrCleanupUnconfirmed) || errors.Is(err, errDeploymentResultUnconfirmed)
 }

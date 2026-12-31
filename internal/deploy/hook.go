@@ -250,9 +250,14 @@ func (c *ListenCmd) checkBranch(ctx context.Context) error {
 }
 
 // deliver verifies the branch tip with origin instead of trusting event order or fetching arbitrary objects.
-func (c *ListenCmd) deliver(ctx context.Context, rev string) error {
+func (c *ListenCmd) deliver(ctx context.Context, rev string) (runErr error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
+	defer func() {
+		if runErr != nil && ctx.Err() != nil {
+			runErr = errors.Join(runErr, ctx.Err())
+		}
+	}()
 	if err := c.checkBranch(ctx); err != nil {
 		return err
 	}

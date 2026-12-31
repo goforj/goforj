@@ -100,7 +100,7 @@ func buildNativeIngress(ctx context.Context, dockerArgs []string, arch string) (
 
 	// Concurrent Projects can bootstrap the same host. Never resolve a mutable tag after building.
 	path := filepath.Join(dir, "image.id")
-	if _, err := proxyDocker(ctx, dockerArgs, "build", "--platform", "linux/"+arch, "--iidfile", path, source); err != nil {
+	if _, err := proxyDockerChange(ctx, dockerArgs, "build", "--platform", "linux/"+arch, "--iidfile", path, source); err != nil {
 		return "", fmt.Errorf("build GoForj Ingress: %w", err)
 	}
 	raw, err := os.ReadFile(path)

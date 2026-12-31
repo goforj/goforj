@@ -197,7 +197,13 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	if err := h.sourceInputs(c.EnvFile); err != nil {
 		return err
 	}
-	defer func() { runErr = errors.Join(runErr, h.work.close()) }()
+	applied := false
+	defer func() {
+		runErr = errors.Join(runErr, h.work.close())
+		if applied {
+			runErr = afterActivation(runErr)
+		}
+	}()
 	if err := d.resolveRouting(c, h.record); err != nil {
 		return err
 	}
@@ -208,6 +214,7 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 	if err := c.apply(ctx, plan, h); err != nil {
 		return err
 	}
+	applied = true
 	return c.report(ctx, plan, h)
 }
 
@@ -251,7 +258,13 @@ func (c Cmd) apply(ctx context.Context, plan *deploymentPlan, h *hostDeployment)
 	if err != nil {
 		return err
 	}
-	defer func() { runErr = h.unlock(runErr, releaseLock) }()
+	defer func() {
+		applied := runErr == nil
+		runErr = h.unlock(runErr, releaseLock)
+		if applied {
+			runErr = afterActivation(runErr)
+		}
+	}()
 	if err := verifyDeploymentRevision(ctx, c.Revision); err != nil {
 		return err
 	}
@@ -317,7 +330,7 @@ func (c Cmd) activateStaged(ctx context.Context, stack *deploymentStack, h *host
 		}
 		return err
 	}
-	return h.finish(ctx)
+	return afterActivation(h.finish(ctx))
 }
 
 // requireDeploymentProject keeps source commands out of unrelated directories.

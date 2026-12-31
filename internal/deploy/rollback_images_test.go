@@ -126,7 +126,7 @@ esac;;`)
 	stack := handoffStack()
 	stack.work = &releaseWork{dir: t.TempDir()}
 	images := []serviceImage{{"app", "forj.local/release:app"}, {"worker", "forj.local/release:worker"}}
-	if !stack.checkRollbackApp(t.Context(), nil, images[0].tag, images) {
+	if allowed, err := stack.checkRollbackApp(t.Context(), nil, images[0].tag, images); !allowed || err != nil {
 		t.Fatal("could not inspect the retained HTTP image")
 	}
 	got, cleanup := stack.handoffImages(deploymentRelease{Apps: []string{"app", "worker"}})

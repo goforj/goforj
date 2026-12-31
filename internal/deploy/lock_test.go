@@ -56,7 +56,7 @@ func TestDeploymentInterrupt(t *testing.T) {
 	if _, statErr := os.Stat("interrupted"); statErr != nil || !errors.As(err, &exit) || exit.ExitCode() != -1 {
 		t.Fatalf("expected interruption inside the host lock: %v, %v", statErr, err)
 	}
-	if _, statErr := os.Stat("owner"); statErr != nil || !errors.Is(err, errComposeExitUnconfirmed) {
+	if _, statErr := os.Stat("owner"); statErr != nil || !errors.Is(err, errDockerExitUnconfirmed) {
 		t.Fatalf("interrupted Compose lost ownership: %v, %v", err, statErr)
 	}
 	if err := os.Remove("owner"); err != nil {
@@ -105,7 +105,7 @@ func TestLostComposeClient(t *testing.T) {
 			}
 			err := invoke()
 			var exit ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() != 255 || !errors.Is(err, errComposeExitUnconfirmed) || !strings.Contains(err.Error(), "kept forj-deploy-lock-shop-production") {
+			if !errors.As(err, &exit) || exit.ExitCode() != 255 || !errors.Is(err, errDockerExitUnconfirmed) || !strings.Contains(err.Error(), "kept forj-deploy-lock-shop-production") {
 				t.Fatalf("transport loss must preserve status and lock instructions: %v", err)
 			}
 			if _, err := os.Stat("daemon-operation"); err != nil {
@@ -133,14 +133,14 @@ func TestComposeChangeExit(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", "exit "+code)
 			err := runComposeChange(t.Context(), cmd, io.Discard)
 			unknown := code != "0" && code != "1" && code != "17"
-			if (err == nil) != (code == "0") || errors.Is(err, errComposeExitUnconfirmed) != unknown {
+			if (err == nil) != (code == "0") || errors.Is(err, errDockerExitUnconfirmed) != unknown {
 				t.Fatalf("exit %s: %v", code, err)
 			}
 		})
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := runComposeChange(ctx, exec.CommandContext(ctx, "/bin/true"), io.Discard); !errors.Is(err, context.Canceled) || errors.Is(err, errComposeExitUnconfirmed) {
+	if err := runComposeChange(ctx, exec.CommandContext(ctx, "/bin/true"), io.Discard); !errors.Is(err, context.Canceled) || errors.Is(err, errDockerExitUnconfirmed) {
 		t.Fatalf("pre-start cancellation left a lock: %v", err)
 	}
 }

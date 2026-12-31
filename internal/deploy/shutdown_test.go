@@ -193,7 +193,7 @@ func TestTemporaryAppShutdown(t *testing.T) {
 	}
 	fakeHost(t, `"container inspect") echo 185;;
 "stop "*) echo disconnected >&2;exit 255;;`)
-	if err := stopHandoff(t.Context(), nil, strings.Repeat("e", 64)); !errors.Is(err, errComposeExitUnconfirmed) || !strings.Contains(err.Error(), "disconnected") {
+	if err := stopHandoff(t.Context(), nil, strings.Repeat("e", 64)); !errors.Is(err, errDockerExitUnconfirmed) || !strings.Contains(err.Error(), "disconnected") {
 		t.Fatalf("lost uncertain stop: %v", err)
 	}
 }

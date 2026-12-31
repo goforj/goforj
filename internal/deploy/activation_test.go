@@ -59,7 +59,7 @@ func TestManagedActivation(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = run(ctx, r, "up")
-			if !errors.Is(err, errComposeExitUnconfirmed) {
+			if !errors.Is(err, errDockerExitUnconfirmed) {
 				t.Fatalf("unconfirmed Compose exit lost: %v", err)
 			}
 			history := deploymentHistory{Active: r}
@@ -71,7 +71,7 @@ func TestManagedActivation(t *testing.T) {
 				t.Fatalf("unconfirmed result changed: %v", got)
 			}
 			r.Binding = "malformed: ["
-			if err := run(ctx, r, "deploy"); err == nil || errors.Is(err, errComposeExitUnconfirmed) {
+			if err := run(ctx, r, "deploy"); err == nil || errors.Is(err, errDockerExitUnconfirmed) {
 				t.Fatalf("unexpected invalid binding error: %v", err)
 			}
 		})
@@ -200,5 +200,53 @@ func TestActivationDiagnostics(t *testing.T) {
 	}
 	if got, err := os.ReadFile(f.Name()); err != nil || string(got) != "verbose\ndetails\n" {
 		t.Fatalf("unexpected progress transcript %q: %v", got, err)
+	}
+}
+
+// TestDockerSSHDisconnect covers Docker CLI's exit 1 when its nested SSH
+// process loses the response to a write. Each execution path sees stderr differently.
+func TestDockerSSHDisconnect(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	const transport = "error during connect: Post \"http://docker.example.com/v1.51/containers/fixture/stop\": command [ssh -T -- example.invalid docker system dial-stdio] has exited with exit status 255"
+	for _, diagnostic := range []string{
+		transport,
+		"error during connect: Post \"http://docker.example.com/v1.51/containers/fixture/stop\": EOF",
+		"Post \"http://docker.example.com/v1.51/containers/fixture/stop\": read: connection reset by peer",
+	} {
+		if !lostDockerTransport([]byte(diagnostic)) {
+			t.Fatalf("missed Docker disconnect: %s", diagnostic)
+		}
+	}
+	for _, diagnostic := range []string{"failed to solve: unexpected EOF", "migration failed: connection reset by peer", "error during connect: permission denied"} {
+		if lostDockerTransport([]byte(diagnostic)) {
+			t.Fatalf("known failure looked unconfirmed: %s", diagnostic)
+		}
+	}
+	t.Setenv("DOCKER_DIAGNOSTIC", transport)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\necho \"$DOCKER_DIAGNOSTIC\" >&2\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	ctx := t.Context()
+	for _, verbose := range []bool{false, true} {
+		err := activateDeployment(ctx, exec.CommandContext(ctx, "docker", "compose", "up"), verbose)
+		if !errors.Is(err, errDockerExitUnconfirmed) {
+			t.Fatalf("activation verbose=%v: %v", verbose, err)
+		}
+	}
+	var stderr strings.Builder
+	cmd := exec.CommandContext(ctx, "docker", "compose", "stop")
+	cmd.Stderr = &stderr
+	if err := runComposeChange(ctx, cmd, os.Stdout); !errors.Is(err, errDockerExitUnconfirmed) || !strings.Contains(stderr.String(), transport) {
+		t.Fatalf("service write: %v, %s", err, stderr.String())
+	}
+	if _, err := proxyDockerChange(ctx, nil, "exec", proxyContainer, "ingress", "remove"); !errors.Is(err, errDockerExitUnconfirmed) {
+		t.Fatalf("route change: %v", err)
+	}
+	if _, err := proxyDocker(ctx, nil, "exec", proxyContainer, "ingress", "list"); err == nil || errors.Is(err, errDockerExitUnconfirmed) {
+		t.Fatalf("inspection attributed a write: %v", err)
 	}
 }

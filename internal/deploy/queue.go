@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -99,6 +100,11 @@ func (c *ListenCmd) drain(ctx context.Context, dir, revision string) error {
 // queue retry after the host changed must never automatically rerun a
 // migration merely because recording the result failed.
 func (c *ListenCmd) processDelivery(ctx context.Context, path, rev string) error {
+	return c.processDeliveryWith(ctx, path, rev, c.deliver)
+}
+
+// processDeliveryWith keeps claim persistence and completion policy together for every delivery result.
+func (c *ListenCmd) processDeliveryWith(ctx context.Context, path, rev string, deliver func(context.Context, string) error) error {
 	state, err := readDeliveryMarker(path)
 	if os.IsNotExist(err) {
 		// Another drain may have removed a failed delivery.
@@ -119,7 +125,10 @@ func (c *ListenCmd) processDelivery(ctx context.Context, path, rev string) error
 	if err := writeDeliveryMarker(path, deliveryInProgress); err != nil {
 		return fmt.Errorf("claim delivery %s: %w", rev, err)
 	}
-	if err := c.deliver(ctx, rev); err != nil {
+	if err := deliver(ctx, rev); err != nil {
+		if deploymentOutcomeUnconfirmed(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("deployment %s has no confirmed result; retained its delivery claim: %w", rev, err)
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

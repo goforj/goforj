@@ -87,12 +87,13 @@ func (r deploymentRelease) retainHandoffImages(ctx context.Context, args []strin
 	var previous []serviceImage
 	for _, image := range images {
 		if byService[image.service] == "" {
-			removeHandoffImages(ctx, args, previous)
-			return nil, fmt.Errorf("previous release has no verified image for %s", image.service)
+			return nil, errors.Join(fmt.Errorf("previous release has no verified image for %s", image.service), removeHandoffImages(ctx, args, previous))
 		}
 		saved := serviceImage{service: image.service, tag: "forj.local/recovery:" + rand.Text()}
-		if _, err := proxyDocker(ctx, args, "image", "tag", byService[image.service], saved.tag); err != nil {
-			removeHandoffImages(ctx, args, previous)
+		if _, err := proxyDockerChange(ctx, args, "image", "tag", byService[image.service], saved.tag); err != nil {
+			if !deploymentOutcomeUnconfirmed(err) {
+				err = errors.Join(err, removeHandoffImages(ctx, args, previous))
+			}
 			return nil, fmt.Errorf("retain previous image for %s: %w", image.service, err)
 		}
 		previous = append(previous, saved)
@@ -112,7 +113,7 @@ func (r deploymentRelease) restoreHandoffImages(ctx context.Context, args []stri
 	if err == nil {
 		err = run(ctx, r, "up")
 	}
-	if err == nil || errors.Is(err, errComposeExitUnconfirmed) {
+	if err == nil || deploymentOutcomeUnconfirmed(err) {
 		return err
 	}
 	// Reuse the original recovery deadline and recheck inputs before a fallback build.
@@ -132,7 +133,7 @@ func (r deploymentRelease) restoreHandoffImages(ctx context.Context, args []stri
 // needsHandoffRecovery keeps the replacement serving until a failed recovery
 // or an unconfirmed Compose write can be reconciled with the Docker host.
 func needsHandoffRecovery(err error) bool {
-	return errors.Is(err, errRecoveryIncomplete) || errors.Is(err, errComposeExitUnconfirmed)
+	return errors.Is(err, errRecoveryIncomplete) || deploymentOutcomeUnconfirmed(err)
 }
 
 // finishHandoffRecovery preserves exact image references whenever recovery cannot complete safely.
@@ -144,19 +145,19 @@ func finishHandoffRecovery(ctx context.Context, args []string, images []serviceI
 		}
 		return errors.Join(activationErr, fmt.Errorf("retained previous images on the Docker host: %s", strings.Join(refs, ", ")))
 	}
-	removeHandoffImages(ctx, args, images)
-	return activationErr
+	return errors.Join(activationErr, removeHandoffImages(ctx, args, images))
 }
 
 // removeHandoffImages releases retained image references after promotion or recovery finishes.
-func removeHandoffImages(ctx context.Context, args []string, images []serviceImage) {
+func removeHandoffImages(ctx context.Context, args []string, images []serviceImage) error {
 	var tags []string
 	for _, image := range images {
 		tags = append(tags, image.tag)
 	}
 	if len(tags) > 0 {
-		removeHandoffTags(ctx, args, tags...)
+		return removeHandoffTags(ctx, args, tags...)
 	}
+	return nil
 }
 
 // promoteHandoff makes each checked image available to Compose without another build.
@@ -170,7 +171,7 @@ func (r deploymentRelease) promoteHandoff(ctx context.Context, args []string, im
 		if image.tag == destination {
 			continue
 		}
-		if _, err := proxyDocker(ctx, args, "image", "tag", image.tag, destination); err != nil {
+		if _, err := proxyDockerChange(ctx, args, "image", "tag", image.tag, destination); err != nil {
 			return fmt.Errorf("promote image for %s: %w", image.service, err)
 		}
 	}
@@ -183,9 +184,14 @@ func newHandoffTag() string {
 }
 
 // removeHandoffTags releases the private names in one Docker call, even after a partial build.
-func removeHandoffTags(ctx context.Context, args []string, tags ...string) {
+func removeHandoffTags(ctx context.Context, args []string, tags ...string) error {
 	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
 	// The completed migration container may still reference this private tag.
-	_, _ = proxyDocker(clean, args, append([]string{"image", "rm", "--force", "--no-prune"}, tags...)...)
+	_, err := proxyDockerChange(clean, args, append([]string{"image", "rm", "--force", "--no-prune"}, tags...)...)
+	if deploymentOutcomeUnconfirmed(err) {
+		return err
+	}
+	// A known cleanup failure only leaves a private tag for later pruning.
+	return nil
 }

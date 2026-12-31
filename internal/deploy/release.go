@@ -195,13 +195,18 @@ func (r deploymentRelease) restore(ctx context.Context, args []string, images []
 // deploy leaves the previous bundle usable when ingress rejects a candidate before Compose starts.
 func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *deploymentStack, next deploymentRelease, verbose bool, run releaseRunner) error {
 	started := false
+	activated := false
 	err := stack.activateRouted(ctx, args, h.Active, next, verbose, func(images []serviceImage, prepared *exec.Cmd) (activationErr error) {
 		action := "deploy"
 		var previous []serviceImage
 		if len(images) > 0 {
 			if h.Active.compatible(next) {
 				// Unverified or incomplete live identities use the checked saved-source recovery path.
-				previous, _ = h.Active.retainHandoffImages(ctx, args, images)
+				var err error
+				previous, err = h.Active.retainHandoffImages(ctx, args, images)
+				if deploymentOutcomeUnconfirmed(err) {
+					return err
+				}
 				defer func() { activationErr = finishHandoffRecovery(ctx, args, previous, activationErr) }()
 			}
 			// A failed promotion can leave only some Compose tags pointing at the new release.
@@ -215,11 +220,17 @@ func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *dep
 		}
 		started = true
 		if prepared != nil {
-			return activateDeployment(ctx, prepared, verbose)
+			err := activateDeployment(ctx, prepared, verbose)
+			activated = err == nil
+			return err
 		}
 		err := run(ctx, next, action)
+		activated = err == nil
 		return h.recoverActivation(ctx, args, previous, next, run, err)
 	})
+	if activated {
+		return afterActivation(err)
+	}
 	if err != nil && !started && h.Active.sameTarget(next) {
 		return errors.Join(err, h.Active.writeDescriptors())
 	}
@@ -228,7 +239,7 @@ func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *dep
 
 // recoverActivation returns the original failure even when the last healthy release recovers.
 func (h deploymentHistory) recoverActivation(ctx context.Context, args []string, images []serviceImage, next deploymentRelease, run releaseRunner, err error) error {
-	if err == nil || errors.Is(err, errComposeExitUnconfirmed) || !h.Active.compatible(next) {
+	if err == nil || deploymentOutcomeUnconfirmed(err) || !h.Active.compatible(next) {
 		return err
 	}
 	deploymentProgress.Actionf("Restoring the last healthy release of %s", next.Project)

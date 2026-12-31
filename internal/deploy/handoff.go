@@ -65,7 +65,7 @@ func (s deploymentStack) handoffRetryCommand() string {
 }
 
 // activateRouted keeps the public route independent of Compose's stop-before-start replacement.
-func (s deploymentStack) activateRouted(ctx context.Context, args []string, previous, next deploymentRelease, verbose bool, activate func(images []serviceImage, prepared *exec.Cmd) error) error {
+func (s deploymentStack) activateRouted(ctx context.Context, args []string, previous, next deploymentRelease, verbose bool, activate func(images []serviceImage, prepared *exec.Cmd) error) (runErr error) {
 	regular := func() error {
 		if err := next.checkInputs(); err != nil {
 			return err
@@ -143,7 +143,11 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 		var tags []string
 		images, tags = s.handoffImages(next)
 		if len(tags) > 0 {
-			defer removeHandoffTags(ctx, args, tags...)
+			defer func() {
+				if !needsHandoffRecovery(runErr) {
+					runErr = errors.Join(runErr, removeHandoffTags(ctx, args, tags...))
+				}
+			}()
 		}
 		if len(s.Migrations) > 0 {
 			migrated, err = s.prepareMigratedHandoff(ctx, args, images, next.runtimeServices(), verbose)
@@ -172,7 +176,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 		if err := next.checkInputs(); err != nil {
 			return errors.Join(err, retireHandoff(ctx, args, id))
 		}
-		if _, err := proxyDocker(ctx, args, "exec", proxyContainer, "ingress", "register", "--project", s.Name, "--domain", s.Domain, "--upstream", name+":"+port); err != nil {
+		if _, err := proxyDockerChange(ctx, args, "exec", proxyContainer, "ingress", "register", "--project", s.Name, "--domain", s.Domain, "--upstream", name+":"+port); err != nil {
 			return fmt.Errorf("switch HTTPS to %s, retry %s to reconcile the route: %w", name, s.handoffRetryCommand(), err)
 		}
 	} else if !validDockerID(id) {
@@ -330,12 +334,12 @@ func handoffLogs(ctx context.Context, args []string, id string) error {
 }
 
 // checkRollbackApp asks the saved binary which processes it starts before allowing a second instance.
-func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, image string, retained []serviceImage) bool {
+func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, image string, retained []serviceImage) (bool, error) {
 	// The about report's "app" field is an operator-defined display name.
 	// The generated service pins FORJ_APP to the process whose roles we need.
 	env, _ := s.Services[project.DefaultAppName]["environment"].(map[string]string)
 	if env["FORJ_APP"] != project.DefaultAppName {
-		return false
+		return false, nil
 	}
 	options := []string{"--progress", "quiet", "run"}
 	if len(retained) > 0 {
@@ -346,22 +350,25 @@ func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, i
 	options = append(options, "--rm", "--no-deps", "-T", project.DefaultAppName, "about", "--json")
 	cmd := s.handoffCommand(ctx, args, []serviceImage{{project.DefaultAppName, image}}, options...)
 	raw, err := cmd.Output()
+	if err = dockerChangeResult(ctx, cmd, err, nil); deploymentOutcomeUnconfirmed(err) {
+		return false, err
+	}
 	var report struct {
 		Build struct{ Components []string }
 	}
 	if err != nil || json.Unmarshal(raw, &report) != nil || !slices.Contains(report.Build.Components, "http") {
-		return false
+		return false, nil
 	}
 	for _, component := range report.Build.Components {
 		switch component {
 		case "http", "ui", "cache", "storage", "events", "mail", "lighthouse", "metrics", "observability", "grafana", "demo":
 		default:
-			return false
+			return false, nil
 		}
 	}
 	s.rollbackState = &rollbackSwitch{image: image, images: retained}
 	s.Roles[project.DefaultAppName] = deploymentAppReport{Roles: []string{"http"}}
-	return true
+	return true, nil
 }
 
 // validDockerID requires the full hexadecimal ID before using an image or retiring a container.
@@ -382,7 +389,7 @@ func retireHandoff(ctx context.Context, args []string, id string) error {
 func removeStoppedHandoff(ctx context.Context, args []string, id string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
-	_, err := proxyDocker(ctx, args, "rm", id)
+	_, err := proxyDockerChange(ctx, args, "rm", id)
 	return err
 }
 
@@ -401,7 +408,7 @@ func stopHandoff(ctx context.Context, args []string, id string) error {
 	cmd := compose.Docker(clean, args, "stop", id)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("stop temporary App: %w: %s", composeChangeResult(clean, cmd, err), strings.TrimSpace(string(output)))
+		return fmt.Errorf("stop temporary App: %w: %s", dockerChangeResult(clean, cmd, err, output), strings.TrimSpace(string(output)))
 	}
 	return nil
 }

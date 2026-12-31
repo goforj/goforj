@@ -75,13 +75,26 @@ func (s *deploymentStack) route(domain string) error {
 	return nil
 }
 
-// proxyDocker sends every operation to the same daemon selected for the build.
+// proxyDocker keeps inspection failures separate from writes with an unknown outcome.
 func proxyDocker(ctx context.Context, dockerArgs []string, args ...string) (string, error) {
+	return runProxyDocker(ctx, dockerArgs, args, false)
+}
+
+// proxyDockerChange retains ownership when the daemon may outlive its client.
+func proxyDockerChange(ctx context.Context, dockerArgs []string, args ...string) (string, error) {
+	return runProxyDocker(ctx, dockerArgs, args, true)
+}
+
+// runProxyDocker preserves Docker diagnostics while applying the shared write completion policy.
+func runProxyDocker(ctx context.Context, dockerArgs, args []string, change bool) (string, error) {
 	cmd := compose.Docker(ctx, dockerArgs, args...)
 	out, err := cmd.Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		out = exit.Stderr
+	}
+	if change {
+		err = dockerChangeResult(ctx, cmd, err, nil)
 	}
 	if err != nil {
 		return "", fmt.Errorf("proxy %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
@@ -156,7 +169,7 @@ func (p sharedProxy) launch(ctx context.Context, dockerArgs []string, image stri
 		// Allow the native server's 30-second drain to finish before Docker kills it.
 		args = append(args, "--stop-timeout", "35")
 	}
-	_, err := proxyDocker(ctx, dockerArgs, append(args, image)...)
+	_, err := proxyDockerChange(ctx, dockerArgs, append(args, image)...)
 	return err
 }
 
@@ -191,6 +204,9 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 			proxy = sharedProxy{name: proxyContainer, owner: "go-v1", running: true}
 			createErr = proxy.launch(ctx, dockerArgs, id)
 		}
+		if errors.Is(createErr, errDockerExitUnconfirmed) {
+			return createErr
+		}
 		if createErr != nil {
 			// A different Project can claim the name or bind the ports between discovery and launch.
 			// Never start its container mid-creation. The health check waits for it to become ready.
@@ -207,7 +223,7 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 	}
 	warnNGINX(proxy.owner)
 	if !proxy.running && createErr == nil {
-		if _, err := run("start", container); err != nil {
+		if _, err := proxyDockerChange(ctx, dockerArgs, "start", container); err != nil {
 			return err
 		}
 	}
@@ -239,7 +255,7 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 	// Inspect this Project's endpoints instead of listing every network on the shared proxy.
 	info, err := run("network", "inspect", "-f", `{{range .Containers}}{{.Name}} {{end}}|{{index .Labels "dev.goforj.proxy"}}`, network)
 	if err != nil {
-		if _, err := run("network", "create", "--label", proxyOwner+"="+s.Name, network); err != nil {
+		if _, err := proxyDockerChange(ctx, dockerArgs, "network", "create", "--label", proxyOwner+"="+s.Name, network); err != nil {
 			return err
 		}
 	} else {
@@ -252,7 +268,7 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 		}
 		s.probeNGINX = existingNGINX
 	}
-	_, err = run("network", "connect", network, container)
+	_, err = proxyDockerChange(ctx, dockerArgs, "network", "connect", network, container)
 	return err
 }
 
@@ -313,14 +329,18 @@ func (s deploymentStack) proxyRoute(ctx context.Context, dockerArgs []string, ac
 		return nil
 	}
 	upstream := webAlias(s.Name) + ":" + s.httpPort()
+	run := proxyDocker
+	if action == "publish" {
+		run = proxyDockerChange
+	}
 	if !s.legacyProxy {
 		if action == "publish" {
 			action = "register"
 		}
-		_, err := proxyDocker(ctx, dockerArgs, "exec", proxyContainer, "ingress", action, "--project", s.Name, "--domain", s.Domain, "--upstream", upstream)
+		_, err := run(ctx, dockerArgs, "exec", proxyContainer, "ingress", action, "--project", s.Name, "--domain", s.Domain, "--upstream", upstream)
 		return err
 	}
-	_, err := proxyDocker(ctx, dockerArgs, "exec", legacyProxyContainer, "sh", "-ec", proxyUpdate, "route", s.Name, s.Domain, upstream, action)
+	_, err := run(ctx, dockerArgs, "exec", legacyProxyContainer, "sh", "-ec", proxyUpdate, "route", s.Name, s.Domain, upstream, action)
 	return err
 }
 

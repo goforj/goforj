@@ -120,6 +120,8 @@ step() {
  echo "$1" >> "$ROOT/steps"
  if [ "$FAIL" = "edit-$1" ]; then echo 'services: {}' > "$ROOT/deploy/production/compose.override.yaml"; fi
  if [ "$FAIL" = "$1" ]; then exit 1; fi
+ if [ "$FAIL" = "lost-$1" ]; then exit 255; fi
+ if [ "$FAIL" = "cancel-$1" ]; then : > "$ROOT/changing"; exec /bin/sleep 10; fi
 }
 case "$*" in
 "exec forj-ingress ingress list") step list; echo "$ROUTES";;
@@ -171,6 +173,12 @@ esac`
 		wantErr           bool
 	}{
 		{"replace", "", normal, false},
+		{"replace", "lost-switch", "list find start find ready switch", true},
+		{"replace", "lost-promote", "list find start find ready switch drain promote", true},
+		{"replace", "lost-publish", "list find start find ready switch drain promote up publish", true},
+		{"replace", "cancel-switch", "list find start find ready switch", true},
+		{"replace", "cancel-promote", "list find start find ready switch drain promote", true},
+		{"replace", "cancel-publish", "list find start find ready switch drain promote up publish", true},
 		{"long", "", normal, false},
 		{"rollback-long", "", strings.TrimSuffix(strings.Replace(normal, " start ", " reuse ", 1), " remove"), false},
 		{"replace", "edit-ready", "list find start find ready stop remove", true},
@@ -329,11 +337,15 @@ esac`
 			previousDescriptors, nextDescriptors := previous.descriptors(), next.descriptors()
 			args := []string{"--host", "ssh://docker@fixture.test"}
 			history := deploymentHistory{Active: previous}
-			err := history.deploy(t.Context(), args, &stack, next, verbose, func(_ context.Context, _ deploymentRelease, action string) error {
+			ctx := t.Context()
+			if strings.HasPrefix(tc.fail, "cancel-") {
+				ctx = interruptedWriteContext(t, "cancel")
+			}
+			err := history.deploy(ctx, args, &stack, next, verbose, func(_ context.Context, _ deploymentRelease, action string) error {
 				before, _ := os.ReadFile("steps")
 				write("steps", string(before)+action+"\n")
 				if tc.mode == "disconnected" {
-					return errComposeExitUnconfirmed
+					return errDockerExitUnconfirmed
 				}
 				if action == "up" && (tc.mode == "activation" || strings.HasPrefix(tc.mode, "recovered")) {
 					return errors.New("replacement failed")
@@ -347,7 +359,7 @@ esac`
 			if !slices.Equal(apps, []string{"app", "worker", "scheduler", "untouched"}) || !maps.Equal(previous.descriptors(), previousDescriptors) || !maps.Equal(next.descriptors(), nextDescriptors) {
 				t.Fatal("handoff mutated a release descriptor")
 			}
-			if tc.mode == "disconnected" && (!errors.Is(err, errComposeExitUnconfirmed) || !strings.Contains(err.Error(), "Kept shop-handoff for HTTPS")) {
+			if tc.mode == "disconnected" && (!errors.Is(err, errDockerExitUnconfirmed) || !strings.Contains(err.Error(), "Kept shop-handoff for HTTPS")) {
 				t.Fatalf("lost handoff recovery instructions after disconnect: %v", err)
 			}
 			if tc.fail == "siblings" && (err == nil || !strings.Contains(err.Error(), "build replacement services: Docker Compose failed")) {
@@ -372,8 +384,15 @@ esac`
 				t.Fatalf("unexpected startup diagnostics: %v", err)
 			}
 			want := tc.steps
+			if strings.HasPrefix(tc.fail, "lost-") || strings.HasPrefix(tc.fail, "cancel-") {
+				if !errors.Is(err, errDockerExitUnconfirmed) {
+					t.Fatalf("handoff lost its interrupted result: %v", err)
+				}
+			}
 			if strings.Contains(want, " start") {
-				want += " untag"
+				if tc.mode != "disconnected" && !strings.HasPrefix(tc.fail, "lost-") && !strings.HasPrefix(tc.fail, "cancel-") {
+					want += " untag"
+				}
 				data, _ := os.ReadFile("override")
 				if !strings.Contains(string(data), `"pull_policy":"never"`) {
 					t.Fatalf("candidate could use an external image: %s", data)
@@ -441,7 +460,7 @@ echo "$REPORT"
 		stack := newDeploymentStack("shop")
 		stack.Domain = "shop.test"
 		stack.Services["app"] = map[string]any{"environment": map[string]string{"FORJ_APP": "app"}}
-		if got := stack.checkRollbackApp(t.Context(), nil, "candidate", nil); got != want || (stack.handoffExclusion(false) == "") != want || (stack.rollbackState != nil && stack.rollbackState.image == "candidate") != want {
+		if got, err := stack.checkRollbackApp(t.Context(), nil, "candidate", nil); err != nil || got != want || (stack.handoffExclusion(false) == "") != want || (stack.rollbackState != nil && stack.rollbackState.image == "candidate") != want {
 			t.Errorf("expected overlap %v for %s, got %v", want, report, got)
 		}
 	}
@@ -449,7 +468,7 @@ echo "$REPORT"
 	for _, selector := range []string{"", "worker"} {
 		stack := handoffStack()
 		stack.Services["app"]["environment"] = map[string]string{"FORJ_APP": selector}
-		if stack.checkRollbackApp(t.Context(), nil, "candidate", nil) {
+		if allowed, err := stack.checkRollbackApp(t.Context(), nil, "candidate", nil); allowed || err != nil {
 			t.Fatalf("display name authorized an unverified process %q", selector)
 		}
 	}

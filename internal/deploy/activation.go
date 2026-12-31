@@ -66,11 +66,12 @@ func (r deploymentRelease) composeBinding(host string) (composeDeployment, error
 func activateDeployment(ctx context.Context, cmd *exec.Cmd, verbose bool) error {
 	var diagnostics composeDiagnostics
 	if verbose {
-		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		cmd.Stdout, cmd.Stderr = os.Stderr, io.MultiWriter(os.Stderr, &diagnostics)
 	} else {
 		cmd.Stdout, cmd.Stderr = io.Discard, &diagnostics
 	}
-	err := composeChangeResult(ctx, cmd, cmd.Run())
+	err := cmd.Run()
+	err = dockerChangeResult(ctx, cmd, err, diagnostics.tail.Bytes())
 	if err != nil && !verbose {
 		if message := strings.TrimSpace(diagnostics.tail.String()); message != "" {
 			return fmt.Errorf("Docker Compose failed: %w\n%s", err, message)
@@ -99,34 +100,78 @@ func (d *composeDiagnostics) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// errComposeExitUnconfirmed distinguishes a lost Docker client from an
-// ordinary Compose failure that produced a definite result.
-var errComposeExitUnconfirmed = errors.New("Docker Compose disconnected before confirming the change")
+// errDockerExitUnconfirmed distinguishes a lost Docker client from a definite write failure.
+var errDockerExitUnconfirmed = errors.New("Docker disconnected before confirming the change")
+
+// errDeploymentResultUnconfirmed prevents delivery retries after activation succeeded but recording or reporting failed.
+var errDeploymentResultUnconfirmed = errors.New("deployment may have completed. Verify its result before retrying")
+
+// afterActivation keeps a completed migration out of the retry queue when
+// publishing the route, saving host history or reporting the result failed.
+func afterActivation(err error) error {
+	if err == nil {
+		return nil
+	}
+	return errors.Join(errDeploymentResultUnconfirmed, err)
+}
 
 // runComposeChange protects the interval after Docker accepts a request and
 // before its response reaches the CLI. An interrupted client cannot cancel a
 // stop, restart or removal already in progress on the daemon.
 func runComposeChange(ctx context.Context, cmd *exec.Cmd, out io.Writer) error {
-	return composeChangeResult(ctx, cmd, runDeploymentCommand(cmd, out))
+	var diagnostics composeDiagnostics
+	if cmd.Stderr == nil {
+		cmd.Stderr = &diagnostics
+	} else {
+		cmd.Stderr = io.MultiWriter(cmd.Stderr, &diagnostics)
+	}
+	err := runDeploymentCommand(cmd, out)
+	return dockerChangeResult(ctx, cmd, err, diagnostics.tail.Bytes())
 }
 
-// composeChangeResult makes interrupted writes visible to the lock owner
+// dockerChangeResult makes interrupted writes visible to the lock owner
 // before any automatic recovery can race a pending Docker operation.
-func composeChangeResult(ctx context.Context, cmd *exec.Cmd, err error) error {
+func dockerChangeResult(ctx context.Context, cmd *exec.Cmd, err error, diagnostics []byte) error {
 	if err == nil || cmd.Process == nil || cmd.ProcessState != nil && cmd.ProcessState.Success() {
 		return err
 	}
 	if cmd.ProcessState == nil || ctx.Err() != nil {
-		return errors.Join(errComposeExitUnconfirmed, err)
+		return errors.Join(errDockerExitUnconfirmed, err)
 	}
 	// A shell can report the interrupt as a numeric status. SSH uses 255
 	// when the transport ends without a remote result.
 	switch cmd.ProcessState.ExitCode() {
 	case -1, 130, 137, 143, 255:
-		return errors.Join(errComposeExitUnconfirmed, err)
-	default:
-		return err
+		return errors.Join(errDockerExitUnconfirmed, err)
 	}
+	if exit, ok := err.(*exec.ExitError); ok && diagnostics == nil {
+		// Cmd.Output captures stderr independently of its stdout result.
+		diagnostics = exit.Stderr
+	}
+	if lostDockerTransport(diagnostics) {
+		return errors.Join(errDockerExitUnconfirmed, err)
+	}
+	return err
+}
+
+// lostDockerTransport recognizes a daemon connection lost after Docker started.
+// Docker can return 1 and embed SSH's 255 in stderr. Ordinary App or build
+// failures mentioning an EOF must still allow recovery.
+func lostDockerTransport(diagnostics []byte) bool {
+	for line := range strings.SplitSeq(string(diagnostics), "\n") {
+		if strings.Contains(line, "docker system dial-stdio] has exited with exit status 255") {
+			return true
+		}
+		if !strings.Contains(line, "error during connect:") && !strings.Contains(line, "://docker.example.com/v") {
+			continue
+		}
+		for _, reason := range []string{": EOF", "unexpected EOF", "connection reset by peer", "broken pipe", "i/o timeout", "context deadline exceeded"} {
+			if strings.Contains(line, reason) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // runDeploymentCommand preserves subprocess exit codes inside a critical section.

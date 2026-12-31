@@ -258,7 +258,7 @@ func (h deploymentHistory) resumeRollback(ctx context.Context, host string, args
 }
 
 // applyRollback starts a second instance only when the saved App confirms HTTP-only roles.
-func (h deploymentHistory) applyRollback(ctx context.Context, host string, args []string, stack *deploymentStack) error {
+func (h deploymentHistory) applyRollback(ctx context.Context, host string, args []string, stack *deploymentStack) (runErr error) {
 	if err := h.Previous.writeDescriptors(); err != nil {
 		return errors.Join(err, h.Active.writeDescriptors())
 	}
@@ -271,7 +271,11 @@ func (h deploymentHistory) applyRollback(ctx context.Context, host string, args 
 		var image string
 		if len(images) == 0 {
 			image = newHandoffTag()
-			defer removeHandoffTags(ctx, args, image)
+			defer func() {
+				if !needsHandoffRecovery(runErr) {
+					runErr = errors.Join(runErr, removeHandoffTags(ctx, args, image))
+				}
+			}()
 		} else {
 			for _, saved := range images {
 				if saved.service == project.DefaultAppName {
@@ -280,8 +284,14 @@ func (h deploymentHistory) applyRollback(ctx context.Context, host string, args 
 				}
 			}
 		}
-		if image != "" && stack.checkRollbackApp(ctx, args, image, images) {
-			return h.deploy(ctx, args, stack, h.Previous, false, run)
+		if image != "" {
+			allowed, err := stack.checkRollbackApp(ctx, args, image, images)
+			if err != nil {
+				return err
+			}
+			if allowed {
+				return h.deploy(ctx, args, stack, h.Previous, false, run)
+			}
 		}
 		deploymentProgress.Warnf("%s", handoffWarning("the saved App could not confirm HTTP-only roles"))
 	}

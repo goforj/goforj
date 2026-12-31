@@ -76,7 +76,7 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 	// Only the original request can remove a route. A retry after withdrawal
 	// uses the last release's domain solely to finish draining its requests.
 	if target.Domain != "" {
-		if _, err := run("exec", proxyContainer, "ingress", "remove", "--project", target.Project, "--domain", domain); err != nil {
+		if _, err := proxyDockerChange(ctx, args, "exec", proxyContainer, "ingress", "remove", "--project", target.Project, "--domain", domain); err != nil {
 			return err
 		}
 		h.record.Withdrawn = true
@@ -94,7 +94,7 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 		if err := stack.drainIngress(ctx, args); err != nil {
 			return fmt.Errorf("HTTPS for %s is withdrawn. Leave the network connected and retry %s after active requests finish: %w", domain, retry, err)
 		}
-		if _, err := run("network", "disconnect", network, proxyContainer); err != nil {
+		if _, err := proxyDockerChange(ctx, args, "network", "disconnect", network, proxyContainer); err != nil {
 			return fmt.Errorf("HTTPS for %s is withdrawn. Retry %s to disconnect the proxy: %w", domain, retry, err)
 		}
 	}
