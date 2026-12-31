@@ -269,7 +269,7 @@ func (s Store) trackUpload(input io.Reader, index, count int, size int64) io.Rea
 	if s.UploadProgress == nil {
 		return input
 	}
-	return &uploadReader{Reader: input, next: time.Now().Add(5 * time.Second), report: func(sent int64) {
+	return &uploadReader{Reader: input, report: func(sent int64) {
 		s.UploadProgress(index, count, sent, size)
 	}}
 }
@@ -286,9 +286,12 @@ type uploadReader struct {
 // Read samples the previous read on the next request so a blocked pipe
 // cannot appear to have finished transferring its final chunk.
 func (r *uploadReader) Read(p []byte) (int, error) {
-	if r.sent > 0 && !time.Now().Before(r.next) {
+	now := time.Now()
+	if r.sent == 0 {
+		r.next = now.Add(5 * time.Second)
+	} else if !now.Before(r.next) {
 		r.report(r.sent)
-		r.next = time.Now().Add(30 * time.Second)
+		r.next = now.Add(30 * time.Second)
 	}
 	n, err := r.Reader.Read(p)
 	r.sent += int64(n)

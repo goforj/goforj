@@ -619,6 +619,7 @@ func TestUploadProgress(t *testing.T) {
 		}}
 		const content = "abcdefgh"
 		quick := store.trackUpload(strings.NewReader(content), 1, 2, int64(len(content)))
+		time.Sleep(time.Minute) // A slow helper image pull precedes the upload.
 		if got, err := io.ReadAll(quick); err != nil || string(got) != content || len(calls) != 0 {
 			t.Fatalf("fast upload: %q, %v, %v", got, calls, err)
 		}
