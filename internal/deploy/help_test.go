@@ -218,7 +218,7 @@ func TestManagedTargetCompletionsOffline(t *testing.T) {
 // named Apps and commands that need an explicit App selector.
 func TestManagedAppCompletions(t *testing.T) {
 	setupManagedHelp(t)
-	config := "project_name: shop\nrender:\n  components: [cli, web_api]\napps:\n  admin:\n    components: [cli, web_api]\n  worker:\n    components: [cli]\n  logs:\n    components: [cli, web_api]\n"
+	config := "project_name: shop\nrender:\n  components: [cli, web_api]\napps:\n  admin:\n    components: [cli, web_api, database_sqlite]\n  worker:\n    components: [cli]\n  logs:\n    components: [cli, web_api]\n"
 	if err := os.WriteFile(".goforj.yml", []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -231,6 +231,19 @@ func TestManagedAppCompletions(t *testing.T) {
 			t.Fatalf("missing default App command or selector: %v", names)
 		}
 	}
+	for _, op := range []string{"logs", "ps", "up", "start", "stop", "restart", "down"} {
+		names, handled := Completions([]string{"use", "staging", op})
+		if !handled || slices.Contains(names, "admin") != (op != "down") || slices.Contains(names, "app") != (op != "down") || slices.Contains(names, "worker") {
+			t.Errorf("unexpected service hints for %s: %v", op, names)
+		}
+		if slices.Contains(names, "migrate_admin") != (op == "logs") {
+			t.Errorf("migration suggestion for %s: %v", op, names)
+		}
+	}
+	got, handled := Completions([]string{"use", "staging", "logs", "--tail", "10", "admin"})
+	if !handled || !slices.Contains(got, "app") || slices.Contains(got, "admin") || slices.Contains(got, "--tail") {
+		t.Fatalf("selected services and flags repeated: %v", got)
+	}
 	for _, tail := range [][]string{{"admin"}, {"--", "logs"}} {
 		got, handled := Completions(append([]string{"use", "staging"}, tail...))
 		if !handled || !slices.Equal(got, []string{"--help", "about"}) {
@@ -240,7 +253,7 @@ func TestManagedAppCompletions(t *testing.T) {
 	if err := os.Remove(".goforj.yml"); err != nil {
 		t.Fatal(err)
 	}
-	got, handled := Completions([]string{"use", "staging"})
+	got, handled = Completions([]string{"use", "staging"})
 	if !handled || !slices.Contains(got, "ps") || slices.Contains(got, "admin") {
 		t.Fatalf("lifecycle help depends on local App files: %v", got)
 	}

@@ -36,7 +36,7 @@ var deploymentOperations = []deploymentOperation{
 		flags: activationFlags, mutates: true, source: true, appOwned: true,
 	},
 	{
-		name: "ps", summary: "Show service status and published ports", usage: "[--all] [--format json] [--quiet]",
+		name: "ps", summary: "Show service status and published ports", usage: "[SERVICE...] [--all] [--format json] [--quiet]",
 		flags: []string{"-a", "--all", "--format", "-q", "--quiet"}, appOwned: true,
 	},
 	{

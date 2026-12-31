@@ -93,14 +93,25 @@ func (d selectedDeployment) completionApps() []string {
 	if d.mode != managedDeployment {
 		return slices.Sorted(maps.Keys(d.Apps))
 	}
+	return managedServiceNames(false)
+}
+
+// managedServiceNames mirrors generated App names for offline completion.
+// Migration containers belong in log queries only, never in lifecycle hints.
+func managedServiceNames(includeMigrations bool) []string {
 	cfg, err := project.LoadProjectConfig()
 	if err != nil {
 		return nil
 	}
 	var names []string
 	for _, app := range projectlayout.RuntimeApps(".", cfg) {
-		if descriptor.AppComponents(cfg, app.Name).HasRuntime() {
-			names = append(names, app.Name)
+		components := descriptor.AppComponents(cfg, app.Name)
+		if !components.HasRuntime() {
+			continue
+		}
+		names = append(names, app.Name)
+		if includeMigrations && components.HasDatabase() {
+			names = append(names, "migrate_"+app.Name)
 		}
 	}
 	return names
@@ -154,7 +165,7 @@ func (d selectedDeployment) completions() []string {
 	return names
 }
 
-// operationCompletions suggests lifecycle options without reading the Project or starting Docker.
+// operationCompletions suggests services and flags without contacting the selected host.
 func (d selectedDeployment) operationCompletions(args []string) []string {
 	if args[0] == "deploy" {
 		if len(args) != 1 {
@@ -189,8 +200,12 @@ func (d selectedDeployment) operationCompletions(args []string) []string {
 	case "down":
 		return options
 	}
-	for _, app := range d.Apps {
-		options = append(options, app.Service)
+	if d.mode == managedDeployment {
+		options = append(options, managedServiceNames(args[0] == "logs")...)
+	} else {
+		for _, app := range d.Apps {
+			options = append(options, app.Service)
+		}
 	}
 	return slices.DeleteFunc(options, func(name string) bool { return selected[name] })
 }
