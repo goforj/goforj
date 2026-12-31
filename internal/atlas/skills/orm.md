@@ -127,6 +127,8 @@ rows, err := db.Query[Ticket]().
 
 Use the fluent builder for composable filters. For handwritten SQL, install sqlc v1.32.0 on your PATH. Apply migrations to the App's default development database before generating queries.
 
+Check `forj --version` and `go list -m goforj.dev goforj.dev/orm` before regenerating. The CLI selects ormgen for `forj dev`. The App compiles `make:model` from its `goforj.dev` dependency. Upgrade both together so the maker recognizes files marked `model SQL v2`.
+
 With ormgen v0.7.0, save the query below in `posts.sql` or `post.sql` beside `post.go`. Choose one filename per model. For the posts table above, this generates a method on `PostQuery` that returns the same model as a typed read.
 
 ```sql

@@ -6,7 +6,11 @@ When a release moves generated code into a framework package, remove each stock 
 
 ## Handwritten SQL on models
 
-The CLI now uses ormgen v0.7.0 for `forj dev` and `forj make:model`. If you use handwritten model queries, check for SQL files named after a table before starting development. For example, both `post.sql` and `posts.sql` can define methods on `PostQuery`. Keep the named statements in one file.
+Upgrade the CLI and the Project's `goforj.dev` dependency together before regenerating. Check `forj --version` and `go list -m goforj.dev goforj.dev/orm` from the Project root. If you replace `goforj.dev` with a local checkout, update that checkout too.
+
+The CLI runs ormgen during `forj dev`. The App compiles `make:model` from its framework dependency. Both need to support ormgen v0.7.0. An older maker can refuse to update a `queries_gen.go` file marked `model SQL v2`.
+
+If you use handwritten model queries, check for SQL files named after a table before starting development. For example, both `post.sql` and `posts.sql` can define methods on `PostQuery`. Keep the named statements in one file.
 
 When you regenerate, a model `SELECT` returns a query so you can finish it like a typed read. Change `posts.Listed(ctx)` to `posts.Listed().All(ctx)` for `:many`. Use `.First(ctx)` for `:one`. Writes, statements beginning with `WITH` and standalone reports keep `ctx` first. A build using existing generated files needs no caller changes.
 
