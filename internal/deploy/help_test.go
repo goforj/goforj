@@ -512,6 +512,35 @@ func TestDeploymentSavedStart(t *testing.T) {
 	}
 }
 
+// TestCustomMigrationHelp keeps a copied deployment command on the selected
+// binding, since a bare deploy always builds from the Project's source.
+func TestCustomMigrationHelp(t *testing.T) {
+	for _, mode := range []string{"custom", "persisted-custom", "portable"} {
+		t.Run(mode, func(t *testing.T) {
+			selection := setupEscapedAppTarget(t, mode)
+			path, command := "deploy/production.yml", "forj use production deploy"
+			if mode == "portable" {
+				path, command = "forj.deploy.yml", "forj deploy"
+			}
+			binding, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, append(binding, "migrations: [migrate_app]\n"...), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			cmd, handled, err := Dispatch(append(selection, "up", "--help"), &out)
+			if err != nil || cmd != nil || !handled || !strings.Contains(out.String(), "Use "+command+" to run migrations") {
+				t.Fatalf("migration guidance: %v, %v, %v, %s", cmd, handled, err, out.String())
+			}
+			if cmd, handled, err := Dispatch(strings.Fields(strings.TrimPrefix(command, "forj ")+" --help"), io.Discard); err != nil || !handled || cmd != nil {
+				t.Fatalf("copying %s: %v, %v, %v", command, cmd, handled, err)
+			}
+		})
+	}
+}
+
 // TestDeploymentOperationCompletions keeps shell suggestions useful after flags and service filters.
 func TestDeploymentOperationCompletions(t *testing.T) {
 	t.Chdir(t.TempDir())

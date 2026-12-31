@@ -173,7 +173,7 @@ func (d selectedDeployment) writeReleaseHelp(out io.Writer, operation, prefix st
 			fmt.Fprintln(out, "To close ports from a previous bundle, use forj deploy --publish none in the new bundle without port mappings.")
 		}
 		if len(d.Migrations) > 0 {
-			fmt.Fprintf(out, "Use %sdeploy to run migrations before replacing Apps.\n", prefix)
+			fmt.Fprintf(out, "Use %s deploy to run migrations before replacing Apps.\n", runtimePrefix(d.target))
 		}
 	}
 	if d.generated && d.Publish != "" {
