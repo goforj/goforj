@@ -136,6 +136,17 @@ func serviceControlManifest(manifest []byte, migrations []string) (string, error
 	return string(data), err
 }
 
+// bindWorkspace resolves saved inputs in the private workspace that holds the
+// host record. Reactivation and rollback must never read the caller's .env.
+func (d *composeDeployment) bindWorkspace(r deploymentRelease) {
+	dir := r.work.directory()
+	for i, path := range d.Files {
+		d.Files[i] = filepath.Join(dir, path)
+	}
+	d.EnvFile = filepath.Join(dir, ".env")
+	d.savedManifest = r.Manifest
+}
+
 // mutate keeps the lock through Docker execution and rechecks after a prompt.
 func (h *hostDeployment) mutate(ctx context.Context, d selectedDeployment, app string, argv []string, out io.Writer) (runErr error) {
 	ctx, stop := deploymentSignals(ctx)
@@ -175,11 +186,7 @@ func (h *hostDeployment) mutate(ctx context.Context, d selectedDeployment, app s
 	if err := r.checkInputs(); err != nil {
 		return err
 	}
-	for i, path := range d.Files {
-		d.Files[i] = filepath.Join(h.work.dir, path)
-	}
-	d.EnvFile = filepath.Join(h.work.dir, ".env")
-	d.savedManifest = r.Manifest
+	d.bindWorkspace(r)
 	if argv[0] == "up" {
 		if d.Domain == "" {
 			if err := checkPrivateRoute(ctx, h.engine.args, h.project, h.name); err != nil {

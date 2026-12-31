@@ -20,18 +20,32 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// canOverlap limits duplicate processes to a generated HTTP service with no background roles.
-func (s deploymentStack) canOverlap() bool {
-	if s.Domain == "" || s.legacyProxy || !slices.Equal(s.Roles[project.DefaultAppName].Roles, []string{"http"}) {
-		return false
-	}
-	if len(s.Migrations) == 0 {
-		return true
+// handoffExclusion explains the same decision to the preview and the operator
+// replacing a live App. An empty reason still requires a working route on the host.
+func (s deploymentStack) handoffExclusion(override bool) string {
+	switch {
+	case s.Domain == "":
+		return "there is no managed HTTPS domain"
+	case override:
+		return "a Compose override is active"
+	case s.legacyProxy:
+		return "the existing proxy cannot switch upstreams"
+	case !slices.Equal(s.Roles[project.DefaultAppName].Roles, []string{"http"}):
+		return "the default App must run only HTTP"
+	case len(s.Migrations) == 0:
+		return ""
 	}
 	// Only a single generated HTTP App has an unambiguous migration and promotion order.
 	migration := "migrate_" + project.DefaultAppName
-	_, declared := s.Services[migration]
-	return len(s.Apps) == 1 && declared && slices.Equal(s.Migrations, []string{migration})
+	if _, declared := s.Services[migration]; len(s.Apps) == 1 && declared && slices.Equal(s.Migrations, []string{migration}) {
+		return ""
+	}
+	return "migrations require a single generated HTTP App"
+}
+
+// handoffWarning describes the interruption risk without predicting a duration.
+func handoffWarning(reason string) string {
+	return "No HTTPS handoff because " + reason + ". Replacing the App can interrupt requests."
 }
 
 // handoffIdentity keeps container creation and recovery scoped to the same Project.
@@ -63,19 +77,27 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 		}
 		return s.proxyRoute(ctx, args, "publish")
 	}
-	if !s.canOverlap() {
+	if s.Domain == "" {
 		return regular()
 	}
-	if _, err := os.Stat(filepath.Join(s.work.directory(), "compose.override.yaml")); err == nil {
-		return regular()
-	} else if !os.IsNotExist(err) {
+	_, err := os.Stat(filepath.Join(s.work.directory(), "compose.override.yaml"))
+	if err != nil && !os.IsNotExist(err) {
 		return err
+	}
+	if reason := s.handoffExclusion(err == nil); reason != "" {
+		if previous.Domain != "" {
+			deploymentProgress.Warnf("%s", handoffWarning(reason))
+		}
+		return regular()
 	}
 	upstream, err := s.activeUpstream(ctx, args)
 	if err != nil {
 		return err
 	}
 	if upstream == "" {
+		if previous.Domain != "" {
+			deploymentProgress.Warnf("%s", handoffWarning("the proxy has no active route for this domain"))
+		}
 		return regular()
 	}
 	name, label := s.handoffIdentity()
@@ -173,9 +195,18 @@ type handoffImage struct {
 	tag     string
 }
 
+// reusesRollbackImages distinguishes a verified set of retained images from
+// a rollback probe that built just the temporary HTTP image.
+func (s deploymentStack) reusesRollbackImages() bool {
+	return s.rollbackState != nil && len(s.rollbackState.images) > 0
+}
+
 // handoffImages isolates partial builds. The migration shares the HTTP image, and rollback
 // owns the tag it already inspected. Only newly allocated tags need cleanup here.
 func (s deploymentStack) handoffImages(next deploymentRelease) ([]handoffImage, []string) {
+	if s.reusesRollbackImages() {
+		return s.rollbackState.images, nil
+	}
 	var images []handoffImage
 	var tags []string
 	var app string
@@ -311,7 +342,11 @@ func (r deploymentRelease) promoteHandoff(ctx context.Context, args []string, im
 		return fmt.Errorf("read release image names: %w", err)
 	}
 	for _, image := range images {
-		if _, err := proxyDocker(ctx, args, "image", "tag", image.tag, manifest.imageName(r.Project, image.service)); err != nil {
+		destination := manifest.imageName(r.Project, image.service)
+		if image.tag == destination {
+			continue
+		}
+		if _, err := proxyDocker(ctx, args, "image", "tag", image.tag, destination); err != nil {
 			return fmt.Errorf("promote image for %s: %w", image.service, err)
 		}
 	}
@@ -434,7 +469,9 @@ func (s deploymentStack) startHandoff(ctx context.Context, args []string, images
 	deploymentProgress.Actionf("Checking replacement for %s before switching HTTPS", s.Domain)
 	name, label := s.handoffIdentity()
 	options := []string{"run"}
-	if len(s.Migrations) == 0 && len(images) > 1 {
+	if s.reusesRollbackImages() {
+		options = append(options, "--pull", "never")
+	} else if len(s.Migrations) == 0 && len(images) > 1 {
 		build := []string{"build"}
 		for _, image := range images {
 			if s.rollbackState == nil || image.service != project.DefaultAppName {
@@ -472,8 +509,15 @@ func handoffLogs(ctx context.Context, args []string, id string) error {
 }
 
 // checkRollbackApp asks the saved binary which processes it starts before allowing a second instance.
-func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, image string) bool {
-	cmd := s.handoffCommand(ctx, args, []handoffImage{{project.DefaultAppName, image}}, "--progress", "quiet", "run", "--build", "--rm", "--no-deps", "-T", project.DefaultAppName, "about", "--json")
+func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, image string, retained []handoffImage) bool {
+	options := []string{"--progress", "quiet", "run"}
+	if len(retained) > 0 {
+		options = append(options, "--pull", "never")
+	} else {
+		options = append(options, "--build")
+	}
+	options = append(options, "--rm", "--no-deps", "-T", project.DefaultAppName, "about", "--json")
+	cmd := s.handoffCommand(ctx, args, []handoffImage{{project.DefaultAppName, image}}, options...)
 	raw, err := cmd.Output()
 	var report struct {
 		App   string
@@ -489,7 +533,7 @@ func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, i
 			return false
 		}
 	}
-	s.rollbackState = &rollbackSwitch{image: image}
+	s.rollbackState = &rollbackSwitch{image: image, images: retained}
 	s.Roles[project.DefaultAppName] = deploymentAppReport{Roles: []string{"http"}}
 	return true
 }

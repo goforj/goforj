@@ -42,11 +42,11 @@ func TestDeploymentSharedMigrationImage(t *testing.T) {
 // TestMigratedHandoffEligibility keeps coupled schemas and background roles on the existing path.
 func TestMigratedHandoffEligibility(t *testing.T) {
 	s := migratedHTTPStack()
-	if !s.canOverlap() {
+	if s.handoffExclusion(false) != "" {
 		t.Fatal("expected the API preset to support an HTTP handoff")
 	}
 	s.Name = strings.Repeat("x", 128)
-	if !s.canOverlap() {
+	if s.handoffExclusion(false) != "" {
 		t.Fatal("the shortened handoff alias must also work with migrations")
 	}
 	for _, change := range []func(*deploymentStack){
@@ -58,7 +58,7 @@ func TestMigratedHandoffEligibility(t *testing.T) {
 	} {
 		copy := migratedHTTPStack()
 		change(&copy)
-		if copy.canOverlap() {
+		if copy.handoffExclusion(false) == "" {
 			t.Fatalf("unsafe deployment was eligible: %+v", copy)
 		}
 	}

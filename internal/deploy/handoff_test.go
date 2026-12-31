@@ -44,7 +44,7 @@ func TestHandoffEligibility(t *testing.T) {
 			s.Migrations = []string{"migrate_app"}
 		}
 		s.Roles["app"] = deploymentAppReport{Roles: tc.roles}
-		if s.canOverlap() != tc.allowed {
+		if (s.handoffExclusion(false) == "") != tc.allowed {
 			t.Fatalf("incorrect handoff decision for %+v", tc)
 		}
 	}
@@ -62,7 +62,7 @@ func TestHandoffDNSBoundaries(t *testing.T) {
 		}
 		seen[name] = true
 		again, _ := stack.handoffIdentity()
-		if name != again || (name == stack.Name+"-handoff") != (size <= 55) || !stack.canOverlap() {
+		if name != again || (name == stack.Name+"-handoff") != (size <= 55) || stack.handoffExclusion(false) != "" {
 			t.Fatalf("unstable identity or incorrect overlap for %d characters: %q", size, name)
 		}
 		stack.Name = stack.Name[:size-1] + "y"
@@ -432,7 +432,7 @@ echo "$REPORT"
 		t.Setenv("REPORT", report)
 		stack := newDeploymentStack("shop")
 		stack.Domain = "shop.test"
-		if got := stack.checkRollbackApp(t.Context(), nil, "candidate"); got != want || stack.canOverlap() != want || (stack.rollbackState != nil && stack.rollbackState.image == "candidate") != want {
+		if got := stack.checkRollbackApp(t.Context(), nil, "candidate", nil); got != want || (stack.handoffExclusion(false) == "") != want || (stack.rollbackState != nil && stack.rollbackState.image == "candidate") != want {
 			t.Errorf("expected overlap %v for %s, got %v", want, report, got)
 		}
 	}

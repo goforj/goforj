@@ -196,6 +196,12 @@ func (r deploymentRelease) repairImages(ctx context.Context, d composeDeployment
 	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
 		return fmt.Errorf("read saved image references: %w", err)
 	}
+	return r.repairManifestImages(ctx, d, manifest, out)
+}
+
+// repairManifestImages checks each managed image against the saved build
+// before fetching any binaries. Rollback already has the parsed manifest.
+func (r deploymentRelease) repairManifestImages(ctx context.Context, d composeDeployment, manifest releaseManifest, out io.Writer) error {
 	// Operator-owned build contexts travel with the saved Compose override.
 	// Their images follow that override's own build and pull policy.
 	var services []string

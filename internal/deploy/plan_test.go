@@ -2,7 +2,9 @@ package deploy
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -199,6 +201,57 @@ func TestDeploymentAboutGuidance(t *testing.T) {
 		if got := deploymentAbout("forj use production", apps); got != tc.want {
 			t.Errorf("%v: got %q, want %q", tc.apps, got, tc.want)
 		}
+	}
+}
+
+// TestPreviewTrafficImpact distinguishes file-only overrides from the explicit instruction to withdraw one.
+func TestPreviewTrafficImpact(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api")
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(deploymentDir+"/app.env", []byte("APP_DEBUG=0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ body, want, avoid string }{
+		{"services: {app: {env_file: app.env}}", "a Compose override is active. Replacing the App can interrupt requests", "Eligible"},
+		{"", "Handoff    Eligible", "a Compose override is active"},
+	} {
+		if err := os.WriteFile(deploymentDir+"/compose.override.yaml", []byte(tc.body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		out := deploymentPreviewOutput(t, "--domain", "shop.example.com")
+		if !strings.Contains(out, tc.want) || strings.Contains(out, tc.avoid) {
+			t.Fatal(out)
+		}
+	}
+}
+
+// TestOverrideTrafficWarning checks that a saved override warns before replacing the App, even from a fresh checkout.
+func TestOverrideTrafficWarning(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(deploymentDir+"/compose.override.yaml", []byte("services: {}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	original := deploymentProgress
+	t.Cleanup(func() { deploymentProgress = original })
+	var out strings.Builder
+	deploymentProgress = console.New(console.Config{Stdout: &out, Stderr: &out})
+	stack := handoffStack()
+	active := deploymentRelease{Domain: stack.Domain}
+	next := deploymentRelease{Inputs: fixtureReleaseInputs(t)}
+	stop := errors.New("stop before starting Compose")
+	err := stack.activateRouted(t.Context(), nil, active, next, false, func([]handoffImage, *exec.Cmd) error {
+		if !strings.Contains(out.String(), "a Compose override is active. Replacing the App can interrupt requests") {
+			t.Errorf("no explanation before activation: %q", out.String())
+		}
+		return stop
+	})
+	if !errors.Is(err, stop) {
+		t.Fatalf("unexpected activation outcome: %v", err)
 	}
 }
 

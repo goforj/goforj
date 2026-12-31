@@ -214,7 +214,7 @@ func TestDeploymentRollbackStack(t *testing.T) {
     environment: {API_HTTP_PORT: "8135"}
   reports: {}`}
 	s := release.rollbackStack()
-	if s == nil || s.Domain != release.Domain || len(s.Services) != 2 || s.Services["app"]["environment"].(map[string]string)["API_HTTP_PORT"] != "8135" || s.canOverlap() {
+	if s == nil || s.Domain != release.Domain || len(s.Services) != 2 || s.Services["app"]["environment"].(map[string]string)["API_HTTP_PORT"] != "8135" || s.handoffExclusion(false) == "" {
 		t.Fatalf("rollback must still verify the compiled roles: %+v", s)
 	}
 	for _, edit := range []func(*deploymentRelease){

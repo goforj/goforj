@@ -66,6 +66,8 @@ func (c Cmd) previewPlan(ctx context.Context) (_ *deploymentPlan, runErr error) 
 	if err != nil {
 		return nil, err
 	}
+	// An empty local file explicitly clears the override saved on the host.
+	plan.override = len(raw) > 0
 	if err := checkManagedMounts(raw); err != nil {
 		return nil, err
 	}
@@ -427,6 +429,11 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 			fmt.Fprintf(&b, "  HTTPS      https://%s (ports 80 and 443)\n", p.Domain)
 			if !p.keepHTTPS {
 				fmt.Fprintln(&b, "  Proxy      Reuse the host proxy or start GoForj Ingress")
+			}
+			if reason := p.handoffExclusion(p.override); reason != "" {
+				fmt.Fprintln(&b, "  Warning    "+handoffWarning(reason))
+			} else {
+				fmt.Fprintln(&b, "  Handoff    Eligible if GoForj Ingress serves this domain and no override is active")
 			}
 		case "external":
 			fmt.Fprintf(&b, "  HTTP       Internal port %s for an external proxy\n", app.InternalPort)
