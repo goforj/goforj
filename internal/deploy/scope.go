@@ -88,6 +88,13 @@ var deploymentSourceCommands = []string{
 	"deploy:listen", "deploy:ci", "deploy:rollback", "deploy:unroute",
 }
 
+// StackOnlyCommand prevents suggestions and routing from turning a single
+// App selection into an implicit operation on the entire Compose project.
+func StackOnlyCommand(name string) bool {
+	op, ok := operationPolicy(name)
+	return ok && !op.appOwned
+}
+
 // AppOwnedCommand preserves App ownership of command names introduced by deployment support.
 // These names belong to the framework only when no App selector precedes them.
 func AppOwnedCommand(name string) bool {

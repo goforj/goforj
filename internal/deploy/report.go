@@ -12,6 +12,7 @@ import (
 
 	"goforj.dev/console"
 	"goforj.dev/internal/clioutput"
+	"goforj.dev/internal/compose"
 )
 
 var deploymentProgress = deploymentConsole()
@@ -44,6 +45,7 @@ type deploymentReport struct {
 	Project        string                         `json:"project"`
 	Environment    string                         `json:"environment"`
 	Host           string                         `json:"host,omitempty"`
+	Context        string                         `json:"context,omitempty"`
 	Domain         string                         `json:"domain,omitempty"`
 	Architecture   string                         `json:"architecture"`
 	Apps           map[string]deploymentAppReport `json:"apps"`
@@ -84,6 +86,9 @@ func (c Cmd) report(ctx context.Context, plan *deploymentPlan, host *hostDeploym
 		stack.Roles[name] = app
 	}
 	report := deploymentReport{Revision: c.Revision, SchemaVersion: 1, Target: c.Target, Project: stack.Name, Environment: "production", Host: c.Host, Domain: stack.Domain, Architecture: engine.arch, Apps: stack.Roles}
+	if c.Host == "" {
+		report.Context = compose.DockerContext(ctx)
+	}
 	report.Excluded = plan.excluded
 	if len(stack.Migrations) > 0 {
 		report.RollbackReason = migrationRollbackReason

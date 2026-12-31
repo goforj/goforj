@@ -50,6 +50,9 @@ func printTargetHelp(out io.Writer) string {
 	}
 	fmt.Fprintln(out, "  Always local  dev, build, run, make:*, env:*, backup:*, project:*, atlas:*")
 	if selection.Name == "" && err == nil {
+		if name := deploy.LocalDeployDefault(); name != "" {
+			fmt.Fprintf(out, "  Deployment    forj deploy targets %s\n", name)
+		}
 		fmt.Fprintln(out, "  Targets       forj use to list, forj use NAME to select")
 		fmt.Fprintln(out, "  Preview       forj deploy --dry-run")
 		fmt.Fprintln(out, "  Inspect once  forj use NAME ps")

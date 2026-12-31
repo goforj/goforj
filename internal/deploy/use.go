@@ -39,7 +39,8 @@ Run once without switching
 
 Your selection persists across terminals for this checkout. It applies to
 App commands, service operations and managed releases. Development commands
-such as build, dev and make:controller stay local.
+such as build, dev and make:controller stay local. With local selected,
+forj deploy still uses the only target in deploy.yaml.
 
 CI ignores personal selections. Name the target for each operation.
   forj use staging --no-interaction restart
@@ -134,7 +135,22 @@ func clearTarget() error {
 		return err
 	}
 	fmt.Println("Using local development for this checkout.")
+	if name := LocalDeployDefault(); name != "" {
+		fmt.Printf("forj deploy still targets %s.\n", name)
+	}
 	return nil
+}
+
+// LocalDeployDefault names the only shared destination without blocking local work on a damaged deploy.yaml.
+func LocalDeployDefault() string {
+	if requireDeploymentProject() != nil {
+		return ""
+	}
+	cfg, err := targets.Load()
+	if err != nil {
+		return ""
+	}
+	return cfg.OnlyTarget()
 }
 
 // SelectionStatus gives help the same offline destination check as the target list.
@@ -218,6 +234,9 @@ func listTargets(w io.Writer) error {
 		fmt.Fprintln(w, "\nRun forj deploy to create the first deployment.")
 	case active.Name == "":
 		fmt.Fprintln(w, "\nSelect with forj use NAME or inspect once with forj use NAME ps.")
+		if name := cfg.OnlyTarget(); name != "" {
+			fmt.Fprintf(w, "forj deploy targets %s.\n", name)
+		}
 	default:
 		fmt.Fprintln(w, "\nInspect with forj ps or switch back with forj use local.")
 	}

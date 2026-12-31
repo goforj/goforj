@@ -116,9 +116,7 @@ func configuredDestination(config targets.Config, requested string, selected tar
 		case 0:
 			requested = "production"
 		case 1:
-			for name := range config.Targets {
-				requested = name
-			}
+			requested = config.OnlyTarget()
 		default:
 			return destination{}, fmt.Errorf("choose a deployment target with forj use NAME or pass --target NAME. Available targets: %s", strings.Join(slices.Sorted(maps.Keys(config.Targets)), ", "))
 		}

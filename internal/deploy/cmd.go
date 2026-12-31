@@ -56,7 +56,7 @@ Use forj deploy:unroute to withdraw HTTPS. Pass --domain to restore it.
 Repeat --publish for the full set of ports or use --publish none to close them.
 Omit --publish to keep the host's saved mappings, including partial withdrawals.
 Switching to --ingress loopback keeps a saved domain public.`)
-	cmd.Flag(&c.Target).Help("Target in deploy.yaml, defaulting to the active selection")
+	cmd.Flag(&c.Target).Help("Selected target or the only target in deploy.yaml")
 	cmd.Flag(&c.EnvFile).Help("Supply production settings for this deployment, replacing the host copy")
 	cmd.Flag(&c.DryRun).Help("Preview without builds, file changes or host access")
 	cmd.Flag(&c.NoInteraction).Help("Skip prompts with --target, or --host for a new destination")
@@ -114,6 +114,9 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 		}
 		if c.DryRun {
 			requested.DryRun = false
+			if requested.NoInteraction && d.configured {
+				requested.Target = d.name
+			}
 			return preview.preview(os.Stdout, *c, requested.deployCommand(), requested.firstRun(d.configured))
 		}
 		if guided {

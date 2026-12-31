@@ -350,6 +350,18 @@ func (d composeDeployment) validate() error {
 	return nil
 }
 
+// validateAppCommand checks names from the live release, which may include
+// Apps missing from this branch. An App selector must never imply stack removal.
+func (d selectedDeployment) validateAppCommand(app, command string, escaped bool) error {
+	if !escaped && StackOnlyCommand(command) {
+		return fmt.Errorf("down removes the whole stack. Use %s down for the stack, %s stop SERVICE for one service, or forj use %s -- %s down for the App command", d.prefix, d.prefix, d.target, app)
+	}
+	if !d.explicit && command != "help" && sourceCommand(command) && !AppOwnedCommand(command) {
+		return fmt.Errorf("framework command %q runs locally. Check out App %q to use it, or see deployed commands with forj use %s -- %s --help", command, app, d.target, app)
+	}
+	return nil
+}
+
 // invocation resolves App names and the explicit -- escape before deciding which safeguards apply.
 func (d selectedDeployment) invocation() (string, []string, error) {
 	args := d.args
@@ -363,7 +375,8 @@ func (d selectedDeployment) invocation() (string, []string, error) {
 	}
 	prefix := d.prefix
 	args = d.normalizeAppHelp(args)
-	if args[0] == "--" {
+	escaped := args[0] == "--"
+	if escaped {
 		args = args[1:]
 		if len(args) == 0 {
 			return "", nil, fmt.Errorf("expected an App name after --. Try %s", strings.TrimSpace(prefix+" -- APP --help"))
@@ -375,10 +388,10 @@ func (d selectedDeployment) invocation() (string, []string, error) {
 	name := project.DefaultAppName
 	if _, ok := d.Apps[args[0]]; ok {
 		name, args = args[0], args[1:]
-		// The live release can have an App missing from this branch. Its
-		// selector was invisible to the checkout's source-command check.
-		if cmd := runtimeArgs(args); d.target != "" && !d.explicit && len(cmd) > 0 && cmd[0] != "help" && sourceCommand(cmd[0]) && !AppOwnedCommand(cmd[0]) {
-			return "", nil, fmt.Errorf("framework command %q runs locally. Check out App %q to use it, or see deployed commands with forj use %s -- %s --help", cmd[0], name, d.target, name)
+		if cmd := runtimeArgs(args); d.target != "" && len(cmd) > 0 {
+			if err := d.validateAppCommand(name, cmd[0], escaped); err != nil {
+				return "", nil, err
+			}
 		}
 	}
 	_, ok := d.Apps[name]

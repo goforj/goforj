@@ -52,3 +52,25 @@ func TestLocalRuntimeCLIExitStatus(t *testing.T) {
 		}
 	}
 }
+
+// TestLocalRuntimeEmptyOutput protects scripts that inspect container IDs or count JSON results.
+func TestLocalRuntimeEmptyOutput(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".goforj.yml"), []byte("project_name: Example\nmodule_name: example.com/app\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("FORJ_APP", "")
+	for _, tc := range []struct{ args, want string }{
+		{"ps\n--format\njson", "[]\n"}, {"ps\n--format=json", "[]\n"}, {"ps\n-q", ""}, {"ps\n--quiet", ""}, {"ps\n--quiet\n--format=json", ""},
+	} {
+		child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestLocalRuntimeCLIExitStatus$")
+		child.Dir = root
+		child.Env = append(os.Environ(), "FORJ_TEST_LOCAL_RUNTIME_ARGS="+tc.args)
+		output, err := child.CombinedOutput()
+		if err != nil || string(output) != tc.want {
+			t.Errorf("%q produced %q (%v), want %q", tc.args, output, err, tc.want)
+		}
+	}
+}

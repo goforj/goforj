@@ -92,7 +92,7 @@ func completions(root *command.Help, words []string, generated bool) []string {
 			}
 		}
 		for _, node := range nodes {
-			if !node.Hidden {
+			if !node.Hidden && !(scoped && deploy.StackOnlyCommand(node.Name)) {
 				candidates = append(candidates, node.Name)
 				candidates = append(candidates, node.Aliases...)
 			}
@@ -102,7 +102,7 @@ func completions(root *command.Help, words []string, generated bool) []string {
 		}
 	} else {
 		current := findCommand(nodes, args[0])
-		if current == nil || current.Hidden {
+		if current == nil || current.Hidden || scoped && deploy.StackOnlyCommand(current.Name) {
 			return nil
 		}
 		// Complete from metadata only. The App may not have a binary yet.

@@ -90,7 +90,7 @@ echo '{"Project":"shop","Service":"admin","State":"running","Publishers":[{"Prot
 		remote := report(Cmd{Host: "remote"})
 		var data deploymentReport
 		raw := report(Cmd{Host: "remote", JSON: true})
-		if err := json.Unmarshal([]byte(raw), &data); err != nil || data.Target != "stage-east" || !strings.Contains(data.Tunnel, "ExitOnForwardFailure=yes") {
+		if err := json.Unmarshal([]byte(raw), &data); err != nil || data.Target != "stage-east" || data.Host != "remote" || data.Context != "" || !strings.Contains(data.Tunnel, "ExitOnForwardFailure=yes") {
 			t.Fatalf("JSON report: %s (%v)", raw, err)
 		}
 		if !strings.HasSuffix(remote, next) || !strings.Contains(remote, "another terminal\n  "+data.Tunnel+"\n") {
@@ -150,7 +150,7 @@ func TestSSHContextAccess(t *testing.T) {
 	})
 	const want = "ssh -N -L 127.0.0.1:42001:127.0.0.1:42001 -o ExitOnForwardFailure=yes -p 2222 ops@host"
 	var report deploymentReport
-	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Tunnel != want {
+	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Tunnel != want || report.Context != "fixture" || report.Host != "" {
 		t.Fatalf("deploy access %s: %v", raw, err)
 	}
 	r := deploymentRelease{Apps: []string{"app"}, Manifest: "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}

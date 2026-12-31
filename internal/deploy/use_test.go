@@ -649,7 +649,8 @@ func TestSelectedConsentSyntax(t *testing.T) {
 		{"use production down --no-interaction", "forj use production --no-interaction COMMAND"},
 		{"down --target production --no-interaction", "forj use production --no-interaction COMMAND"},
 		{"restart app", "forj use production --no-interaction COMMAND"},
-		{"app down --private=unlisted", "forj use production --no-interaction COMMAND"},
+		{"app task --private=unlisted", "forj use production --no-interaction COMMAND"},
+		{"app down --private=unlisted", "forj use production -- app down"},
 	} {
 		_, stderr, err := captureUseOutput(t, func() error {
 			_, _, err := Dispatch(strings.Fields(tc.line), io.Discard)
@@ -1036,5 +1037,39 @@ func TestCustomSelectionRejectsAmbientHostChange(t *testing.T) {
 		if err := listTargets(&out); err != nil || !strings.Contains(out.String(), "Check deploy/staging.yml (selection changed)") {
 			t.Fatalf("listing did not report stale destination: %s, %v", out.String(), err)
 		}
+	}
+}
+
+// TestLocalDeployDefault keeps the source destination visible without preventing a return to local development.
+func TestLocalDeployDefault(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api")
+	for _, tc := range []struct{ config, want string }{
+		{"targets: {}", ""},
+		{"targets: {release: {host: user@host}}", "release"},
+		{"targets: {production: {host: live}, qa: {host: test}}", ""},
+		{"targets: [broken]", ""},
+	} {
+		if err := os.WriteFile("deploy.yaml", []byte(tc.config), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := LocalDeployDefault(); got != tc.want {
+			t.Errorf("default for %s = %q, want %q", tc.config, got, tc.want)
+		}
+		out, _, err := captureUseOutput(t, clearTarget)
+		if err != nil || strings.Contains(out, "forj deploy still targets release") != (tc.want != "") {
+			t.Fatalf("switch to local: %q %v", out, err)
+		}
+		if tc.want != "" {
+			var listing strings.Builder
+			if err := listTargets(&listing); err != nil || !strings.Contains(listing.String(), "forj deploy targets release") {
+				t.Fatalf("list: %s, %v", listing.String(), err)
+			}
+		}
+	}
+	if err := os.Remove(".goforj.yml"); err != nil {
+		t.Fatal(err)
+	}
+	if got := LocalDeployDefault(); got != "" {
+		t.Fatal(got)
 	}
 }

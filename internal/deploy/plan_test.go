@@ -88,7 +88,7 @@ func TestDeploymentPreview(t *testing.T) {
 	}
 	app := report.Apps["app"]
 	if !report.DryRun || report.SchemaVersion != 1 || !report.Provision || !report.GrantDockerAccess ||
-		report.Environment != "production" || report.Host != "ops@host:2222" || report.Domain != "shop.example.com" || report.RollbackReason != migrationRollbackReason ||
+		report.Environment != "production" || report.Context != "" || report.Host != "ops@host:2222" || report.Domain != "shop.example.com" || report.RollbackReason != migrationRollbackReason ||
 		report.Override || len(report.Apps) != 2 || app.HTTP != "https" || app.Database != "sqlite" || app.DatabaseOwner != "volume" ||
 		app.InternalPort != "3000" || report.Apps["invoices"].HTTP != "" || strings.Join(report.Migrations, ",") != "migrate_app" {
 		t.Fatal(raw)
@@ -110,11 +110,11 @@ func TestDeploymentPreviewCommand(t *testing.T) {
 		}
 	}
 	check(true, "forj deploy")
-	check(false, "forj deploy --no-interaction", "--no-interaction")
+	check(false, "forj deploy --no-interaction --host USER@HOST", "--no-interaction")
 	check(false, "forj deploy --host ops@shop:2222 --domain shop.example.com --ingress loopback --publish 9000:7000/tcp,9000:7000/udp --provision --grant-docker-access",
 		"--host", "ops@shop:2222", "--provision", "--grant-docker-access", "--domain", "shop.example.com", "--ingress", "loopback",
 		"--publish", "9000:7000/tcp", "--publish", "9000:7000/udp")
-	check(false, "forj deploy --publish none --no-interaction --verbose", "--no-interaction", "--verbose", "--publish", "none")
+	check(false, "forj deploy --publish none --no-interaction --verbose --host USER@HOST", "--no-interaction", "--verbose", "--publish", "none")
 	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -122,6 +122,8 @@ func TestDeploymentPreviewCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(false, "forj deploy")
+	check(false, "forj deploy --target production --no-interaction", "--no-interaction")
+	check(false, "forj deploy --target production --publish none --no-interaction", "--publish", "none", "--no-interaction")
 	check(false, "forj deploy --publish 8000:3000", "--publish", "8000:3000")
 	revision := strings.Repeat("b", 40)
 	if got := (Cmd{Revision: revision, DryRun: true}).deployCommand(); got != "forj deploy --revision "+revision {
@@ -751,4 +753,38 @@ func TestDeploymentPreviewExplicitEnvironment(t *testing.T) {
 	if err != nil || len(files) != 2 {
 		t.Fatalf("offline preview wrote files %v %v", files, err)
 	}
+}
+
+// TestContextPreview preserves the exact deployment destination in scripts and printed suggestions.
+func TestContextPreview(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api")
+	t.Setenv("DOCKER_CONTEXT", "developer")
+	if err := (targets.Config{}).Save("staging", targets.Target{Context: "shared"}); err != nil {
+		t.Fatal(err)
+	}
+	var report deploymentPreview
+	raw := deploymentPreviewOutput(t, "--json")
+	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Host != "" || report.Context != "shared" || report.Target != "staging" {
+		t.Fatalf("context preview: %s (%v)", raw, err)
+	}
+	verify := func() {
+		t.Helper()
+		human := deploymentPreviewOutput(t, "--no-interaction")
+		_, after, ok := strings.Cut(human, "To deploy, run\n  forj ")
+		if !ok {
+			t.Fatalf("missing suggestion: %s", human)
+		}
+		var cmd Cmd
+		if _, err := commandtest.Parse(t.Context(), strings.Fields(after), &cmd); err != nil || cmd.Target != "staging" || !cmd.NoInteraction || cmd.DryRun {
+			t.Fatalf("suggested command cannot run unattended: %s (%v)", human, err)
+		}
+	}
+	verify()
+	if err := (targets.Config{}).Save("production", targets.Target{Host: "deploy@live"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := targets.Select(targets.Selection{Name: "staging", Project: "app-24-hours-staging", Context: "shared", Daemon: "id"}); err != nil {
+		t.Fatal(err)
+	}
+	verify()
 }

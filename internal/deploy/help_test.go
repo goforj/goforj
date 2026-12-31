@@ -53,6 +53,31 @@ func TestEscapedAppExamples(t *testing.T) {
 	}
 }
 
+// TestAppStackRemovalScope keeps help, completion and execution on the same
+// side of the boundary between an App command and removing the whole stack.
+func TestAppStackRemovalScope(t *testing.T) {
+	for _, mode := range []string{"custom", "persisted-custom", "managed", "persisted-managed"} {
+		t.Run(mode, func(t *testing.T) {
+			selection := setupEscapedAppTarget(t, mode)
+			for _, line := range []string{"admin down", "admin down --help", "help admin down", "admin help down"} {
+				args := append(slices.Clone(selection), strings.Fields(line)...)
+				cmd, handled, err := Dispatch(args, io.Discard)
+				if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "stop SERVICE") || !strings.Contains(err.Error(), "forj use production -- admin down") {
+					t.Fatalf("ambiguous %v: %v, %v, %v", args, cmd, handled, err)
+				}
+			}
+			names, handled := Completions(append(slices.Clone(selection), "admin"))
+			if handled && slices.Contains(names, "down") {
+				t.Fatalf("App offered stack removal: %v", names)
+			}
+			cmd, handled, err := Dispatch(strings.Fields("use production -- admin down --help"), io.Discard)
+			if err == nil || !handled || cmd != nil || !strings.Contains(err.Error(), `can change data in "admin"`) {
+				t.Fatalf("explicit App command: %v, %v, %v", cmd, handled, err)
+			}
+		})
+	}
+}
+
 // TestEscapedAppCompletions keeps source collisions behind an executable selector in every binding.
 func TestEscapedAppCompletions(t *testing.T) {
 	for _, mode := range []string{"portable", "custom", "persisted-custom", "managed", "persisted-managed"} {

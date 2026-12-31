@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"goforj.dev/command"
@@ -150,6 +151,13 @@ func runLocalCompose(ctx context.Context, operation string, options, services []
 		return fmt.Errorf("custom Compose startup task cannot be used for %s; run your configured Compose command directly", operation)
 	}
 	if !found {
+		// Never let a successful machine-readable query look like a container ID.
+		if operation == "ps" && (slices.Contains(options, "--quiet") || slices.Contains(options, "--format=json")) {
+			if !slices.Contains(options, "--quiet") {
+				fmt.Println("[]")
+			}
+			return nil
+		}
 		console.Infof("No development Compose services selected")
 		return nil
 	}

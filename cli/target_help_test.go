@@ -25,6 +25,10 @@ func TestTargetHelp(t *testing.T) {
 	}
 	writeDiscoveryFile(t, ".goforj.yml", "project_name: Shop\nmodule_name: example.org/shop\n")
 	writeDiscoveryFile(t, "deploy.yaml", "targets:\n  production:\n    host: private-user@private-host\n")
+	out.Reset()
+	if printTargetHelp(&out) != "" || !strings.Contains(out.String(), "forj deploy targets production") || strings.Contains(out.String(), "private-") {
+		t.Fatalf("missing deployment destination or exposed host in local help: %s", out.String())
+	}
 	if err := targets.Select(targets.Selection{Name: "production", Project: "shop-production", Host: "private-user@private-host", Daemon: "private-daemon"}); err != nil {
 		t.Fatal(err)
 	}
@@ -146,6 +150,7 @@ func TestActiveTargetCompletions(t *testing.T) {
 		words []string
 		want  string
 	}{
+		{[]string{"do"}, "down"},
 		{[]string{"lo"}, "logs"},
 		{[]string{"a"}, "about"},
 		{[]string{"env:"}, "env:init"},
@@ -158,6 +163,11 @@ func TestActiveTargetCompletions(t *testing.T) {
 	} {
 		if got := completions(&model, test.words, true); !slices.Contains(got, test.want) {
 			t.Errorf("completions(%q) = %q, missing %q", test.words, got, test.want)
+		}
+	}
+	for _, args := range [][]string{{"admin", "do"}, {"admin", "down", "--"}} {
+		if got := completions(&model, args, true); slices.Contains(got, "down") || slices.Contains(got, "--help") {
+			t.Errorf("suggested stack removal for a single App: %v", got)
 		}
 	}
 	out := captureStdout(t, func() {

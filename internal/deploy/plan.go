@@ -297,6 +297,7 @@ type deploymentPreview struct {
 	Project           string                          `json:"project"`
 	Environment       string                          `json:"environment"`
 	Host              string                          `json:"host,omitempty"`
+	Context           string                          `json:"context,omitempty"`
 	Domain            string                          `json:"domain,omitempty"`
 	Revision          string                          `json:"revision,omitempty"`
 	Provision         bool                            `json:"provision"`
@@ -391,7 +392,7 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 	report := deploymentPreview{
 		Excluded: p.excluded, SavedTarget: p.savedHost,
 		SchemaVersion: 1, Target: p.targetName, DryRun: true, Project: p.Name, Environment: "production",
-		Host: cmd.Host, Domain: p.Domain, Ingress: p.Ingress, Revision: cmd.Revision, Provision: cmd.Provision,
+		Host: cmd.Host, Context: cmd.dockerContext, Domain: p.Domain, Ingress: p.Ingress, Revision: cmd.Revision, Provision: cmd.Provision,
 		GrantDockerAccess: cmd.GrantDockerAccess, Override: p.override, Migrations: p.Migrations,
 		Listeners: p.Listeners, WithdrawListeners: slices.Equal(cmd.Publish, []string{"none"}),
 		Apps: make(map[string]deploymentPreviewApp, len(p.apps)),
@@ -494,7 +495,11 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 	if chooseHost {
 		fmt.Fprintln(&b, "In a terminal, choose an SSH host or press Enter for the defaults above.")
 	}
-	fmt.Fprintf(&b, "To deploy, run\n  %s\n", next)
+	if cmd.NoInteraction && !p.savedHost && cmd.Host == "" {
+		fmt.Fprintf(&b, "For unattended deployment, replace USER@HOST with the SSH destination.\n  %s --host USER@HOST\n", next)
+	} else {
+		fmt.Fprintf(&b, "To deploy, run\n  %s\n", next)
+	}
 	_, err := io.WriteString(out, b.String())
 	return err
 }
