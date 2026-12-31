@@ -69,8 +69,6 @@ func (run appExecution) receiptPath() string {
 	return "/dev/shm/.forj-exit-" + run.container
 }
 
-var errAppExitUnconfirmed = errors.New("an App command may still be running")
-
 const appExitTimeout = 30 * time.Second
 
 // write confirms every started command because even a successful Docker exit

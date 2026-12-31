@@ -327,12 +327,12 @@ func TestDeploymentSavedPorts(t *testing.T) {
 		t.Fatal("explicit port requested an interactive deployment")
 	}
 	release := deploymentRelease{Daemon: "d", Project: target.Project, Apps: []string{"app"}, Manifest: deploymentHeader + "services: {forj-ports: {build: ./image-transport}}", Binding: deploymentHeader, Publish: target.Publish}
-	if !release.compatible(release) || !slices.Equal(release.runtimeServices(), []string{"app", portProxyService}) {
+	if !release.canAutomaticallyRestore(release) || !slices.Equal(release.runtimeServices(), []string{"app", portProxyService}) {
 		t.Fatal("same listeners must permit recovery")
 	}
 	prior := release
 	prior.Publish = ""
-	if prior.compatible(release) || !slices.Equal(prior.runtimeServices(), []string{"app"}) {
+	if prior.canAutomaticallyRestore(release) || !slices.Equal(prior.runtimeServices(), []string{"app"}) {
 		t.Fatal("rollback must not re-expose old listeners")
 	}
 	if err := release.checkBuildFiles(); err == nil || !strings.Contains(err.Error(), portProxyService) {

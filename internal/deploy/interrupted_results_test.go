@@ -242,12 +242,12 @@ func TestInterruptedUnroute(t *testing.T) {
 func TestProxyReadFailure(t *testing.T) {
 	fakeHost(t, `"exec forj-ingress") exit 255;;`)
 	stack := handoffStack()
-	if err := stack.proxyRoute(t.Context(), nil, "check"); err == nil || deploymentOutcomeUnconfirmed(err) {
+	if err := stack.proxyRoute(t.Context(), nil, "check"); err == nil || recoveryFor(err).unconfirmed {
 		t.Fatalf("inspection incorrectly became an unconfirmed write: %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := proxyDockerChange(ctx, nil, "exec", proxyContainer, "ingress", "register"); !errors.Is(err, context.Canceled) || deploymentOutcomeUnconfirmed(err) {
+	if _, err := proxyDockerChange(ctx, nil, "exec", proxyContainer, "ingress", "register"); !errors.Is(err, context.Canceled) || recoveryFor(err).unconfirmed {
 		t.Fatalf("unstarted write retained ownership: %v", err)
 	}
 }
@@ -291,7 +291,7 @@ func TestRecoveryPreservesUnconfirmedResult(t *testing.T) {
 		if got := h.recoverActivation(t.Context(), nil, nil, r, func(context.Context, deploymentRelease, string) error {
 			t.Fatal("recovery raced an unconfirmed result")
 			return nil
-		}, outcome); got != outcome || !needsHandoffRecovery(got) {
+		}, outcome); got != outcome || !recoveryFor(got).keepHandoff {
 			t.Fatalf("lost completion state: %v", got)
 		}
 	}

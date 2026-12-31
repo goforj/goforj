@@ -100,21 +100,6 @@ func (d *composeDiagnostics) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// errDockerExitUnconfirmed distinguishes a lost Docker client from a definite write failure.
-var errDockerExitUnconfirmed = errors.New("Docker disconnected before confirming the change")
-
-// errDeploymentResultUnconfirmed prevents delivery retries after activation succeeded but recording or reporting failed.
-var errDeploymentResultUnconfirmed = errors.New("deployment may have completed. Verify its result before retrying")
-
-// afterActivation keeps a completed migration out of the retry queue when
-// publishing the route, saving host history or reporting the result failed.
-func afterActivation(err error) error {
-	if err == nil {
-		return nil
-	}
-	return errors.Join(errDeploymentResultUnconfirmed, err)
-}
-
 // runComposeChange protects the interval after Docker accepts a request and
 // before its response reaches the CLI. An interrupted client cannot cancel a
 // stop, restart or removal already in progress on the daemon.

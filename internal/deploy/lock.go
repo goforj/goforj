@@ -135,21 +135,13 @@ func (h *hostDeployment) unlock(runErr error, unlock func() error) error {
 
 // unlockDeployment keeps portable and managed writers under the same completion policy.
 func unlockDeployment(project string, runErr error, unlock func() error) error {
-	if errors.Is(runErr, errDockerExitUnconfirmed) {
+	switch recoveryFor(runErr).lockReason {
+	case errDockerExitUnconfirmed:
 		return fmt.Errorf("kept forj-deploy-lock-%s. Inspect services with docker ps -a --filter label=com.docker.compose.project=%s on the target host. Verify Docker has finished before removing the lock: %w", project, project, runErr)
-	}
-	if errors.Is(runErr, errAppExitUnconfirmed) {
+	case errAppExitUnconfirmed:
 		return fmt.Errorf("kept forj-deploy-lock-%s. Check running commands on the host before clearing this lock: %w", project, runErr)
-	}
-	if errors.Is(runErr, hoststate.ErrCleanupUnconfirmed) {
+	case hoststate.ErrCleanupUnconfirmed:
 		return fmt.Errorf("kept the deployment lock for %s until helper cleanup can be verified: %w", project, runErr)
 	}
 	return errors.Join(runErr, unlock())
-}
-
-// deploymentOutcomeUnconfirmed keeps delivery claims for writes whose completion still needs reconciliation.
-func deploymentOutcomeUnconfirmed(err error) bool {
-	return errors.Is(err, errDockerExitUnconfirmed) || errors.Is(err, errAppExitUnconfirmed) ||
-		errors.Is(err, hoststate.ErrCleanupUnconfirmed) || errors.Is(err, errDeploymentResultUnconfirmed) ||
-		errors.Is(err, compose.ErrMigrationUnconfirmed)
 }

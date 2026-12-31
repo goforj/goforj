@@ -34,7 +34,7 @@ type rollbackSwitch struct {
 func (s hostRecord) pendingRollbackRelease(services []serviceStatus) bool {
 	p := s.Pending
 	r := s.History.Previous
-	if p == nil || !p.Rollback || p.Release.ID != r.ID || !p.Release.sameTarget(r) ||
+	if p == nil || !p.Rollback || p.Release.ID != r.ID || !p.Release.sameDeploymentInputs(r) ||
 		p.Release.Manifest != r.Manifest || p.Release.Binding != r.Binding ||
 		settingsDigest(p.Environment, p.Override, p.Files) != r.Inputs {
 		return false
@@ -145,7 +145,7 @@ func (h deploymentHistory) rollbackEligibility(target deploymentTarget) error {
 	if h.Previous.Project == "" {
 		return fmt.Errorf("this deployment has only one release. Run %s to inspect it", deploymentCommand(h.Active.target, "deploy:status"))
 	}
-	if !h.Previous.compatible(h.Active) {
+	if !h.Previous.canAutomaticallyRestore(h.Active) {
 		return errors.New("no compatible previous release for this target and configuration")
 	}
 	if target.Domain != h.Active.Domain || target.Ingress != h.Active.Ingress || target.Project != h.Active.Project || target.Publish != h.Active.Publish {
@@ -272,7 +272,7 @@ func (h deploymentHistory) applyRollback(ctx context.Context, host string, args 
 		if len(images) == 0 {
 			image = newHandoffTag()
 			defer func() {
-				if !needsHandoffRecovery(runErr) {
+				if !recoveryFor(runErr).keepHandoff {
 					runErr = errors.Join(runErr, removeHandoffTags(ctx, args, image))
 				}
 			}()
@@ -385,7 +385,7 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 	finish := func(ctx context.Context) error {
 		if pending.repair != nil {
 			if err := pending.repair(ctx); err != nil {
-				return fmt.Errorf("restored services but could not verify HTTPS. Check %s and retry %s: %w", deploymentCommand(h.name, "deploy:status"), deploymentCommand(h.name, "deploy:rollback"), err)
+				return afterActivation(fmt.Errorf("restored services but could not verify HTTPS. Check %s and retry %s: %w", deploymentCommand(h.name, "deploy:status"), deploymentCommand(h.name, "deploy:rollback"), err))
 			}
 		}
 		return h.finish(ctx)

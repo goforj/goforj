@@ -611,7 +611,7 @@ esac
 			}
 			cmd, err := d.lifecycle(t.Context(), []string{"compose"}, []string{"deploy"})
 			unknown := slices.Contains([]string{"missingID", "extraID", "wait", "invalid"}, tc.mode)
-			if errors.Is(err, compose.ErrMigrationUnconfirmed) != unknown || deploymentOutcomeUnconfirmed(err) != unknown {
+			if errors.Is(err, compose.ErrMigrationUnconfirmed) != unknown || recoveryFor(err).unconfirmed != unknown {
 				t.Fatalf("unexpected migration result: %v", err)
 			}
 			if tc.want != "" {

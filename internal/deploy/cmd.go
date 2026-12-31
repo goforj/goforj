@@ -333,7 +333,7 @@ func (c Cmd) activateStaged(ctx context.Context, stack *deploymentStack, h *host
 		}
 		return err
 	}
-	return afterActivation(h.finish(ctx))
+	return h.finish(ctx)
 }
 
 // requireDeploymentProject keeps source commands out of unrelated directories.

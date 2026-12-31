@@ -179,7 +179,7 @@ esac`
 			if err := next.writeDescriptors(); err != nil {
 				t.Fatal(err)
 			}
-			if previous.compatible(next) {
+			if previous.canAutomaticallyRestore(next) {
 				t.Fatal("migrations must not enable automatic rollback")
 			}
 			history := deploymentHistory{Active: previous}

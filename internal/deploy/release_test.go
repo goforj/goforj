@@ -149,7 +149,7 @@ func TestHostRecordPromotion(t *testing.T) {
 		}
 	}
 	h := record.History
-	if h.Previous.Manifest != first.Manifest || h.Active.Manifest != second.Manifest || !h.Active.compatible(h.Previous) {
+	if h.Previous.Manifest != first.Manifest || h.Active.Manifest != second.Manifest || !h.Active.canAutomaticallyRestore(h.Previous) {
 		t.Fatalf("unexpected history: %+v", h)
 	}
 	for _, change := range []func(*deploymentRelease){
@@ -164,7 +164,7 @@ func TestHostRecordPromotion(t *testing.T) {
 	} {
 		candidate := first
 		change(&candidate)
-		if candidate.compatible(second) {
+		if candidate.canAutomaticallyRestore(second) {
 			t.Fatal("accepted incompatible rollback")
 		}
 	}

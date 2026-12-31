@@ -303,8 +303,7 @@ func (h *hostDeployment) stage(ctx context.Context, p pendingRelease) error {
 	if err := h.save(ctx); err != nil {
 		return err
 	}
-	h.retireImages(ctx, superseded)
-	return nil
+	return h.retireImages(ctx, superseded)
 }
 
 // promote rotates the previous distinct release only after successful activation.
@@ -324,7 +323,9 @@ func (s *hostRecord) promote() {
 
 // finish makes the verified pending release active. Repeating an unchanged
 // deployment keeps the previous distinct release available for rollback.
-func (h *hostDeployment) finish(ctx context.Context) error {
+func (h *hostDeployment) finish(ctx context.Context) (runErr error) {
+	// Deploy, resumed activation and rollback all cross this publication boundary.
+	defer func() { runErr = afterActivation(runErr) }()
 	if h.record.Pending.WithdrawPorts {
 		if err := removePortProxy(ctx, h.engine.args, h.project); err != nil {
 			return fmt.Errorf("check the published ports with %s and retry %s --publish none: %w", deploymentCommand(h.name, "deploy:status"), deploymentCommand(h.name, "deploy"), err)
@@ -348,7 +349,9 @@ func (h *hostDeployment) finish(ctx context.Context) error {
 	if err := h.save(ctx); err != nil {
 		return fmt.Errorf("release is running but host history needs recovery. Retry the operation before another change: %w", err)
 	}
-	h.retireImages(ctx, superseded)
+	if err := h.retireImages(ctx, superseded); err != nil {
+		return err
+	}
 	if dropped {
 		digests := make([]string, 0, len(kept))
 		for _, a := range kept {

@@ -120,7 +120,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 		}
 		id = ""
 	}
-	if id == "" && previous.sameTarget(next) && previous.Manifest == next.Manifest {
+	if id == "" && previous.sameDeploymentInputs(next) && previous.Manifest == next.Manifest {
 		return regular()
 	}
 	var images []serviceImage
@@ -144,7 +144,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 		images, tags = s.handoffImages(next)
 		if len(tags) > 0 {
 			defer func() {
-				if !needsHandoffRecovery(runErr) {
+				if !recoveryFor(runErr).keepHandoff {
 					runErr = errors.Join(runErr, removeHandoffTags(ctx, args, tags...))
 				}
 			}()
@@ -198,7 +198,7 @@ func (s deploymentStack) replaceBehindHandoff(ctx context.Context, args []string
 	}
 	activationErr := activate()
 	if activationErr != nil {
-		if needsHandoffRecovery(activationErr) {
+		if recoveryFor(activationErr).keepHandoff {
 			return fmt.Errorf("%w\nKept %s for HTTPS until recovery completes", activationErr, name)
 		}
 		// A failed activation may have restored the old release. A TCP listener alone is not readiness.
@@ -350,7 +350,7 @@ func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, i
 	options = append(options, "--rm", "--no-deps", "-T", project.DefaultAppName, "about", "--json")
 	cmd := s.handoffCommand(ctx, args, []serviceImage{{project.DefaultAppName, image}}, options...)
 	raw, err := cmd.Output()
-	if err = dockerChangeResult(ctx, cmd, err, nil); deploymentOutcomeUnconfirmed(err) {
+	if err = dockerChangeResult(ctx, cmd, err, nil); recoveryFor(err).unconfirmed {
 		return false, err
 	}
 	var report struct {

@@ -16,8 +16,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var errRecoveryIncomplete = errors.New("last healthy release recovery is incomplete")
-
 // deploymentRelease stores generated descriptors only. The host record holds private settings separately.
 type deploymentRelease struct {
 	work           *releaseWork
@@ -128,13 +126,13 @@ func (s deploymentStack) release(daemon string) (deploymentRelease, error) {
 	return r, err
 }
 
-// compatible limits automatic recovery to replacements with the same schema, topology and operator inputs.
-func (r deploymentRelease) compatible(next deploymentRelease) bool {
-	return !r.Migrates && r.sameTarget(next)
+// canAutomaticallyRestore limits automatic recovery to replacements with the same schema, topology and operator inputs.
+func (r deploymentRelease) canAutomaticallyRestore(next deploymentRelease) bool {
+	return !r.Migrates && r.sameDeploymentInputs(next)
 }
 
-// sameTarget allows reuse of identical deployment inputs without authorizing a schema rollback.
-func (r deploymentRelease) sameTarget(next deploymentRelease) bool {
+// sameDeploymentInputs allows reuse of identical deployment inputs without authorizing a schema rollback.
+func (r deploymentRelease) sameDeploymentInputs(next deploymentRelease) bool {
 	return r.Daemon != "" && r.Daemon == next.Daemon && r.Project == next.Project && r.Domain == next.Domain && r.Ingress == next.Ingress &&
 		r.Publish == next.Publish && r.Migrates == next.Migrates && r.Inputs == next.Inputs && slices.Equal(r.Apps, next.Apps) &&
 		strings.HasPrefix(r.Manifest, deploymentHeader) && strings.HasPrefix(r.Binding, deploymentHeader)
@@ -200,11 +198,11 @@ func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *dep
 		action := "deploy"
 		var previous []serviceImage
 		if len(images) > 0 {
-			if h.Active.compatible(next) {
+			if h.Active.canAutomaticallyRestore(next) {
 				// Unverified or incomplete live identities use the checked saved-source recovery path.
 				var err error
 				previous, err = h.Active.retainHandoffImages(ctx, args, images)
-				if deploymentOutcomeUnconfirmed(err) {
+				if recoveryFor(err).unconfirmed {
 					return err
 				}
 				defer func() { activationErr = finishHandoffRecovery(ctx, args, previous, activationErr) }()
@@ -231,7 +229,7 @@ func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *dep
 	if activated {
 		return afterActivation(err)
 	}
-	if err != nil && !started && h.Active.sameTarget(next) {
+	if err != nil && !started && h.Active.sameDeploymentInputs(next) {
 		return errors.Join(err, h.Active.writeDescriptors())
 	}
 	return err
@@ -239,7 +237,7 @@ func (h deploymentHistory) deploy(ctx context.Context, args []string, stack *dep
 
 // recoverActivation returns the original failure even when the last healthy release recovers.
 func (h deploymentHistory) recoverActivation(ctx context.Context, args []string, images []serviceImage, next deploymentRelease, run releaseRunner, err error) error {
-	if err == nil || deploymentOutcomeUnconfirmed(err) || !h.Active.compatible(next) {
+	if err == nil || recoveryFor(err).unconfirmed || !h.Active.canAutomaticallyRestore(next) {
 		return err
 	}
 	deploymentProgress.Actionf("Restoring the last healthy release of %s", next.Project)

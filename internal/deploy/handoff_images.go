@@ -91,7 +91,7 @@ func (r deploymentRelease) retainHandoffImages(ctx context.Context, args []strin
 		}
 		saved := serviceImage{service: image.service, tag: "forj.local/recovery:" + rand.Text()}
 		if _, err := proxyDockerChange(ctx, args, "image", "tag", byService[image.service], saved.tag); err != nil {
-			if !deploymentOutcomeUnconfirmed(err) {
+			if !recoveryFor(err).unconfirmed {
 				err = errors.Join(err, removeHandoffImages(ctx, args, previous))
 			}
 			return nil, fmt.Errorf("retain previous image for %s: %w", image.service, err)
@@ -113,7 +113,7 @@ func (r deploymentRelease) restoreHandoffImages(ctx context.Context, args []stri
 	if err == nil {
 		err = run(ctx, r, "up")
 	}
-	if err == nil || deploymentOutcomeUnconfirmed(err) {
+	if err == nil || recoveryFor(err).unconfirmed {
 		return err
 	}
 	// Reuse the original recovery deadline and recheck inputs before a fallback build.
@@ -130,15 +130,9 @@ func (r deploymentRelease) restoreHandoffImages(ctx context.Context, args []stri
 	return nil
 }
 
-// needsHandoffRecovery keeps the replacement serving until a failed recovery
-// or an unconfirmed Compose write can be reconciled with the Docker host.
-func needsHandoffRecovery(err error) bool {
-	return errors.Is(err, errRecoveryIncomplete) || deploymentOutcomeUnconfirmed(err)
-}
-
 // finishHandoffRecovery preserves exact image references whenever recovery cannot complete safely.
 func finishHandoffRecovery(ctx context.Context, args []string, images []serviceImage, activationErr error) error {
-	if needsHandoffRecovery(activationErr) && len(images) > 0 {
+	if recoveryFor(activationErr).keepHandoff && len(images) > 0 {
 		var refs []string
 		for _, image := range images {
 			refs = append(refs, image.service+"="+image.tag)
@@ -189,7 +183,7 @@ func removeHandoffTags(ctx context.Context, args []string, tags ...string) error
 	defer cancel()
 	// The completed migration container may still reference this private tag.
 	_, err := proxyDockerChange(clean, args, append([]string{"image", "rm", "--force", "--no-prune"}, tags...)...)
-	if deploymentOutcomeUnconfirmed(err) {
+	if recoveryFor(err).unconfirmed {
 		return err
 	}
 	// A known cleanup failure only leaves a private tag for later pruning.

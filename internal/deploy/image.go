@@ -80,7 +80,7 @@ func (r *deploymentRelease) bindImages(stored map[string]artifact, proofs map[st
 
 // retireImages drops private names only after the host has durably stopped
 // referencing them. Docker keeps images still in use by a container.
-func (h *hostDeployment) retireImages(ctx context.Context, superseded []string) {
+func (h *hostDeployment) retireImages(ctx context.Context, superseded []string) error {
 	var stale []string
 	for _, tag := range superseded {
 		history := h.record.History
@@ -93,12 +93,17 @@ func (h *hostDeployment) retireImages(ctx context.Context, superseded []string) 
 		stale = append(stale, tag)
 	}
 	if len(stale) == 0 {
-		return
+		return nil
 	}
 	cmd := compose.Docker(ctx, h.engine.args, append([]string{"image", "rm", "--no-prune"}, stale...)...)
-	if err := cmd.Run(); err != nil {
+	_, err := cmd.Output()
+	if err := dockerChangeResult(ctx, cmd, err, nil); err != nil {
+		if recoveryFor(err).unconfirmed {
+			return fmt.Errorf("release saved, but removing unused images needs verification: %w", err)
+		}
 		deploymentProgress.Infof("Release saved. Some unused images for %s may remain on the Docker host.", h.project)
 	}
+	return nil
 }
 
 // imageLabel reads the final instruction written by imageRecipe. Older recipes
