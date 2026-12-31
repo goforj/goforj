@@ -140,5 +140,5 @@ func (d selectedDeployment) activateBundle(ctx context.Context, out io.Writer) e
 	if err != nil {
 		return err
 	}
-	return runDeploymentCommand(cmd, out)
+	return runComposeChange(ctx, cmd, out)
 }

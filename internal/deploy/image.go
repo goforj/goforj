@@ -248,7 +248,7 @@ func (r deploymentRelease) repairManifestImages(ctx context.Context, d composeDe
 	if err := r.work.fetchBuilds(ctx, names); err != nil {
 		return err
 	}
-	if err := runDeploymentCommand(build, out); err != nil {
+	if err := runComposeChange(ctx, build, out); err != nil {
 		return fmt.Errorf("rebuild the saved release before starting services: %w", err)
 	}
 	labels = d.imageLabels(ctx, repaired)

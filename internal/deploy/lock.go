@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"goforj.dev/internal/compose"
+	"goforj.dev/internal/deploy/hoststate"
 )
 
 // deploymentSignals lets an approved operation unwind its host lock and recover
@@ -119,4 +120,23 @@ func lockDeploymentHost(ctx context.Context, dockerArgs []string, project string
 		}
 	}
 	return nil, err
+}
+
+// unlock keeps other clients out until daemon-side writes have stopped.
+func (h *hostDeployment) unlock(runErr error, unlock func() error) error {
+	return unlockDeployment(h.project, runErr, unlock)
+}
+
+// unlockDeployment keeps portable and managed writers under the same completion policy.
+func unlockDeployment(project string, runErr error, unlock func() error) error {
+	if errors.Is(runErr, errComposeExitUnconfirmed) {
+		return fmt.Errorf("kept forj-deploy-lock-%s. Inspect services with docker ps -a --filter label=com.docker.compose.project=%s on the target host. Verify Docker has finished before removing the lock: %w", project, project, runErr)
+	}
+	if errors.Is(runErr, errAppExitUnconfirmed) {
+		return fmt.Errorf("kept forj-deploy-lock-%s. Check running commands on the host before clearing this lock: %w", project, runErr)
+	}
+	if errors.Is(runErr, hoststate.ErrCleanupUnconfirmed) {
+		return fmt.Errorf("kept the deployment lock for %s until helper cleanup can be verified: %w", project, runErr)
+	}
+	return errors.Join(runErr, unlock())
 }

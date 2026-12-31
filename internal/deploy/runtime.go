@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"goforj.dev/internal/compose"
-	"goforj.dev/internal/deploy/hoststate"
 	"gopkg.in/yaml.v3"
 )
 
@@ -213,7 +212,7 @@ func (h *hostDeployment) mutate(ctx context.Context, d selectedDeployment, app s
 	if err != nil {
 		return err
 	}
-	return runDeploymentCommand(cmd, out)
+	return runComposeChange(ctx, cmd, out)
 }
 
 // upRequestsBuild follows Compose's last boolean flag so --build=false can
@@ -230,6 +229,31 @@ func upRequestsBuild(args []string) bool {
 	return build
 }
 
+// errComposeExitUnconfirmed distinguishes a lost Docker client from an
+// ordinary Compose failure that produced a definite result.
+var errComposeExitUnconfirmed = errors.New("Docker Compose disconnected before confirming the change")
+
+// runComposeChange protects the interval after Docker accepts a request and
+// before its response reaches the CLI. An interrupted client cannot cancel a
+// stop, restart or removal already in progress on the daemon.
+func runComposeChange(ctx context.Context, cmd *exec.Cmd, out io.Writer) error {
+	err := runDeploymentCommand(cmd, out)
+	if err == nil || cmd.Process == nil || cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		return err
+	}
+	if cmd.ProcessState == nil || ctx.Err() != nil {
+		return errors.Join(errComposeExitUnconfirmed, err)
+	}
+	// A shell can report the interrupt as a numeric status. SSH uses 255
+	// when the transport ends without a remote result.
+	switch cmd.ProcessState.ExitCode() {
+	case -1, 130, 137, 143, 255:
+		return errors.Join(errComposeExitUnconfirmed, err)
+	default:
+		return err
+	}
+}
+
 // runDeploymentCommand preserves subprocess exit codes inside a critical section.
 func runDeploymentCommand(cmd *exec.Cmd, out io.Writer) error {
 	if cmd.Stdin == nil {
@@ -241,20 +265,4 @@ func runDeploymentCommand(cmd *exec.Cmd, out io.Writer) error {
 		return ExitError{exit}
 	}
 	return err
-}
-
-// unlock keeps other clients out until daemon-side writes have stopped.
-func (h *hostDeployment) unlock(runErr error, unlock func() error) error {
-	return unlockDeployment(h.project, runErr, unlock)
-}
-
-// unlockDeployment keeps portable and managed writers under the same completion policy.
-func unlockDeployment(project string, runErr error, unlock func() error) error {
-	if errors.Is(runErr, errAppExitUnconfirmed) {
-		return fmt.Errorf("kept forj-deploy-lock-%s. Check running commands on the host before clearing this lock: %w", project, runErr)
-	}
-	if errors.Is(runErr, hoststate.ErrCleanupUnconfirmed) {
-		return fmt.Errorf("kept the deployment lock for %s until helper cleanup can be verified: %w", project, runErr)
-	}
-	return errors.Join(runErr, unlock())
 }

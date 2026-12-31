@@ -56,8 +56,11 @@ func TestDeploymentInterrupt(t *testing.T) {
 	if _, statErr := os.Stat("interrupted"); statErr != nil || !errors.As(err, &exit) || exit.ExitCode() != -1 {
 		t.Fatalf("expected interruption inside the host lock: %v, %v", statErr, err)
 	}
-	if _, err := os.Stat("owner"); !os.IsNotExist(err) {
-		t.Fatalf("interrupt stranded the deployment lock: %v", err)
+	if _, statErr := os.Stat("owner"); statErr != nil || !errors.Is(err, errComposeExitUnconfirmed) {
+		t.Fatalf("interrupted Compose lost ownership: %v, %v", err, statErr)
+	}
+	if err := os.Remove("owner"); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(h.work.dir); !os.IsNotExist(err) {
 		t.Fatalf("interrupt left production files on disk: %v", err)
@@ -84,6 +87,76 @@ exit 2`)
 	}
 	if _, err := os.Stat("stopped"); err != nil {
 		t.Fatalf("bundle controller did not stop before recovery: %v", err)
+	}
+}
+
+// TestLostComposeClient models a daemon-side change outliving the client.
+// A second operator must not enter that window, even with a fresh connection.
+func TestLostComposeClient(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	for _, mode := range []string{"managed", "portable"} {
+		t.Run(mode, func(t *testing.T) {
+			const action = `"compose --project-name")
+  test -f owner
+  echo changing > daemon-operation
+  exit 255;;`
+			var invoke func() error
+			if mode == "portable" {
+				portableAppFixture(t, action)
+				invoke = func() error {
+					_, _, err := Dispatch([]string{"--confirm", "shop-production", "stop", "app"}, io.Discard)
+					return err
+				}
+			} else {
+				h := fakeHost(t, `"volume create") if test ! -e owner; then echo "${4#*=}" >owner; fi; exit 0;;
+`+action)
+				invoke = func() error {
+					ctx := compose.WithDockerContext(t.Context(), "fixture")
+					_, err := h.runtime(ctx, h.managedCommand([]string{"stop", "app"}, true, true), io.Discard)
+					return err
+				}
+			}
+			err := invoke()
+			var exit ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 255 || !errors.Is(err, errComposeExitUnconfirmed) || !strings.Contains(err.Error(), "kept forj-deploy-lock-shop-production") {
+				t.Fatalf("transport loss must preserve status and lock instructions: %v", err)
+			}
+			if _, err := os.Stat("daemon-operation"); err != nil {
+				t.Fatal(err)
+			}
+			if err := invoke(); err == nil || !strings.Contains(err.Error(), "deployment lock held") {
+				t.Fatalf("another writer was not blocked: %v", err)
+			}
+			trace, err := os.ReadFile("docker.log")
+			if err != nil || strings.Count(string(trace), "compose --project-name") != 1 || strings.Contains(string(trace), "volume rm") {
+				t.Fatalf("lost a lock or issued another write: %v, %s", err, trace)
+			}
+		})
+	}
+}
+
+// TestComposeChangeExit distinguishes interrupted clients from known failures
+// and a canceled request that did not even start Docker.
+func TestComposeChangeExit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX exit fixture")
+	}
+	for _, code := range []string{"0", "1", "17", "130", "137", "143", "255"} {
+		t.Run(code, func(t *testing.T) {
+			cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", "exit "+code)
+			err := runComposeChange(t.Context(), cmd, io.Discard)
+			unknown := code != "0" && code != "1" && code != "17"
+			if (err == nil) != (code == "0") || errors.Is(err, errComposeExitUnconfirmed) != unknown {
+				t.Fatalf("exit %s: %v", code, err)
+			}
+		})
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := runComposeChange(ctx, exec.CommandContext(ctx, "/bin/true"), io.Discard); !errors.Is(err, context.Canceled) || errors.Is(err, errComposeExitUnconfirmed) {
+		t.Fatalf("pre-start cancellation left a lock: %v", err)
 	}
 }
 
