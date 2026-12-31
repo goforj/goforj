@@ -91,7 +91,7 @@ func (d selectedDeployment) automationHint(operation string) string {
 	if operation == "" {
 		operation = "COMMAND"
 	}
-	if d.saved && operation == "deploy" {
+	if d.mode == managedDeployment && operation == "deploy" {
 		return deploymentCommand(d.target, operation) + " --no-interaction"
 	}
 	if d.target == "" {
@@ -113,10 +113,10 @@ func (d selectedDeployment) help(out io.Writer, operation, label string) error {
 		fmt.Fprintf(&b, "\n%sCOMMAND\n", prefix)
 	}
 	for _, op := range deploymentOperations {
-		if d.saved && op.name == "deploy" {
+		if d.mode == managedDeployment && op.name == "deploy" {
 			continue
 		}
-		if d.saved && op.name == "up" {
+		if d.mode == managedDeployment && op.name == "up" {
 			op.summary = "Start the saved release and wait for readiness"
 		}
 		if operation == "" {
@@ -145,7 +145,7 @@ func (d selectedDeployment) help(out io.Writer, operation, label string) error {
 	if operation == "" || operation == "deploy" || operation == "up" {
 		d.writeReleaseHelp(&b, operation, prefix)
 	}
-	if (d.target != "" || d.portable(d.prefix)) && (operation == "" || changesStack(operation)) {
+	if (d.target != "" || d.mode == portableDeployment) && (operation == "" || changesStack(operation)) {
 		fmt.Fprintf(&b, "For unattended changes, run %s.\n", d.automationHint(operation))
 	}
 	_, err := io.WriteString(out, b.String())
@@ -154,10 +154,10 @@ func (d selectedDeployment) help(out io.Writer, operation, label string) error {
 
 // writeReleaseHelp keeps source builds distinct from restarting an existing release.
 func (d selectedDeployment) writeReleaseHelp(out io.Writer, operation, prefix string) {
-	if operation == "up" && (d.saved || d.generated && len(d.Migrations) > 0) {
+	if operation == "up" && (d.mode == managedDeployment || d.generated && len(d.Migrations) > 0) {
 		fmt.Fprintf(out, "Compose can rerun migrations. To resume a stopped container, use %sstart SERVICE.\n", prefix)
 	}
-	if d.saved {
+	if d.mode == managedDeployment {
 		if operation == "deploy" {
 			fmt.Fprintf(out, "%sup uses the saved release.\n", prefix)
 		}
@@ -167,7 +167,7 @@ func (d selectedDeployment) writeReleaseHelp(out io.Writer, operation, prefix st
 			fmt.Fprintf(out, "Check service health and release history with %s\n", deploymentCommand(d.target, "deploy:status"))
 		}
 	} else {
-		if d.portable(d.prefix) {
+		if d.mode == portableDeployment {
 			fmt.Fprintln(out, "Use forj up to start this release. To replace a different release with this bundle, run forj deploy here.")
 			fmt.Fprintln(out, "To ship source changes, run forj deploy in the Project root.")
 			fmt.Fprintln(out, "To close ports from a previous bundle, use forj deploy --publish none in the new bundle without port mappings.")

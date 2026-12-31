@@ -24,12 +24,12 @@ func Completions(args []string) ([]string, bool) {
 	}
 	explicit := len(args) > 1 && args[0] == "use"
 	if !explicit {
-		d, err := portableBinding(args)
+		d, err := standaloneBinding(args)
 		if err != nil {
 			return nil, true
 		}
 		if d != nil {
-			if d.portable(d.prefix) {
+			if d.mode == portableDeployment {
 				if len(args) == 0 {
 					return append(d.completions(), "--confirm"), true
 				}
@@ -90,7 +90,7 @@ func Completions(args []string) ([]string, bool) {
 // completionApps uses the checkout only for suggestions. Execution still resolves
 // managed Apps from the host release, which may differ from this branch.
 func (d selectedDeployment) completionApps() []string {
-	if !d.saved {
+	if d.mode != managedDeployment {
 		return slices.Sorted(maps.Keys(d.Apps))
 	}
 	cfg, err := project.LoadProjectConfig()
@@ -129,7 +129,7 @@ func (d selectedDeployment) completions() []string {
 	}
 	names := []string{"--help"}
 	for _, op := range deploymentOperations {
-		if op.name != "deploy" || !d.saved {
+		if op.name != "deploy" || d.mode != managedDeployment {
 			names = append(names, op.name)
 		}
 	}
@@ -161,7 +161,7 @@ func (d selectedDeployment) operationCompletions(args []string) []string {
 			return nil
 		}
 		options := []string{"--help"}
-		if d.portable(d.prefix) {
+		if d.mode == portableDeployment {
 			options = append(options, "--publish=none")
 		}
 		return options

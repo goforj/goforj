@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -281,7 +282,7 @@ func TestDeploymentSelection(t *testing.T) {
 // TestDeploymentOperationOptions checks the allowlist before approval or any Docker command.
 func TestDeploymentOperationOptions(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	d := selectedDeployment{saved: true}
+	d := selectedDeployment{mode: managedDeployment}
 	for _, line := range []string{
 		"logs -f --since=5m --tail 20 api", "logs --follow --tail=all", "ps --all --format json",
 		"ps -a -q", "up --pull missing --scale api=2 --wait-timeout 30 --build",
@@ -735,6 +736,106 @@ func TestOneShotManagedSourceRecovery(t *testing.T) {
 		}
 		if tc.args[len(tc.args)-1] == "deploy" && !strings.Contains(err.Error(), "forj use staging up") {
 			t.Errorf("deploy recovery lost runtime target: %v", err)
+		}
+	}
+}
+
+// TestStandaloneDeploymentModes keeps ownership separate from metadata provenance
+// so display changes cannot enable or disable bundle safeguards.
+func TestStandaloneDeploymentModes(t *testing.T) {
+	for _, tc := range []struct {
+		name, files, host string
+		generated         bool
+		mode              deploymentMode
+	}{
+		{name: "operator binding", files: "compose.yaml", mode: customDeployment},
+		{name: "portable bundle", files: "compose.yaml", generated: true, mode: portableDeployment},
+		{name: "portable override", files: "compose.yaml, compose.override.yaml", generated: true, mode: portableDeployment},
+		{name: "generated SSH binding", files: "compose.yaml", host: "deploy@host", generated: true, mode: customDeployment},
+		{name: "generated alternate manifest", files: "custom.yaml", generated: true, mode: customDeployment},
+		{name: "generated relative spelling", files: "./compose.yaml", generated: true, mode: customDeployment},
+		{name: "generated alternate first file", files: "custom.yaml, compose.yaml", generated: true, mode: customDeployment},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			raw := "project: shop-prod\nfiles: [" + tc.files + "]\napps: {app: {service: app, binary: /app}}\nmigrations: [migrate_app]\n"
+			if tc.host != "" {
+				raw += "host: " + tc.host + "\n"
+			}
+			if tc.generated {
+				raw = compose.GeneratedHeader + raw
+			}
+			if err := os.WriteFile("forj.deploy.yml", []byte(raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			d, err := standaloneBinding([]string{"deploy"})
+			if err != nil || d == nil {
+				t.Fatalf("load standalone selection: %v", err)
+			}
+			if d.mode != tc.mode || d.generated != tc.generated {
+				t.Fatalf("mode=%v generated=%v, want mode=%v generated=%v", d.mode, d.generated, tc.mode, tc.generated)
+			}
+			// A different display prefix must leave the established policy intact.
+			d.prefix = "forj use example"
+			portable := tc.mode == portableDeployment
+			if err := d.validateOperation([]string{"deploy", "--publish=none"}); (err == nil) != portable {
+				t.Fatalf("port withdrawal policy changed: %v", err)
+			}
+			if got := d.operationCompletions([]string{"deploy"}); slices.Contains(got, "--publish=none") != portable {
+				t.Fatalf("port completion policy changed: %v", got)
+			}
+			var help strings.Builder
+			if err := d.help(&help, "deploy", "fixture"); err != nil || strings.Contains(help.String(), "in the new bundle") != portable {
+				t.Fatalf("bundle guidance changed: %s, %v", help.String(), err)
+			}
+			d.args = []string{"--confirm", "shop-prod", "up"}
+			if err := d.bundleConfirmation(); err != nil || d.unattended != portable {
+				t.Fatalf("bundle confirmation policy changed: %v", err)
+			}
+			// Generated custom bindings still validate their migration graph.
+			if err := os.WriteFile(d.Files[0], []byte(compose.GeneratedHeader+"services: ["), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.command(t.Context(), []string{"start", "app"}); (err != nil) != tc.generated {
+				t.Fatalf("generated migration validation changed: %v", err)
+			}
+		})
+	}
+}
+
+// TestNamedDeploymentModes keeps generated files from masquerading as custom
+// targets and retains managed ownership when live bindings replace local data.
+func TestNamedDeploymentModes(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, generated := range []bool{false, true} {
+		raw := deploymentFixture
+		if generated {
+			raw = compose.GeneratedHeader + raw
+		}
+		if err := os.WriteFile("deploy/qa.yml", []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		d, err := customTarget("qa", []string{"ps"})
+		if generated {
+			if d != nil || err == nil || !strings.Contains(err.Error(), "is generated") {
+				t.Fatalf("generated target became custom: %v, %v", d, err)
+			}
+		} else if err != nil || d == nil || d.mode != customDeployment || d.target != "qa" || d.prefix != "forj use qa" {
+			t.Fatalf("custom target selection changed: %v, %v", d, err)
+		}
+	}
+	for _, explicit := range []bool{false, true} {
+		d := (destination{name: "qa", project: "shop-qa"}).managedCommand([]string{"up"}, explicit, true)
+		d.composeDeployment = composeDeployment{Binding: compose.Binding{Files: []string{"compose.yaml"}}, generated: true}
+		if d.mode != managedDeployment || d.validateOperation([]string{"deploy"}) == nil {
+			t.Fatal("live binding changed managed deployment policy")
+		}
+		d.args = nil
+		if slices.Contains(d.completions(), "deploy") {
+			t.Fatal("managed runtime offered a source deployment")
 		}
 	}
 }

@@ -9,9 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"goforj.dev/internal/compose"
@@ -24,6 +22,7 @@ import (
 // composeDeployment executes App and lifecycle commands against the selected binding.
 type composeDeployment struct {
 	compose.Binding
+	// generated records metadata provenance independently of deployment ownership.
 	generated     bool
 	withdrawPorts bool
 	inputs        compose.Inputs
@@ -31,19 +30,33 @@ type composeDeployment struct {
 	savedManifest string
 }
 
+// deploymentMode fixes the ownership policy independently of display prefixes
+// and of generated metadata used to validate Compose inputs.
+type deploymentMode uint8
+
+const (
+	// customDeployment leaves lifecycle and data ownership with the operator.
+	customDeployment deploymentMode = iota
+	// portableDeployment protects writes made from a standalone generated bundle.
+	portableDeployment
+	// managedDeployment resolves the saved release and ownership from the host.
+	managedDeployment
+)
+
 // selectedDeployment keeps execution, help and completion on the same binding.
 type selectedDeployment struct {
 	composeDeployment
 	args       []string
 	prefix     string
 	target     string
-	saved      bool
+	mode       deploymentMode
 	explicit   bool
 	unattended bool
 }
 
-// portableBinding keeps source-only commands available inside a copied bundle.
-func portableBinding(args []string) (*selectedDeployment, error) {
+// standaloneBinding fixes ownership for a top-level binding while keeping
+// source-only commands available inside a copied bundle.
+func standaloneBinding(args []string) (*selectedDeployment, error) {
 	if len(args) > 1 && args[0] == "help" && !slices.Contains(args, "--") {
 		switch args[1] {
 		case "use", "completion", "host:provision":
@@ -56,12 +69,20 @@ func portableBinding(args []string) (*selectedDeployment, error) {
 			return nil, nil
 		}
 	}
-	return loadDeployment("forj.deploy.yml", "forj", args)
+	binding, err := loadDeployment("forj.deploy.yml")
+	if err != nil || binding == nil {
+		return nil, err
+	}
+	mode := customDeployment
+	if binding.generated && binding.Host == "" && binding.Files[0] == "compose.yaml" {
+		mode = portableDeployment
+	}
+	return &selectedDeployment{composeDeployment: *binding, mode: mode, args: args, prefix: "forj"}, nil
 }
 
 // loadDeployment distinguishes absent files from broken bindings. The caller
 // decides whether an absent file means a local checkout or a missing target.
-func loadDeployment(path, prefix string, args []string) (*selectedDeployment, error) {
+func loadDeployment(path string) (*composeDeployment, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		// A dangling deployment binding must never fall back to local execution.
@@ -80,9 +101,7 @@ func loadDeployment(path, prefix string, args []string) (*selectedDeployment, er
 	if err := deployment.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return &selectedDeployment{
-		composeDeployment: deployment, args: args, prefix: prefix,
-	}, nil
+	return &deployment, nil
 }
 
 // Dispatch runs before local dotenv discovery. A selected target that cannot
@@ -95,7 +114,7 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 		if len(args) > 0 && args[0] == "use" {
 			return nil, false, nil
 		}
-		d, err := portableBinding(args)
+		d, err := standaloneBinding(args)
 		if err != nil {
 			return nil, true, err
 		}
@@ -201,7 +220,7 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 // validation through execution, even after the host supplies the App bindings.
 func (d destination) managedCommand(args []string, explicit, unattended bool) selectedDeployment {
 	command := selectedDeployment{
-		saved: true, prefix: "forj", target: d.name, args: args,
+		mode: managedDeployment, prefix: "forj", target: d.name, args: args,
 		explicit: explicit, unattended: unattended,
 	}
 	command.Project = d.project
@@ -253,7 +272,7 @@ func (d selectedDeployment) dispatch(ctx context.Context, out io.Writer, pinned 
 			return nil, err
 		}
 	}
-	bundleWrite := d.portable(d.prefix) && d.operationWarning(app, argv) != ""
+	bundleWrite := d.mode == portableDeployment && d.operationWarning(app, argv) != ""
 	migrating := args[0] == "deploy" && len(d.Migrations) > 0
 	// A single unverified Compose command has no gap between subprocesses to protect.
 	if pinned == nil && (bundleWrite || app != "" || migrating) {
@@ -276,11 +295,6 @@ func (d selectedDeployment) dispatch(ctx context.Context, out io.Writer, pinned 
 		return run.client, err
 	}
 	return d.command(ctx, argv)
-}
-
-// portable limits host-side port management to a generated, local bundle.
-func (d composeDeployment) portable(prefix string) bool {
-	return prefix == "forj" && d.generated && d.Host == "" && d.Files[0] == "compose.yaml"
 }
 
 // ExitError preserves Compose's exit code after the controller releases the host lock.
@@ -376,64 +390,11 @@ func (d selectedDeployment) invocation() (string, []string, error) {
 	return name, args, nil
 }
 
-// command resolves generated Compose inputs only for operations that read them.
-func (d composeDeployment) command(ctx context.Context, args []string) (*exec.Cmd, error) {
-	base := []string{"compose", "--project-name", d.Project}
-	if d.EnvFile == "" {
-		d.EnvFile = os.DevNull
-	}
-	base = append(base, "--env-file", d.EnvFile)
-	files := d.Files
-	saved := d.savedManifest != ""
-	if saved || d.generated && len(d.Migrations) > 0 {
-		manifest := []byte(d.savedManifest)
-		if !saved {
-			raw, err := os.ReadFile(files[0])
-			if err != nil {
-				return nil, err
-			}
-			manifest = raw
-		}
-		resolve := compose.ResolveInputs
-		if saved {
-			resolve = compose.ReleaseInputs
-		}
-		inputs, err := resolve(manifest, d.EnvFile, d.Host != "")
-		if err != nil {
-			return nil, err
-		}
-		d.inputs = inputs
-		if inputs.Manifest != "" {
-			d.savedManifest = inputs.Manifest
-			manifest = []byte(inputs.Manifest)
-		}
-		if d.controlsRuntime(args[0]) {
-			d.savedManifest, err = serviceControlManifest(manifest, d.Migrations)
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-	if d.savedManifest != "" {
-		// Compose resolves relative build and env paths from the bundle, even with -f -.
-		base = append(base, "--project-directory", filepath.Dir(files[0]), "--file", "-")
-		files = files[1:]
-	}
-	for _, file := range files {
-		base = append(base, "--file", file)
-	}
-	cmd, err := d.lifecycle(ctx, base, args)
-	if err == nil && saved && args[0] == "up" {
-		fmt.Fprintln(os.Stderr, "Using the last deployed Compose file.")
-	}
-	return cmd, err
-}
-
 // validateOperation rejects unsupported requests before taking a lock, asking for approval or contacting Docker.
 func (d selectedDeployment) validateOperation(args []string) error {
 	op := args[0]
 	if op == "deploy" {
-		if d.saved {
+		if d.mode == managedDeployment {
 			return managedDeployHint(d.target, args, d.unattended)
 		}
 		if slices.Contains(args[1:], "--dry-run") {
@@ -442,7 +403,7 @@ func (d selectedDeployment) validateOperation(args []string) error {
 			}
 			return errors.New("preview a source deployment from the Project root with forj deploy --dry-run")
 		}
-		if d.portable(d.prefix) && withdrawBundlePorts(args) {
+		if d.mode == portableDeployment && withdrawBundlePorts(args) {
 			return nil
 		}
 		if len(d.Migrations) > 0 && len(args) > 1 && !slices.Equal(args[1:], []string{"--build"}) {
@@ -479,70 +440,6 @@ func withdrawBundlePorts(args []string) bool {
 	return slices.Equal(args, []string{"deploy", "--publish", "none"}) || slices.Equal(args, []string{"deploy", "--publish=none"})
 }
 
-// controlsRuntime limits start and restart to existing services without changing custom Compose bindings.
-func (d composeDeployment) controlsRuntime(op string) bool {
-	return d.generated && len(d.Migrations) > 0 && (op == "start" || op == "restart")
-}
-
-// lifecycle keeps project selection and volume ownership under the deployment's control.
-func (d composeDeployment) lifecycle(ctx context.Context, base, args []string) (*exec.Cmd, error) {
-	migrate := args[0] == "deploy" && len(d.Migrations) > 0
-	allRuntime := len(args) == 1 && d.controlsRuntime(args[0])
-	if migrate || allRuntime || d.withdrawPorts && len(d.Files) > 1 {
-		services, err := d.docker(ctx, append(base, "config", "--services")...).Output()
-		if err != nil {
-			return nil, fmt.Errorf("inspect deployment services: %w", err)
-		}
-		enabled := strings.Fields(string(services))
-		if d.withdrawPorts && slices.Contains(enabled, "forj-ports") {
-			return nil, errors.New("remove the forj-ports service from compose.override.yaml before withdrawing ports")
-		}
-		if migrate {
-			return d.migrateBeforeReplace(ctx, base, enabled)
-		}
-		if allRuntime {
-			names, err := compose.RuntimeServices(enabled, d.Migrations)
-			if err != nil {
-				return nil, err
-			}
-			args = append(args, names...)
-		}
-	}
-	switch args[0] {
-	case "up", "deploy":
-		options := []string{"up", "--detach", "--wait"}
-		if args[0] == "deploy" {
-			options = append(options, "--build")
-		}
-		base = append(base, options...)
-		args = args[1:]
-	}
-	return d.docker(ctx, append(base, args...)...), nil
-}
-
-// migrateBeforeReplace uses the same migration order for a portable bundle and a routed update.
-func (d composeDeployment) migrateBeforeReplace(ctx context.Context, base, enabled []string) (*exec.Cmd, error) {
-	target := d.logsTarget
-	if target == "" && os.Getenv(deploymentParent) == strconv.Itoa(os.Getppid()) {
-		target = os.Getenv(migrationTarget)
-	}
-	plan := compose.MigrationPlan{
-		Inputs:      d.inputs,
-		LogsCommand: runtimePrefix(target) + " logs",
-		Compose:     func(args ...string) *exec.Cmd { return d.docker(ctx, append(base, args...)...) },
-		Docker:      func(args ...string) *exec.Cmd { return d.docker(ctx, args...) },
-		Run: func(cmd *exec.Cmd) error {
-			cmd.Stdout = os.Stderr
-			return cmd.Run()
-		},
-	}
-	args, err := plan.Prepare(d.Migrations, enabled)
-	if err != nil {
-		return nil, err
-	}
-	return plan.Compose(args...), nil
-}
-
 // appInspection matches complete invocations. An arbitrary command may ignore help or dry-run flags.
 func appInspection(argv []string) bool {
 	if len(argv) == 2 && argv[0] == "help" {
@@ -566,7 +463,7 @@ var errNoRunningService = errors.New("no running container")
 // appServices pins writes to the same snapshot used for release checks.
 // Read-only commands only need the named service, even on a partial deployment.
 func (d selectedDeployment) appServices(ctx context.Context, service string, write bool, release *deploymentRelease) ([]serviceStatus, error) {
-	if write && !d.saved {
+	if write && d.mode != managedDeployment {
 		return d.inspectBundle(ctx)
 	}
 	if write && release == nil {
@@ -592,7 +489,7 @@ func (d selectedDeployment) appServices(ctx context.Context, service string, wri
 func (d selectedDeployment) execApp(ctx context.Context, name string, args []string, release *deploymentRelease) (appExecution, error) {
 	app := d.Apps[name]
 	service := app.Service
-	write := !appInspection(args) && (d.saved || d.portable(d.prefix))
+	write := !appInspection(args) && (d.mode == managedDeployment || d.mode == portableDeployment)
 	services, err := d.appServices(ctx, service, write, release)
 	if err != nil {
 		return appExecution{}, err

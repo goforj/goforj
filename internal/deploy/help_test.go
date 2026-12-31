@@ -462,7 +462,7 @@ func TestDeploymentSavedStart(t *testing.T) {
 	if err := (selectedDeployment{composeDeployment: d}).validateOperation([]string{"up", "--unsupported"}); err == nil {
 		t.Fatal("accepted unsupported options for a saved deployment")
 	}
-	selection := selectedDeployment{composeDeployment: d, prefix: prefix, saved: true}
+	selection := selectedDeployment{composeDeployment: d, prefix: prefix, mode: managedDeployment}
 	for _, operation := range []string{"", "up", "deploy", "ps"} {
 		var out strings.Builder
 		if err := selection.help(&out, operation, targetLabel(d.Host)); err != nil {
@@ -615,7 +615,7 @@ func TestSavedDeploymentRecoveryHints(t *testing.T) {
 		{"qa-eu", "forj deploy --target qa-eu", "forj use qa-eu up"},
 		{"", "forj deploy", "forj up"},
 	} {
-		d := selectedDeployment{saved: true, target: tc.target}
+		d := selectedDeployment{mode: managedDeployment, target: tc.target}
 		if err := d.validateOperation([]string{"deploy"}); err == nil || !strings.Contains(err.Error(), tc.deploy) || !strings.Contains(err.Error(), tc.up) {
 			t.Fatalf("%q lost recovery target: %v", tc.target, err)
 		}

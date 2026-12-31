@@ -55,7 +55,7 @@ func (c *UseCmd) Run(ctx context.Context) error {
 	if os.Getenv("CI") != "" {
 		return errors.New("CI cannot change personal selections. Name the target on each command, for example forj use NAME ps")
 	}
-	bundle, err := portableBinding(nil)
+	bundle, err := standaloneBinding(nil)
 	if err != nil {
 		return err
 	}
@@ -154,7 +154,7 @@ func SelectionStatus() (targets.Selection, error) {
 
 // listTargets needs no daemon or production credentials, even for broken bindings.
 func listTargets(w io.Writer) error {
-	bundle, err := portableBinding(nil)
+	bundle, err := standaloneBinding(nil)
 	if err != nil {
 		return err
 	}
@@ -282,18 +282,20 @@ func customTarget(name string, args []string) (*selectedDeployment, error) {
 	if err := targets.ValidateName(name); err != nil {
 		return nil, err
 	}
-	d, err := loadDeployment(filepath.Join("deploy", name+".yml"), "forj use "+name, args)
+	binding, err := loadDeployment(filepath.Join("deploy", name+".yml"))
 	if err != nil {
 		return nil, err
 	}
-	if d == nil {
+	if binding == nil {
 		return nil, missingTarget(name)
 	}
-	if d.generated {
+	if binding.generated {
 		return nil, fmt.Errorf("deploy/%s.yml is generated. Configure %s in deploy.yaml to use the host release", name, name)
 	}
-	d.target = name
-	return d, nil
+	return &selectedDeployment{
+		composeDeployment: *binding, mode: customDeployment,
+		target: name, prefix: runtimePrefix(name), args: args,
+	}, nil
 }
 
 // missingTarget never suggests an implicit deploy, which could select another host.

@@ -14,7 +14,7 @@ import (
 // bundleConfirmation requires scripts to name the Compose project they intend
 // to change. Portable bundles have no named target or saved user selection.
 func (d *selectedDeployment) bundleConfirmation() error {
-	if !d.portable(d.prefix) || len(d.args) == 0 {
+	if d.mode != portableDeployment || len(d.args) == 0 {
 		return nil
 	}
 	flag, name, inline := strings.Cut(d.args[0], "=")
