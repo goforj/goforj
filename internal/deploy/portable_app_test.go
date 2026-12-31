@@ -187,7 +187,8 @@ func TestPortableAppWriteCompletion(t *testing.T) {
 						t.Fatalf("successful completion: %v, %v", err, lockErr)
 					}
 				case "42":
-					if err == nil || !strings.Contains(err.Error(), "status 42") || !os.IsNotExist(lockErr) {
+					var exit ExitError
+					if !errors.As(err, &exit) || exit.ExitCode() != 42 || !strings.Contains(err.Error(), "status 42") || !os.IsNotExist(lockErr) {
 						t.Fatalf("failed completion: %v, %v", err, lockErr)
 					}
 				default:

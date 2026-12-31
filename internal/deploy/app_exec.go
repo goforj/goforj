@@ -85,7 +85,7 @@ func (run appExecution) write(ctx context.Context, args []string, out io.Writer)
 		return errors.Join(err, fmt.Errorf("%w in container %.12s: %w", errAppExitUnconfirmed, run.container, waitErr))
 	}
 	if err == nil && status != 0 {
-		return fmt.Errorf("App command exited with status %d after Docker detached", status)
+		return ExitError{error: fmt.Errorf("App command exited with status %d after Docker detached", status), code: status}
 	}
 	return err
 }

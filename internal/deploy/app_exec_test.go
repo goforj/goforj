@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -198,7 +199,8 @@ func TestAppExecDisconnect(t *testing.T) {
 			t.Setenv("SCENARIO", tc.scenario)
 			_, _, err := Dispatch([]string{"use", "production", "--no-interaction", "migrate"}, io.Discard)
 			var exit ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() != 42 {
+			var process *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 42 || !errors.As(err, &process) || process.ExitCode() != 42 {
 				t.Fatalf("lost original process status: %v", err)
 			}
 			calls, readErr := os.ReadFile("docker.log")
@@ -231,7 +233,7 @@ func TestAppExitTimeout(t *testing.T) {
 // TestAppExecDetach covers Docker returning success before the App reports
 // completion, including a command which subsequently fails.
 func TestAppExecDetach(t *testing.T) {
-	for _, result := range []string{"0", "42", "unknown"} {
+	for _, result := range []string{"0", "42", "80", "255", "unknown"} {
 		t.Run(result, func(t *testing.T) {
 			fakeHost(t, `"exec -i") printf '%s:%s' "$7" "$RESULT" > token ;;
 "exec BBBB")
@@ -242,18 +244,19 @@ func TestAppExecDetach(t *testing.T) {
 			t.Setenv("RESULT", result)
 			_, _, err := Dispatch([]string{"use", "production", "--no-interaction", "migrate"}, io.Discard)
 			_, lockErr := os.Stat("owner")
+			var exit ExitError
 			switch result {
 			case "0":
 				if err != nil || !os.IsNotExist(lockErr) {
 					t.Fatalf("successful App command: %v, %v", err, lockErr)
 				}
-			case "42":
-				if err == nil || !strings.Contains(err.Error(), "status 42") || !os.IsNotExist(lockErr) {
-					t.Fatalf("detached App failure: %v, %v", err, lockErr)
+			case "unknown":
+				if !errors.Is(err, errAppExitUnconfirmed) || errors.As(err, &exit) || lockErr != nil {
+					t.Fatalf("unconfirmed completion released the lock or returned an App status: %v, %v", err, lockErr)
 				}
 			default:
-				if !errors.Is(err, errAppExitUnconfirmed) || lockErr != nil {
-					t.Fatalf("unconfirmed completion released the lock: %v, %v", err, lockErr)
+				if !errors.As(err, &exit) || strconv.Itoa(exit.ExitCode()) != result || !strings.Contains(err.Error(), "status "+result) || !os.IsNotExist(lockErr) {
+					t.Fatalf("detached App failure: %v, %v", err, lockErr)
 				}
 			}
 		})

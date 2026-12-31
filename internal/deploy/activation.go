@@ -165,7 +165,7 @@ func runDeploymentCommand(cmd *exec.Cmd, out io.Writer) error {
 	cmd.Stdout = out
 	err := cmd.Run()
 	if exit, ok := err.(*exec.ExitError); ok {
-		return ExitError{exit}
+		return ExitError{error: exit, code: exit.ExitCode()}
 	}
 	return err
 }

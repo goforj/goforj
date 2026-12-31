@@ -298,8 +298,22 @@ func (d selectedDeployment) dispatch(ctx context.Context, out io.Writer, pinned 
 	return d.command(ctx, argv)
 }
 
-// ExitError preserves Compose's exit code after the controller releases the host lock.
-type ExitError struct{ *exec.ExitError }
+// ExitError carries the command result through deployment cleanup, whether
+// the Docker client reported it directly or the App confirmed it after detach.
+type ExitError struct {
+	error
+	code int
+}
+
+// ExitCode lets the CLI preserve the command's status even when cleanup joins other errors.
+func (e ExitError) ExitCode() int {
+	return e.code
+}
+
+// Unwrap keeps process diagnostics available to callers inspecting a Docker exit.
+func (e ExitError) Unwrap() error {
+	return e.error
+}
 
 // changesStack separates Compose mutations from inspection and commands delegated to Apps.
 func changesStack(operation string) bool {
