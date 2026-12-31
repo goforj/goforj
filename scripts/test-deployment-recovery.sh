@@ -54,8 +54,13 @@ recovery_prepare_source() {
     export DOCKER_HOST="ssh://$FORJ_RECOVERY_SOURCE_HOST"
     cd "$work/recovery-source"
     printf 'targets:\n  production:\n    host: %s\n' "$FORJ_RECOVERY_SOURCE_HOST" >deploy.yaml
+    mkdir -p deploy/production
+    printf 'services:\n  app:\n    env_file: .env.recovery\n' >deploy/production/compose.override.yaml
+    printf 'FORJ_RECOVERY_OVERRIDE=%s\n' "$suffix" >deploy/production/.env.recovery
+    git add -- deploy.yaml deploy/production/compose.override.yaml
+    git check-ignore -q deploy/production/.env.recovery
     git -c core.hooksPath=/dev/null -c user.name=Fixture -c user.email=fixture@example.com \
-      commit --no-gpg-sign -qm 'test: configure disposable recovery source' -- deploy.yaml
+      commit --no-gpg-sign -qm 'test: configure disposable recovery source'
     base=$(git rev-parse HEAD)
     source_deploy --ingress loopback --revision "$base" --json >"$work/source-first.json" 2>"$work/source-first.log"
     forj use production </dev/null >"$work/source-selected.log"
@@ -66,6 +71,8 @@ recovery_prepare_source() {
     source_deploy --revision "$base" --env-file "$work/changed.env" --json >"$work/source-settings.json" 2>"$work/source-settings-deploy.log"
     forj deploy:settings --target production --out "$work/saved" >"$work/source-saved.log" 2>&1
     cmp "$work/changed.env" "$work/saved/.env"
+    cmp deploy/production/.env.recovery "$work/saved/.env.recovery"
+    cmp deploy/production/compose.override.yaml "$work/saved/compose.override.yaml"
     recovery_owned_volume
     forj use production --no-interaction stop app >"$work/source-stop.log" 2>&1
     app=$(recovery_app)
@@ -128,16 +135,42 @@ recovery_prepare_source() {
     grep -Fq 'destination for production changed' "$work/stale-selection.log"
     forj use local >"$work/recovery-local.log"
   )
-  recovery_environment=(--env-file "$work/saved/.env")
+  recovery_restore_inputs
   echo "Verified source forward recovery and restored its private SQLite backup on a different daemon."
 }
+
+# recovery_restore_inputs tests a private recovery before opting back into HTTPS.
+recovery_restore_inputs() (
+  git clone -q --local "$work/source" "$work/restore-inputs"
+  cd "$work/restore-inputs"
+  mkdir -p deploy/production
+  cp -p "$work/saved/compose.override.yaml" "$work/saved/.env.recovery" deploy/production/
+  # An old checkout may still publish ports that were closed on the source.
+  printf "    publish: ['9000:3000/tcp', '9000:3000/udp']\n" >>deploy.yaml
+  source_deploy --ingress loopback --publish none --dry-run --json >"$work/restore-preview.json"
+  grep -Fq '"withdraw_listeners":true' "$work/restore-preview.json"
+  if grep -Fq '"listeners":' "$work/restore-preview.json"; then return 1; fi
+  shared_target
+  source_deploy --ingress loopback --publish none --env-file "$work/saved/.env" --json \
+    >"$work/private-restore.json" 2>"$work/private-restore.log"
+  forj deploy:settings --target production --out "$work/private-settings" >"$work/private-settings.log" 2>&1
+  diff -qr "$work/saved" "$work/private-settings" >"$work/settings-diff.log"
+  docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$(recovery_app)" |
+    grep -Fx "FORJ_RECOVERY_OVERRIDE=$suffix" >/dev/null
+  # The shared handoff fixture below deliberately uses only generated services.
+  : >deploy/production/compose.override.yaml
+  source_deploy --ingress loopback --publish none --json >"$work/withdraw-override.json" 2>"$work/withdraw-override.log"
+  echo "Verified private override recovery, referenced files and explicit port withdrawal."
+)
 
 # recovery_verify_destination checks credentials and data before later smoke-test changes.
 recovery_verify_destination() {
   local app
   (cd "$work/recovery-source" && forj use production </dev/null >"$work/destination-reselected.log")
   forj deploy:settings --target production --out "$work/restored-settings" >"$work/restored-settings.log" 2>&1
-  diff -qr "$work/saved" "$work/restored-settings" >"$work/settings-diff.log"
+  cmp "$work/saved/.env" "$work/restored-settings/.env"
+  test ! -e "$work/restored-settings/compose.override.yaml"
+  test ! -e "$work/restored-settings/.env.recovery"
   recovery_owned_volume
   forj use production --no-interaction stop app >"$work/restored-stop.log" 2>&1
   app=$(recovery_app)

@@ -16,7 +16,6 @@ export GOWORK=off
 unset CI FORJ_HOST FORJ_DOMAIN FORJ_INGRESS FORJ_PUBLISH FORJ_INGRESS_IMAGE
 target=${2:-}
 recovery_source_ready=false
-recovery_environment=()
 recovery_alpine=alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
 if [[ -n ${FORJ_RECOVERY_SOURCE_HOST:-} ]]; then
   if ! $sqlite || [[ -n $target || -z ${DOCKER_CONTEXT:-} || ! $FORJ_RECOVERY_SOURCE_HOST =~ ^[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+$ ]]; then
@@ -268,7 +267,7 @@ edge=$(docker create --name forj-ingress "${labels[@]}" \
 docker cp "$work/ingress" "$edge:/etc/"
 docker start "$edge" >/dev/null
 
-if ! source_deploy "${https[@]}" ${recovery_environment[@]+"${recovery_environment[@]}"} --revision "$revision" --json >"$work/first.json" 2>"$work/first.log"; then
+if ! source_deploy "${https[@]}" --revision "$revision" --json >"$work/first.json" 2>"$work/first.log"; then
   cat "$work/first.log" >&2
   exit 1
 fi
@@ -547,6 +546,11 @@ if $sqlite; then
   fi
   test ! -s "$work/rejected"
   grep -F 'migration migrate_app failed before App replacement' "$work/error"
+  forj deploy:status --target production --json >"$work/failed-update.json"
+  grep -Fq '"live_state":"current"' "$work/failed-update.json"
+  grep -Fq '"operation":"deploy"' "$work/failed-update.json"
+  grep -Fq '"rollback_available":false' "$work/failed-update.json"
+  grep -Fq 'forj deploy --target production' "$work/failed-update.json"
   host_snapshot "$work/checked-state"
   cmp "$work/checked-state.yaml" "$work/serving-state.yaml"
   test "$(docker image inspect --format '{{.Id}}' "$app_tag")" = "$app_image"
