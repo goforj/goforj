@@ -407,7 +407,12 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 		return json.NewEncoder(out).Encode(report)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Deployment preview · %s\n  Target     %s\n", p.Name, cmd.destinationLabel())
+	destination := cmd.destinationLabel()
+	needsHost := cmd.NoInteraction && !p.savedHost && cmd.Host == ""
+	if needsHost {
+		destination = "SSH host required (--host USER@HOST)"
+	}
+	fmt.Fprintf(&b, "Deployment preview · %s\n  Target     %s\n", p.Name, destination)
 	if p.savedHost {
 		fmt.Fprintln(&b, "  Saved in   deploy.yaml")
 	}
@@ -495,7 +500,7 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd, next string, chooseHost 
 	if chooseHost {
 		fmt.Fprintln(&b, "In a terminal, choose an SSH host or press Enter for the defaults above.")
 	}
-	if cmd.NoInteraction && !p.savedHost && cmd.Host == "" {
+	if needsHost {
 		fmt.Fprintf(&b, "For unattended deployment, replace USER@HOST with the SSH destination.\n  %s --host USER@HOST\n", next)
 	} else {
 		fmt.Fprintf(&b, "To deploy, run\n  %s\n", next)

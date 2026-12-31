@@ -32,7 +32,7 @@ type Cmd struct {
 
 // Define keeps deployment from source to one command.
 func (c *Cmd) Define(cmd *command.Command) {
-	cmd.Name("deploy").Summary("Deploy this Project with Docker Compose")
+	cmd.Name("deploy").Group("deploy").Summary("Deploy this Project with Docker Compose")
 	cmd.Description(`Usage
   forj deploy                   Choose a host once, then ship changes
   forj deploy --dry-run         Preview Apps, routing and migrations

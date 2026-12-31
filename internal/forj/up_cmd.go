@@ -13,7 +13,7 @@ type UpCmd struct{}
 
 // Define pairs the development resource command with forj down.
 func (c *UpCmd) Define(cmd *command.Command) {
-	cmd.Name("up").Summary("Start services in the current target")
+	cmd.Name("up").Group("services").Summary("Start services in the current target")
 }
 
 // Run reuses the dev profile selection without running migrations or starting watchers.

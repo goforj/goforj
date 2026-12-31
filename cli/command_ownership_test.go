@@ -32,6 +32,18 @@ func TestFrameworkCommandOwnershipParity(t *testing.T) {
 	runtime := []string{"up", "down", "ps", "logs", "start", "stop", "restart", "hello:world"}
 	var names []string
 	for _, node := range model.Commands {
+		switch {
+		case node.Name != "hello:world" && slices.Contains(runtime, node.Name):
+			if node.Group != "services" {
+				t.Errorf("service command %q is listed under %q", node.Name, node.Group)
+			}
+		case deploy.AppOwnedCommand(node.Name):
+			if node.Group != "deploy" && !strings.HasPrefix(node.Name, "deploy:") {
+				t.Errorf("deployment command %q is listed under %q", node.Name, node.Group)
+			}
+		case node.Group == "deploy" || strings.HasPrefix(node.Name, "deploy:"):
+			t.Errorf("registered deployment command %q has no preboot App ownership rule", node.Name)
+		}
 		names = append(names, node.Name)
 		names = append(names, node.Aliases...)
 	}

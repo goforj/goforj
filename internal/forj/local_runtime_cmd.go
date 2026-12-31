@@ -25,7 +25,7 @@ type PSCmd struct {
 
 // Define exposes inspection flags without accepting Compose project overrides.
 func (c *PSCmd) Define(cmd *command.Command) {
-	cmd.Name("ps").Summary("List containers in the current target")
+	cmd.Name("ps").Group("services").Summary("List containers in the current target")
 	cmd.Flag(&c.All).Alias("a").Help("Include stopped containers")
 	cmd.Flag(&c.Quiet).Alias("q").Help("Print container IDs")
 	cmd.Flag(&c.Format).Help("Output format: table or json")
@@ -60,7 +60,7 @@ type LogsCmd struct {
 
 // Define exposes log filters while keeping Compose project selection fixed.
 func (c *LogsCmd) Define(cmd *command.Command) {
-	cmd.Name("logs").Summary("Show service logs in the current target")
+	cmd.Name("logs").Group("services").Summary("Show service logs in the current target")
 	cmd.Flag(&c.Follow).Alias("f").Help("Follow log output")
 	cmd.Flag(&c.Since).Help("Show logs since this timestamp or duration")
 	cmd.Flag(&c.Tail).Default(compose.DefaultLogTail).Help("Number of recent lines per service, or all")
@@ -91,7 +91,7 @@ type StartCmd struct{ Services []string }
 
 // Define keeps start separate from up, which can create containers.
 func (c *StartCmd) Define(cmd *command.Command) {
-	cmd.Name("start").Summary("Start existing containers in the current target")
+	cmd.Name("start").Group("services").Summary("Start existing containers in the current target")
 	cmd.Arg(&c.Services).Optional().Help("Limit the operation to these services")
 }
 
@@ -105,7 +105,7 @@ type StopCmd struct{ Services []string }
 
 // Define preserves containers for a later start.
 func (c *StopCmd) Define(cmd *command.Command) {
-	cmd.Name("stop").Summary("Stop containers in the current target")
+	cmd.Name("stop").Group("services").Summary("Stop containers in the current target")
 	cmd.Arg(&c.Services).Optional().Help("Limit the operation to these services")
 }
 
@@ -119,7 +119,7 @@ type RestartCmd struct{ Services []string }
 
 // Define exposes restart without a rebuild or a new deployment.
 func (c *RestartCmd) Define(cmd *command.Command) {
-	cmd.Name("restart").Summary("Restart containers in the current target")
+	cmd.Name("restart").Group("services").Summary("Restart containers in the current target")
 	cmd.Arg(&c.Services).Optional().Help("Limit the operation to these services")
 }
 

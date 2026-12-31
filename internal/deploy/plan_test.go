@@ -105,6 +105,10 @@ func TestDeploymentPreviewCommand(t *testing.T) {
 	check := func(chooseHost bool, want string, flags ...string) {
 		t.Helper()
 		got := deploymentPreviewOutput(t, flags...)
+		expectHost := strings.Contains(want, "USER@HOST")
+		if strings.Contains(got, "SSH host required") != expectHost || expectHost && strings.Contains(got, "active Docker context") {
+			t.Errorf("destination contradicts %q:\n%s", want, got)
+		}
 		if !strings.HasSuffix(got, "\n  "+want+"\n") || strings.Contains(got, "choose an SSH host") != chooseHost {
 			t.Errorf("expected %q as the last line:\n%s", want, got)
 		}

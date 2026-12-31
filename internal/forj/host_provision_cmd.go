@@ -17,7 +17,7 @@ type HostProvisionCmd struct {
 
 // Define exposes privileged login changes separately from package installation.
 func (c *HostProvisionCmd) Define(cmd *command.Command) {
-	cmd.Name("host:provision").Summary("Set up Docker and Compose over SSH on Debian 13 or Ubuntu 24.04")
+	cmd.Name("host:provision").Group("deploy").Summary("Set up Docker and Compose over SSH on Debian 13 or Ubuntu 24.04")
 	cmd.Description(`Inspect the host first, then omit --dry-run to apply the plan.
   forj host:provision deploy@server.example.com --dry-run
 

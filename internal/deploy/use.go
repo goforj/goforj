@@ -23,7 +23,7 @@ type UseCmd struct{ Target string }
 
 // Define teaches the lifetime of a selection before an operator can make one.
 func (c *UseCmd) Define(cmd *command.Command) {
-	cmd.Name("use").Summary("List targets or select where runtime commands run")
+	cmd.Name("use").Group("deploy").Summary("List targets or select where runtime commands run")
 	cmd.Arg(&c.Target).Optional().Help("Shared target, custom Compose binding, or local")
 	cmd.Description(`Usage
   forj use                    List targets and show the active selection
