@@ -70,7 +70,7 @@ func lockDeploymentHost(ctx context.Context, dockerArgs []string, project string
 					created = timestamp.UTC().Format(time.RFC3339)
 				}
 			}
-			return fmt.Errorf("%w: %s on the target Docker host (operation: %s, created: %s). Inspect with docker volume inspect %s on that same target. Confirm the owning operation has stopped before manually removing this lock with docker volume rm %s; lock age alone does not establish that it is stale", held, name, category, created, name, name)
+			return fmt.Errorf("%w on the target Docker host (operation: %s, created: %s). Inspect with docker volume inspect %s on that host. Confirm the owning operation has stopped before removing it with docker volume rm %s. Never rely on lock age alone", held, category, created, name, name)
 		}
 		return nil
 	}

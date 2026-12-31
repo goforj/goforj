@@ -110,9 +110,9 @@ func (s Store) runHelper(ctx context.Context, readonly bool, input io.Reader, ou
 		if err := cmd.Run(); err != nil {
 			var exit *exec.ExitError
 			if errors.As(err, &exit) && exit.ExitCode() == 125 {
-				return fmt.Errorf("read deployment state helper failed; check Docker access and helper startup. If the pinned helper image is unavailable, prefetch it with docker pull %s using the same Docker target, then retry; fetching a missing image requires registry access", helperImage)
+				return fmt.Errorf("Docker could not start the deployment state helper. Check Docker access. If the pinned helper image is unavailable, run docker pull %s on the same Docker target with registry access, then retry", helperImage)
 			}
-			return errors.New("read deployment state helper failed; check Docker access and data integrity")
+			return errors.New("read deployment state helper failed. Check Docker access and data integrity")
 		}
 		return nil
 	}

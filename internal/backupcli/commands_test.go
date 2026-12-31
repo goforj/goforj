@@ -26,7 +26,7 @@ func TestBackupHelp(t *testing.T) {
 					t.Fatal(err)
 				}
 			})
-			for _, want := range []string{"checkout's App configuration and environment", "forj use", "may be remote", "Backup paths"} {
+			for _, want := range []string{"checkout's App configuration and environment", "forj use", "may be remote", "forj backup:plan"} {
 				if !strings.Contains(output, want) {
 					t.Errorf("%q help missing %q: %s", args, want, output)
 				}
@@ -91,11 +91,11 @@ func TestBackupRunConfigurationCue(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, operation := range []string{"plan", "create", "list", "prune", "restore", "status", "verify"} {
-		if want := "backup:" + operation + ": using checkout App configuration and environment"; !strings.Contains(string(data), want) {
+		if want := "[checkout] backup:" + operation + " uses this checkout's settings"; !strings.Contains(string(data), want) {
 			t.Errorf("stderr missing %q: %s", want, data)
 		}
 	}
-	for _, want := range []string{"the personal deployment selection does not apply", "Restore targets are the databases and storage configured by this checkout", "--dry-run"} {
+	for _, want := range []string{"The selected deployment does not apply", "Check the restore destination", "--dry-run"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("stderr missing %q: %s", want, data)
 		}

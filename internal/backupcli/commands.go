@@ -183,16 +183,15 @@ func (c *VerifyCmd) Run() error {
 }
 
 // checkoutHelp distinguishes resource configuration from the personal runtime selection.
-const checkoutHelp = `Framework backup commands use this checkout's App configuration and environment.
-The personal target selected with forj use does not select backup resources.
-Configured databases and storage may be remote. Check forj backup:plan before
-creating or restoring backups. Backup paths also use this checkout's configuration.`
+const checkoutHelp = `Backup commands use this checkout's App configuration and environment.
+Changing the target with forj use leaves backup settings unchanged.
+Databases and storage may be remote. Check forj backup:plan first.`
 
 // runBackup identifies the configuration before a companion can read or change resources.
 func runBackup(operation string, request any) error {
-	fmt.Fprintln(os.Stderr, "backup:"+operation+": using checkout App configuration and environment; the personal deployment selection does not apply.")
+	fmt.Fprintln(os.Stderr, "[checkout] backup:"+operation+" uses this checkout's settings. The selected deployment does not apply.")
 	if operation == "restore" {
-		fmt.Fprintln(os.Stderr, "Restore targets are the databases and storage configured by this checkout. Check backup:plan and --dry-run first.")
+		fmt.Fprintln(os.Stderr, "Check the restore destination with forj backup:plan and --dry-run first.")
 	}
 	return companion.Run(context.Background(), "backup", operation, request, os.Stdout)
 }

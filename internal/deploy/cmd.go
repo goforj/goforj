@@ -126,7 +126,7 @@ func (c *Cmd) Define(cmd *command.Command) {
 
 After deployment
   forj deploy:status            Check health, URLs and rollback
-  forj deploy:settings --out DIR  Save a private copy of the host settings
+  forj deploy:settings          Save a private copy with --out DIR
   forj use production           Select this deployment for runtime commands
   forj use production --help    List service controls
   forj deploy:unroute           Remove managed HTTPS and keep the App running
