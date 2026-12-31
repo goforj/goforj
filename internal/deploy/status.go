@@ -70,6 +70,7 @@ type deploymentStatus struct {
 	Services          []serviceStatus        `json:"services"`
 	Current           releaseStatus          `json:"current"`
 	Previous          *releaseStatus         `json:"previous,omitempty"`
+	Pending           *pendingStatus         `json:"pending,omitempty"`
 }
 
 type deploymentCertificate struct {
@@ -97,6 +98,35 @@ type releaseStatus struct {
 	ID         string `json:"id"`
 	Revision   string `json:"revision,omitempty"`
 	DeployedAt string `json:"deployed_at,omitempty"`
+}
+
+// pendingStatus exposes recovery metadata without serializing deployment inputs.
+type pendingStatus struct {
+	Release   releaseStatus `json:"release"`
+	Operation string        `json:"operation"`
+	Recovery  string        `json:"recovery"`
+}
+
+// pendingSummary keeps text and JSON recovery advice on the inspected target.
+func (h *hostDeployment) pendingSummary(rollbackAvailable bool) *pendingStatus {
+	p := h.record.Pending
+	if p == nil {
+		return nil
+	}
+	operation := "deploy"
+	if p.Rollback {
+		operation = "rollback"
+	}
+	prefix := runtimePrefix(h.name)
+	recovery := fmt.Sprintf("Inspect services with %s ps -a and logs with %s logs --tail 30", prefix, prefix)
+	if !p.Rollback {
+		recovery = h.firstReleaseHint()
+	} else if rollbackAvailable {
+		recovery += " before retrying " + deploymentCommand(h.name, "deploy:rollback")
+	} else {
+		recovery += ". Check rollback_reason before retrying recovery"
+	}
+	return &pendingStatus{Release: p.Release.summary(), Operation: operation, Recovery: recovery}
 }
 
 // summary excludes environment fingerprints and the full Compose descriptors from status.
@@ -127,7 +157,15 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 	}
 	h := remote.record.History
 	if h.Active.Project == "" {
-		return fmt.Errorf("unfinished first deployment for %s on %s. %s", remote.project, remote.label(), remote.firstReleaseHint())
+		pending := remote.pendingSummary(false)
+		if c.JSON {
+			status := deploymentStatus{Target: remote.name, SchemaVersion: 1, Project: remote.project, Host: remote.label(),
+				LiveState: "unfinished", RollbackReason: "no completed release on this host", Services: []serviceStatus{}, Pending: pending}
+			if err := json.NewEncoder(os.Stdout).Encode(status); err != nil {
+				return err
+			}
+		}
+		return fmt.Errorf("unfinished first deployment for %s on %s. Pending %s (%s). %s", remote.project, remote.label(), pending.Release.ID, pending.Operation, pending.Recovery)
 	}
 	target, args, host := remote.pinnedTarget(), remote.engine.args, remote.label()
 	status := deploymentStatus{Target: remote.name, SchemaVersion: 1, Project: target.Project, Host: host, Domain: target.Domain, Ingress: target.Ingress, Current: h.Active.summary()}
@@ -181,13 +219,11 @@ func (c *StatusCmd) Run(ctx context.Context) error {
 	} else {
 		status.RollbackReason = "no previous release on this host"
 	}
+	status.Pending = remote.pendingSummary(status.RollbackAvailable)
 	if c.JSON {
 		return json.NewEncoder(os.Stdout).Encode(status)
 	}
 	status.print(os.Stdout, h.Active.runtimeServices())
-	if p := remote.record.Pending; p != nil && !p.Rollback {
-		fmt.Printf("Pending  %.12s  Check %s ps -a before retrying %s\n", p.Release.ID, runtimePrefix(remote.name), deploymentCommand(remote.name, "deploy"))
-	}
 	if c.Logs {
 		for _, svc := range status.Services {
 			if svc.ID == "" {
@@ -525,6 +561,10 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 	if s.Previous != nil {
 		s.Previous.print(out, "Previous")
 	}
+	if s.Pending != nil {
+		s.Pending.Release.print(out, "Pending")
+		fmt.Fprintf(out, "Recovery %s (%s)\n", s.Pending.Recovery, s.Pending.Operation)
+	}
 	if s.RollbackAvailable && s.rollingBack {
 		fmt.Fprintf(out, "Rollback %s  (finish the interrupted rollback)\n", deploymentCommand(s.Target, "deploy:rollback"))
 	} else if s.RollbackAvailable {
@@ -564,7 +604,7 @@ func (s deploymentStatus) runtimePrefix() string {
 
 // printRecovery prioritizes repairing ingress when restarting an App would leave HTTPS unavailable.
 func (s deploymentStatus) printRecovery(out io.Writer, apps []string) {
-	if s.rollingBack || s.rollbackCheckErr != nil {
+	if s.Pending != nil || s.rollingBack || s.rollbackCheckErr != nil {
 		return
 	}
 	if s.LiveState == "different" {
