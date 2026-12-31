@@ -110,7 +110,7 @@ func (w Widget) Fields(f orm.Fields) {
 		if _, err := exec.LookPath("sqlc"); err != nil {
 			t.Skip("requires sqlc")
 		}
-		if got := strings.TrimSpace(run("go", "list", "-m", "goforj.dev/orm")); got != "goforj.dev/orm v0.14.0" {
+		if got := strings.TrimSpace(run("go", "list", "-m", "goforj.dev/orm")); got != "goforj.dev/orm v0.14.1" {
 			t.Fatal(got)
 		}
 		session := t.TempDir()
@@ -128,7 +128,7 @@ func (w Widget) Fields(f orm.Fields) {
 				t.Fatalf("dev prepare: %v, expected error containing %q\n%s", err, wantError, out)
 			}
 		}
-		sql := filepath.Join(root, "internal/catalog/widget.sql")
+		sql := filepath.Join(root, "internal/catalog/widgets.sql")
 		report := filepath.Join(root, "internal/reports/stock.sql")
 		writeMakeFlowFile(t, sql, "-- name: Listed :many\nSELECT id, labels, name, enabled, created_at FROM widgets ORDER BY id;\n")
 		if _, err := schema.Exec("CREATE TABLE inventory (widget_id INTEGER PRIMARY KEY, warehouse VARCHAR(80) NOT NULL)"); err != nil {
@@ -159,6 +159,7 @@ LIMIT 1;
 		}
 		reportTest := filepath.Join(root, "internal/reports/stock_test.go")
 		writeMakeFlowFile(t, reportTest, nativeReportTest)
+		run(bin, "build")
 		run("go", "test", "-mod=readonly", "./internal/catalog", "./internal/reports")
 		if err := os.Remove(reportTest); err != nil {
 			t.Fatal(err)
@@ -244,10 +245,11 @@ const nativeReportTest = `package reports
 import (
 	"testing"
 
+	"example.com/native/internal/catalog"
 	"example.com/native/internal/resources/database"
 )
 
-// TestStock checks the generated projection through a real application session.
+// TestStock checks model and standalone SQL against the same application session.
 func TestStock(t *testing.T) {
 	ctx := t.Context()
 	c := database.NewIsolatedSQLiteConnections(t.TempDir(), "app")
@@ -260,10 +262,10 @@ func TestStock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec("CREATE TABLE widgets(id INTEGER PRIMARY KEY)"); err != nil {
+	if _, err := pool.Exec("CREATE TABLE widgets(id INTEGER PRIMARY KEY, name TEXT NOT NULL, enabled BOOLEAN NOT NULL, created_at DATETIME, labels TEXT)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec("INSERT INTO widgets VALUES(1),(2)"); err != nil {
+	if _, err := pool.Exec("INSERT INTO widgets VALUES(1, 'A', 1, NULL, '[\"blue\"]'), (2, 'B', 0, NULL, '[]')"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec("CREATE TABLE inventory (widget_id INTEGER PRIMARY KEY, warehouse VARCHAR(80) NOT NULL)"); err != nil {
@@ -271,6 +273,10 @@ func TestStock(t *testing.T) {
 	}
 	if _, err := pool.Exec("INSERT INTO inventory VALUES (1, 'West'), (2, 'West')"); err != nil {
 		t.Fatal(err)
+	}
+	widgets, err := db.Query[catalog.Widget]().Listed().All(ctx)
+	if err != nil || len(widgets) != 2 || widgets[0].Name != "A" || len(widgets[0].Labels) != 1 || widgets[0].Labels[0] != "blue" {
+		t.Fatalf("listed widgets = %v, %v", widgets, err)
 	}
 	row, err := Stock{}.Query(db).Total(ctx)
 	if err != nil || row.Warehouse != "West" || row.Total != 2 {
