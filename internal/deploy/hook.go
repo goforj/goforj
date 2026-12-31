@@ -17,9 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rogpeppe/go-internal/lockedfile"
 	"goforj.dev/command"
-	"goforj.dev/internal/atomicfile"
 	"goforj.dev/internal/clioutput"
 )
 
@@ -122,12 +120,25 @@ func (c *ListenCmd) handler(secret []byte, dir string, notify func(string)) http
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		file, err := os.OpenFile(filepath.Join(dir, rev), os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+		path := filepath.Join(dir, rev)
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
 		if os.IsExist(err) {
+			info, err := os.Lstat(path)
+			if err != nil || !info.Mode().IsRegular() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if info.Size() == 0 {
+				notify(rev)
+			}
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if err != nil || file.Close() != nil {
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if err := file.Close(); err != nil {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
@@ -186,23 +197,13 @@ func (c *ListenCmd) Run(ctx context.Context) error {
 		case revision = <-queue.pending:
 		case <-queue.rescan:
 		}
-		if err := c.drain(ctx, dir, revision); err != nil {
+		if err := retryDeploymentQueue(ctx, func() error { return c.drain(ctx, dir, revision) }); err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
 			deploymentProgress.Errorf("Deployment queue: %v", err)
 		}
 	}
-}
-
-// queueDirectory keeps pending deliveries bound to the gate that accepted them across restarts.
-func (c ListenCmd) queueDirectory() string {
-	workflow := ""
-	if c.On == "success" {
-		workflow = c.Workflow
-	}
-	gate, _ := json.Marshal([]string{c.Repository, c.Branch, c.On, workflow, c.Target, c.host, c.dockerContext, c.project, c.module, c.daemon})
-	return filepath.Join("_data", "forj", "hooks", fmt.Sprintf("%x", sha256.Sum256(gate)))
 }
 
 // startupFeedback makes the active gate visible without requiring local workflow files.
@@ -242,29 +243,6 @@ func (c *ListenCmd) startupFeedback(ctx context.Context) {
 	deploymentProgress.Warnf("No local workflow named %q in %s listens for pushes to %q. To use the existing build, restart the listener with\n  forj deploy:listen %s --workflow %s%s", c.Workflow, filepath.Dir(path), c.Branch, clioutput.ShellQuote(c.Repository), example, suffix)
 }
 
-// deploymentQueue uses the durable markers as its fallback when bursts outpace the worker.
-type deploymentQueue struct {
-	pending chan string
-	rescan  chan struct{}
-}
-
-// newDeploymentQueue bounds memory independently of the number of deliveries.
-func newDeploymentQueue() deploymentQueue {
-	return deploymentQueue{pending: make(chan string, 64), rescan: make(chan struct{}, 1)}
-}
-
-// notify never blocks GitHub on a running build. One scan covers all overflow markers.
-func (q deploymentQueue) notify(revision string) {
-	select {
-	case q.pending <- revision:
-	default:
-		select {
-		case q.rescan <- struct{}{}:
-		default:
-		}
-	}
-}
-
 // checkBranch rejects detached, unrelated or dirty checkouts before accepting or merging events.
 func (c *ListenCmd) checkBranch(ctx context.Context) error {
 	branch, err := exec.CommandContext(ctx, "git", "symbolic-ref", "--short", "HEAD").Output()
@@ -275,93 +253,6 @@ func (c *ListenCmd) checkBranch(ctx context.Context) error {
 		return fmt.Errorf("%w. Inspect git status and use a clean dedicated clone before starting the listener", err)
 	}
 	return nil
-}
-
-// drain serializes accepted deliveries and keeps successful markers across receiver restarts.
-func (c *ListenCmd) drain(ctx context.Context, dir, revision string) error {
-	// Gates share a checkout and FETCH_HEAD, so their workers must stay serialized.
-	unlock, err := lockDeploymentQueue(ctx, lockedfile.MutexAt(filepath.Join(filepath.Dir(dir), "queue.lock")).Lock)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	revisions := []string{revision}
-	if revision == "" {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return err
-		}
-		revisions = make([]string, 0, len(entries))
-		for _, entry := range entries {
-			revisions = append(revisions, entry.Name())
-		}
-	}
-	for _, rev := range revisions {
-		if !deploymentCommit.MatchString(rev) {
-			continue
-		}
-		path := filepath.Join(dir, rev)
-		info, err := os.Stat(path)
-		if os.IsNotExist(err) {
-			// A recovery scan may have already processed and removed a failed delivery.
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if info.Size() != 0 {
-			continue
-		}
-		if err := c.deliver(ctx, rev); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			deploymentProgress.Errorf("Deployment %s failed, redeliver the event to retry: %v", rev, err)
-			if err := os.Remove(path); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := atomicfile.Write(path, []byte("handled\n"), 0600); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// lockDeploymentQueue lets an idle listener stop while preserving ownership until a late lock is released.
-func lockDeploymentQueue(ctx context.Context, lock func() (func(), error)) (func(), error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	type result struct {
-		unlock func()
-		err    error
-	}
-	acquired := make(chan result)
-	go func() {
-		unlock, err := lock()
-		// An unbuffered handoff leaves cleanup with this goroutine if the caller stops waiting.
-		select {
-		case acquired <- result{unlock, err}:
-		case <-ctx.Done():
-			if err == nil {
-				unlock()
-			}
-		}
-	}()
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case result := <-acquired:
-		if err := ctx.Err(); err != nil {
-			if result.err == nil {
-				result.unlock()
-			}
-			return nil, err
-		}
-		return result.unlock, result.err
-	}
 }
 
 // deliver verifies the branch tip with origin instead of trusting event order or fetching arbitrary objects.

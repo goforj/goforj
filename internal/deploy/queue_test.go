@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 // TestDeploymentQueueRestartGate checks that a restart sees only the revisions accepted under its rules.
@@ -184,5 +186,147 @@ func TestDeploymentQueueLockCancellation(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// TestDeploymentQueueRetry bounds attempts and backoff without rescanning unrelated work.
+func TestDeploymentQueueRetry(t *testing.T) {
+	for _, failures := range []int{0, 1, 2, 3, 10} {
+		t.Run(fmt.Sprint(failures), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				failure := errors.New("queue unavailable")
+				attempts := 0
+				start := time.Now()
+				err := retryDeploymentQueue(t.Context(), func() error {
+					attempts++
+					if attempts <= failures {
+						return failure
+					}
+					return nil
+				})
+				wantAttempts := min(failures+1, 4)
+				if attempts != wantAttempts || (err != nil) != (failures >= 4) {
+					t.Fatalf("attempts=%d, err=%v", attempts, err)
+				}
+				wantDelay := time.Duration((1<<(wantAttempts-1))-1) * time.Second
+				if elapsed := time.Since(start); elapsed != wantDelay {
+					t.Fatalf("delay=%s, want %s", elapsed, wantDelay)
+				}
+			})
+		})
+	}
+}
+
+// TestDeploymentQueueRetryCancellation stops before acquiring a lock or during backoff.
+func TestDeploymentQueueRetryCancellation(t *testing.T) {
+	for _, before := range []bool{true, false} {
+		t.Run(fmt.Sprint(before), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if before {
+					cancel()
+				}
+				attempts := 0
+				done := make(chan error, 1)
+				go func() {
+					done <- retryDeploymentQueue(ctx, func() error { attempts++; return errors.New("queue unavailable") })
+				}()
+				synctest.Wait()
+				cancel()
+				synctest.Wait()
+				if err := <-done; !errors.Is(err, context.Canceled) {
+					t.Fatalf("cancelled: %v", err)
+				}
+				if attempts != map[bool]int{true: 0, false: 1}[before] {
+					t.Fatalf("attempted %d times", attempts)
+				}
+			})
+		})
+	}
+}
+
+// TestDeploymentQueueUnconfirmedResult prevents retries from replaying an App
+// change when the listener lost contact before recording the final outcome.
+func TestDeploymentQueueUnconfirmedResult(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	cmd := ListenCmd{Branch: "main", Target: "staging"}
+	dir := cmd.queueDirectory()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	rev := strings.Repeat("2", 40)
+	path := filepath.Join(dir, rev)
+	if err := os.WriteFile(path, []byte(deliveryInProgress), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, notification := range []string{"", rev} {
+		if err := cmd.drain(t.Context(), dir, notification); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != deliveryInProgress {
+			t.Fatalf("automatically retried an interrupted delivery: %q, %v", data, err)
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.drain(t.Context(), dir, rev); err == nil || !strings.Contains(err.Error(), "invalid delivery marker") {
+		t.Fatalf("accepted invalid delivery marker: %v", err)
+	}
+}
+
+// TestDeploymentQueueConcurrentRedelivery serializes in-flight revisions and
+// skips notifications that arrive before the handled marker is written.
+func TestDeploymentQueueConcurrentRedelivery(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX Git fixture")
+	}
+	t.Chdir(t.TempDir())
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case "$1" in
+ symbolic-ref) printf 'main\n';;
+ --no-optional-locks) ;;
+ fetch) printf 'fetch\n' >> fetches;;
+ rev-parse) printf '%040d\n' 2;;
+ *) exit 1;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	dir := filepath.Join(t.TempDir(), "queue")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	rev := strings.Repeat("1", 40)
+	if err := os.WriteFile(filepath.Join(dir, rev), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := ListenCmd{Branch: "main"}
+	start := make(chan struct{})
+	done := make(chan error, 2)
+	for range 2 {
+		go func() { <-start; done <- c.drain(t.Context(), dir, rev) }()
+	}
+	close(start)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	fetches, err := os.ReadFile("fetches")
+	if err != nil || string(fetches) != "fetch\n" {
+		t.Fatalf("duplicate execution: %q, %v", fetches, err)
+	}
+	marker, err := os.ReadFile(filepath.Join(dir, rev))
+	if err != nil || string(marker) != "handled\n" {
+		t.Fatalf("lost handled marker: %q, %v", marker, err)
 	}
 }

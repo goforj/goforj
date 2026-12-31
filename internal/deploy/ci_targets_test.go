@@ -4,11 +4,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"goforj.dev/internal/commandtest"
 	"goforj.dev/internal/testkit"
+	"gopkg.in/yaml.v3"
 )
 
 // TestDeploymentWorkflowMultipleTargets keeps production and named workflows independent in either order.
@@ -78,6 +80,7 @@ func TestDeploymentWorkflowExistingTarget(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+					before = []byte(strings.Replace(string(before), "--target staging", `--target "staging"`, 1))
 					before = []byte(strings.Replace(string(before), "name: Deploy staging", "name: Custom staging", 1))
 					if filename == "forj-deploy.yml" {
 						before = []byte(strings.Replace(string(before), "environment: staging", "environment: {name: staging, url: https://staging.example.com}", 1))
@@ -118,7 +121,17 @@ func TestDeploymentWorkflowManualFiles(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 				t.Fatal(err)
 			}
-			const manual = "name: Manual staging\non: push\njobs:\n  deploy:\n    environment: staging\n    steps:\n      - run: echo manual\n"
+			const manual = `name: Manual staging
+on: push
+jobs:
+  deploy:
+    environment: staging
+    steps:
+      - id: custom_deploy
+        run: |
+          args=(--target staging --revision "$FORJ_REVISION" --no-interaction --json)
+          forj deploy "${args[@]}"
+`
 			if err := os.WriteFile(path, []byte(manual), 0644); err != nil {
 				t.Fatal(err)
 			}
@@ -198,5 +211,44 @@ func TestDeploymentWorkflowGateExcludesDeployments(t *testing.T) {
 	cmd.Target, cmd.On, cmd.Workflow = "staging", "success", "CI"
 	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "Add a push build workflow") || strings.Contains(err.Error(), "Deploy production") {
 		t.Fatalf("wrong build suggestion: %v", err)
+	}
+}
+
+// TestDeploymentWorkflowStableTarget identifies generated deployments independently
+// of shell quoting, environment labels, filenames and command customizations.
+func TestDeploymentWorkflowStableTarget(t *testing.T) {
+	validID := regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_-]*$`)
+	for _, target := range []string{"production", "staging", "2-preview", "preview_2", strings.Repeat("a", 63)} {
+		t.Run(target, func(t *testing.T) {
+			cmd := CICmd{Target: target, On: "push", Branch: "main"}
+			body, err := cmd.workflow("services/shop front")
+			if err != nil {
+				t.Fatal(err)
+			}
+			edited := strings.Replace(string(body), "--target "+target, "--target "+`"`+target+`"`, 1)
+			edited = strings.Replace(edited, "environment: "+target, "environment: {name: custom, url: https://example.com}", 1)
+			var workflow localWorkflow
+			if err := yaml.Unmarshal([]byte(edited), &workflow); err != nil {
+				t.Fatal(err)
+			}
+			id := workflow.Jobs["deploy"].Steps[1].ID
+			if id != "forj_deploy_"+target || !validID.MatchString(id) {
+				t.Fatalf("invalid generated step ID %q", id)
+			}
+			if !workflow.deploys("services/shop front", target) || !workflow.deploys("", "") {
+				t.Fatal("customized generated deployment was not identified")
+			}
+			if workflow.deploys("services/another", target) || workflow.deploys("services/shop front", "other") {
+				t.Fatal("unrelated Project or target was identified as duplicate")
+			}
+			// The identifier remains authoritative when an operator rewrites the shell.
+			edited = strings.Replace(edited, `forj deploy "${args[@]}"`, `exec forj deploy "${args[@]}"`, 1)
+			if err := yaml.Unmarshal([]byte(edited), &workflow); err != nil {
+				t.Fatal(err)
+			}
+			if !workflow.deploys("services/shop front", target) {
+				t.Fatal("rewritten shell lost the structured identity")
+			}
+		})
 	}
 }

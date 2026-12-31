@@ -210,26 +210,19 @@ type localWorkflow struct {
 	On   any
 	Jobs map[string]struct {
 		Steps []struct {
-			Run       string
+			ID        string `yaml:"id"`
 			Directory string `yaml:"working-directory"`
 		}
 	}
 }
 
-// deploys recognizes the generated command, including after edits to the
-// workflow name or environment. An empty target matches any generated deploy.
+// deploys uses the generated step identity across shell and environment edits.
+// An empty target matches any generated deployment, including other Projects.
 func (w localWorkflow) deploys(project, target string) bool {
 	for _, job := range w.Jobs {
 		for _, step := range job.Steps {
-			if !strings.Contains(step.Run, `forj deploy "${args[@]}"`) {
-				continue
-			}
-			_, args, ok := strings.Cut(step.Run, "args=(--target ")
-			if !ok {
-				continue
-			}
-			actual, _, ok := strings.Cut(args, " --revision ")
-			if ok && (target == "" || actual == target && filepath.Clean(step.Directory) == filepath.Clean(project)) {
+			actual, ok := strings.CutPrefix(step.ID, "forj_deploy_")
+			if ok && actual != "" && (target == "" || actual == target && filepath.Clean(step.Directory) == filepath.Clean(project)) {
 				return true
 			}
 		}
@@ -371,6 +364,7 @@ func (c *CICmd) workflow(project string) ([]byte, error) {
 		checkout = revision
 	}
 	deploy := map[string]any{
+		"id":   "forj_deploy_" + target,
 		"name": "Deploy " + target, "shell": "bash", "run": strings.Replace(deploymentWorkflowScript, "--target production", "--target "+target, 1),
 		"env": map[string]string{
 			"FORJ_REVISION": revision,

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -139,13 +140,16 @@ func TestDeploymentWebhook(t *testing.T) {
 	cmd.On = "push"
 	send(body, sig, 202)
 	send(body, sig, 204)
-	if len(queue.pending) != 1 || <-queue.pending != rev {
-		t.Fatal("expected one deployment")
+	if len(queue.pending) != 2 || <-queue.pending != rev || <-queue.pending != rev {
+		t.Fatal("pending redelivery must wake the same revision")
 	}
 	if err := os.WriteFile(filepath.Join(dir, rev), []byte("handled\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	send(body, sig, 204)
+	if len(queue.pending) != 0 {
+		t.Fatal("handled revision triggered deployment")
+	}
 	dir = filepath.Join(dir, "missing")
 	send(body, sig, 503)
 }
@@ -293,5 +297,77 @@ func TestListenerPinsObservedDestination(t *testing.T) {
 				t.Fatal("receiver accessed another deployment")
 			}
 		})
+	}
+}
+
+// TestDeploymentWebhookPendingRedelivery recovers the review's failed queue lock
+// without a restart, while completed revisions remain quiet.
+func TestDeploymentWebhookPendingRedelivery(t *testing.T) {
+	t.Chdir(t.TempDir())
+	c := ListenCmd{Repository: "demo/shop", Branch: "main", On: "push", Target: "staging"}
+	dir := c.queueDirectory()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(filepath.Dir(dir), "queue.lock")
+	if err := os.Mkdir(lock, 0700); err != nil {
+		t.Fatal(err)
+	}
+	q := newDeploymentQueue()
+	key := []byte(strings.Repeat("t", 32))
+	rev := strings.Repeat("1", 40)
+	body := `{"ref":"refs/heads/main","repository":{"full_name":"demo/shop"},"after":"` + rev + `"}`
+	handler := c.handler(key, dir, q.notify)
+	post := func() int {
+		req := httptest.NewRequest("POST", "/deploy", strings.NewReader(body))
+		req.Header.Set("X-GitHub-Event", "push")
+		mac := hmac.New(sha256.New, key)
+		mac.Write([]byte(body))
+		req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, req)
+		return out.Code
+	}
+	if status := post(); status != 202 || len(q.pending) != 1 {
+		t.Fatalf("initial status %d", status)
+	}
+	if err := c.drain(t.Context(), dir, <-q.pending); err == nil {
+		t.Fatal("expected lock I/O failure")
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if status := post(); status != 204 || len(q.pending) != 1 {
+		t.Fatalf("pending redelivery status=%d, notifications=%d", status, len(q.pending))
+	}
+	if got := <-q.pending; got != rev {
+		t.Fatalf("woke %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, rev), []byte("handled\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if status := post(); status != 204 || len(q.pending) != 0 {
+		t.Fatalf("handled redelivery status=%d, notifications=%d", status, len(q.pending))
+	}
+	if err := os.Remove(filepath.Join(dir, rev)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, rev), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if status := post(); status != 503 {
+		t.Fatalf("invalid marker status %d", status)
+	}
+	if err := os.Remove(filepath.Join(dir, rev)); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if err := os.Symlink("missing-marker", filepath.Join(dir, rev)); err != nil {
+		t.Fatal(err)
+	}
+	if status := post(); status != 503 {
+		t.Fatalf("unreadable marker status %d", status)
 	}
 }
