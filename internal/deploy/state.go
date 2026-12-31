@@ -413,19 +413,6 @@ func (h *hostDeployment) pinnedTarget() deploymentTarget {
 	return h.target(h.record.History.Active, h.record.Withdrawn)
 }
 
-// checkArtifacts checks remote availability without transferring the rollback binaries.
-func (h *hostDeployment) checkArtifacts(ctx context.Context, r deploymentRelease) error {
-	names, err := r.buildNames()
-	if err != nil {
-		return err
-	}
-	var digests []string
-	for _, name := range names {
-		digests = append(digests, h.record.Artifacts[name].Binary)
-	}
-	return h.store.Check(ctx, digests)
-}
-
 // sourceInputs lets an independent checkout reuse the host's settings and
 // complete override snapshot. An explicit empty override withdraws that snapshot.
 func (h *hostDeployment) sourceInputs(envFile string) error {
