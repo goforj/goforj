@@ -24,27 +24,40 @@ func (s *deploymentStack) database(name string, c project.Components, requiremen
 	if !c.HasDatabase() {
 		return nil
 	}
-	override, err := s.productionDatabaseDriver(name, settings)
+	connection, err := s.resolveDatabaseConnection(name, c, settings)
 	if err != nil {
 		return err
 	}
-	if override == "sqlite" {
-		env := s.Services[name]["environment"].(map[string]string)
-		setSQLiteDatabase(env)
-		pinAppDatabase(name, env)
-		return nil
-	}
-	requirement := databaseRequirement(name, override, requirements)
-	if requirement.Driver == "" {
-		if c.DatabaseSQLite {
-			return nil
-		}
-		return fmt.Errorf("no database service resolved for %s", name)
-	}
-	external, err := s.externalDatabase(name, requirement, settings)
-	if err != nil || external {
+	if err := s.validateNamedDatabases(name, settings); err != nil {
 		return err
 	}
+	env := s.Services[name]["environment"].(map[string]string)
+	switch {
+	case connection.driver == "sqlite":
+		setSQLiteDatabase(env)
+	case connection.keys["DSN"] != "":
+		env["DB_DRIVER"] = connection.driver
+	default:
+		requirement := databaseRequirement(name, connection, requirements)
+		if requirement.Driver == "" {
+			return fmt.Errorf("no database service resolved for %s", name)
+		}
+		_, hostSet := settings[connection.key(name, "HOST")]
+		if hostSet || requirement.Owner != "compose" {
+			if err := connection.external(name, env, settings); err != nil {
+				return err
+			}
+		} else if err := s.managedDatabase(name, requirement); err != nil {
+			return err
+		}
+	}
+	connection.pin(name, env)
+	return nil
+}
+
+// managedDatabase binds both processes to the private database service and
+// reuses the host's original credential for an existing volume.
+func (s *deploymentStack) managedDatabase(name string, requirement descriptor.ServiceRequirement) error {
 	driver := requirement.Driver
 	service := "database_" + name
 	key := managedPasswordKey(name)
@@ -65,7 +78,6 @@ func (s *deploymentStack) database(name string, c project.Components, requiremen
 	env["DB_DATABASE"] = "app"
 	env["DB_USERNAME"] = "app"
 	env["DB_PASSWORD"] = password
-	pinAppDatabase(name, env)
 	return nil
 }
 
@@ -104,13 +116,14 @@ func setSQLiteDatabase(env map[string]string) {
 
 // databaseRequirement preserves ownership for a matching service. A production-only
 // network driver gets a managed database unless production settings supply a host.
-func databaseRequirement(name, driver string, requirements []descriptor.ServiceRequirement) descriptor.ServiceRequirement {
+func databaseRequirement(name string, connection deploymentDatabaseConnection, requirements []descriptor.ServiceRequirement) descriptor.ServiceRequirement {
+	driver := connection.driver
 	for _, requirement := range requirements {
-		if requirement.Kind == "database" && slices.Contains(requirement.Consumers, name) && (driver == "" || requirement.Driver == driver) {
+		if requirement.Kind == "database" && slices.Contains(requirement.Consumers, name) && requirement.Driver == driver {
 			return requirement
 		}
 	}
-	if driver == "" {
+	if connection.keys["DRIVER"] == "" {
 		return descriptor.ServiceRequirement{}
 	}
 	port := 5432
@@ -133,12 +146,7 @@ func databaseKey(name, key string) string {
 
 // productionDatabaseDriver checks explicit overrides against the same Project
 // inputs used by code generation. Read that inventory at most once per stack.
-func (s *deploymentStack) productionDatabaseDriver(name string, values map[string]string) (string, error) {
-	key := databaseKey(name, "DB_DRIVER")
-	value, ok := values[key]
-	if !ok {
-		return "", nil
-	}
+func (s *deploymentStack) productionDatabaseDriver(name, key, value string) (string, error) {
 	driver := project.CanonicalResourceDriver(project.ResourceDatabase, value)
 	if driver != "sqlite" && driver != "postgres" && driver != "mysql" {
 		return "", fmt.Errorf("set %s to sqlite, postgres or mysql in the production settings for App %s", key, name)
@@ -151,48 +159,29 @@ func (s *deploymentStack) productionDatabaseDriver(name string, values map[strin
 		s.dbDrivers = drivers
 	}
 	if !slices.Contains(s.dbDrivers, driver) {
-		return "", fmt.Errorf("production database driver %s for App %s is not compiled. Add it to DB_SUPPORTED_DRIVERS in the Project and run forj generate --db", driver, name)
+		return "", fmt.Errorf("production database driver %s selected by %s for App %s is not compiled. Add it to DB_SUPPORTED_DRIVERS in the Project and run forj generate --db", driver, key, name)
 	}
 	return driver, nil
 }
 
-// pinAppDatabase keeps the runtime's App overlay from promoting a second,
-// shell-interpolated copy of a database setting inherited through env_file.
-func pinAppDatabase(name string, env map[string]string) {
-	if prefix := project.AppEnvironmentPrefix(name); prefix != "" {
-		for _, key := range []string{"DB_DRIVER", "DB_HOST", "DB_PORT", "DB_DATABASE", "DB_USERNAME", "DB_PASSWORD"} {
-			env[prefix+"_"+key] = env[key]
-		}
-	}
-}
-
-// externalDatabase selects an existing database only from the production file, never the developer's shell.
-func (s *deploymentStack) externalDatabase(name string, requirement descriptor.ServiceRequirement, values map[string]string) (bool, error) {
-	hostKey := databaseKey(name, "DB_HOST")
-	host, configured := values[hostKey]
-	if !configured && requirement.Owner == "compose" {
-		return false, nil
-	}
-	if strings.TrimSpace(host) == "" {
-		return false, fmt.Errorf("set %s in the production settings for the external %s database. %s", hostKey, requirement.Driver, externalDatabaseSettingsGuidance(name))
-	}
-	env := s.Services[name]["environment"].(map[string]string)
-	env["DB_DRIVER"] = requirement.Driver
+// external reads every required field from the production file. The caller
+// can correct a missing field without seeing its value in command output.
+func (connection deploymentDatabaseConnection) external(name string, env, values map[string]string) error {
+	env["DB_DRIVER"] = connection.driver
 	for _, key := range []string{"DB_HOST", "DB_PORT", "DB_DATABASE", "DB_USERNAME", "DB_PASSWORD"} {
-		source := databaseKey(name, key)
+		source := connection.key(name, strings.TrimPrefix(key, "DB_"))
 		value := values[source]
 		if strings.TrimSpace(value) == "" {
-			return false, fmt.Errorf("set %s in the production settings for App %s. %s", source, name, externalDatabaseSettingsGuidance(name))
+			return fmt.Errorf("set %s in the production settings for App %s. %s", source, name, externalDatabaseSettingsGuidance(name))
 		}
 		env[key] = compose.FileValue(source)
 		if key == "DB_PORT" {
 			if port, err := strconv.ParseUint(value, 10, 16); err != nil || port == 0 {
-				return false, fmt.Errorf("expected %s between 1 and 65535 in the production settings. %s", source, externalDatabaseSettingsGuidance(name))
+				return fmt.Errorf("expected %s between 1 and 65535 in the production settings. %s", source, externalDatabaseSettingsGuidance(name))
 			}
 		}
 	}
-	pinAppDatabase(name, env)
-	return true, nil
+	return nil
 }
 
 // externalDatabaseSettingsGuidance makes initial connection inputs discoverable without replacing live settings with a partial file.

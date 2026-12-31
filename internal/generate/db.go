@@ -13,6 +13,7 @@ import (
 	"goforj.dev/str/v3"
 
 	"goforj.dev/internal/dbscaffold"
+	"goforj.dev/project"
 )
 
 // dbTemplateData keeps manifest, import, and accessor decisions together so emitted database source stays internally consistent.
@@ -74,15 +75,26 @@ func GenerateDBFiles(projectDir string) (int, error) {
 
 // ProjectDatabaseDrivers reports the drivers generation will compile from Project-owned inputs without writing files.
 func ProjectDatabaseDrivers(projectDir string) ([]string, error) {
+	selection, err := ProjectDatabaseSelection(projectDir)
+	return selection.Supported, err
+}
+
+// ProjectDatabaseSelection reports the root driver and compiled inventory from
+// exactly the Project-owned snapshot used to emit database accessors.
+func ProjectDatabaseSelection(projectDir string) (project.DriverSelection, error) {
 	input, err := loadProjectGenerationInput(projectDir)
 	if err != nil {
-		return nil, err
+		return project.DriverSelection{}, err
 	}
 	plan, err := discoverDBDrivers(input, discoverDBConnectionNames(input))
 	if err != nil {
-		return nil, err
+		return project.DriverSelection{}, err
 	}
-	return plan.compiled, nil
+	driver := canonicalDBDriver(input.environment.Get("DB_DRIVER", "sqlite"))
+	if driver == "" {
+		driver = "sqlite"
+	}
+	return project.DriverSelection{Active: driver, Supported: plan.compiled}, nil
 }
 
 // RestoreDatabaseAccessors derives missing migration input from the staged Project's environment.

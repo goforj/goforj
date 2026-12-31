@@ -18,8 +18,8 @@ import (
 func TestDatabaseConnectionOverrides(t *testing.T) {
 	settings := map[string]string{
 		"DB_DEFAULT": "analytics", "DB_DSN": "private-default", "DB_ADMIN_DSN": "private-connection",
-		"DB_ANALYTICS_HOST": "private-host", "DB_ANALYTICS_PASSWORD": "private-password",
-		"ADMIN_DB_DSN": "private-app", "ADMIN_DB_ANALYTICS_DSN": "private-analytics",
+		"DB_ARCHIVE_HOST": "private-host", "DB_ANALYTICS_PASSWORD": "private-password",
+		"ADMIN_DB_DSN": "/data/private-app", "ADMIN_DB_ANALYTICS_DSN": "/data/private-analytics",
 		"ADMIN_DB_SQLITE_DATABASE": "/data/alternate.db", "ADMIN_DB_DATABASE": "ignored",
 		"DB_DRAFT_DSN": "", "DB_URL": "unrelated", "OTHER_DB_DSN": "private-other", "DB_BAD-KEY_DSN": "invalid",
 	}
@@ -55,10 +55,13 @@ func TestDatabaseConnectionOverrides(t *testing.T) {
 	}
 	for _, name := range []string{"admin", "migrate_admin"} {
 		env := doc.Services[name].Environment
-		for _, key := range []string{"DB_DEFAULT", "DB_DSN", "DB_ADMIN_DSN", "DB_ANALYTICS_HOST", "DB_ANALYTICS_PASSWORD", "ADMIN_DB_DSN", "ADMIN_DB_ANALYTICS_DSN", "ADMIN_DB_SQLITE_DATABASE"} {
+		for _, key := range []string{"DB_ADMIN_DSN", "DB_ARCHIVE_HOST", "DB_ANALYTICS_PASSWORD", "ADMIN_DB_DSN", "ADMIN_DB_ANALYTICS_DSN", "ADMIN_DB_SQLITE_DATABASE"} {
 			if env[key] != compose.FileValue(key) {
 				t.Errorf("%s missing production reference for %s", name, key)
 			}
+		}
+		if env["DB_DSN"] != compose.FileValue("ADMIN_DB_DSN") || env["DB_DEFAULT"] != "default" {
+			t.Errorf("%s did not isolate the named App default", name)
 		}
 		for _, key := range []string{"DB_URL", "OTHER_DB_DSN", "DB_BAD-KEY_DSN"} {
 			if _, ok := env[key]; ok {

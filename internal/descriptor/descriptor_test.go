@@ -118,3 +118,58 @@ func TestServiceRequirementsRejectsInvalidInput(t *testing.T) {
 		})
 	}
 }
+
+// TestDatabaseRequirementsUseGenerationInventory preserves named connection
+// support in a clean CI checkout without inventing absent compiled drivers.
+func TestDatabaseRequirementsUseGenerationInventory(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		valid        bool
+	}{
+		{"named supported", "DB_DRIVER=sqlite\nDB_SUPPORTED_DRIVERS=sqlite,postgres\nDB_REPORTS_DRIVER=postgres\nDB_REPORTS_DSN=private-secret\n", true},
+		{"App supported", "DB_DRIVER=sqlite\nDB_SUPPORTED_DRIVERS=sqlite,postgres\nADMIN_DB_REPORTS_DRIVER=postgres\nADMIN_DB_REPORTS_DSN=private-secret\n", true},
+		{"absent", "DB_DRIVER=sqlite\nDB_SUPPORTED_DRIVERS=sqlite\nDB_REPORTS_DRIVER=postgres\n", false},
+		{"component default absent", "DB_DRIVER=sqlite\nDB_SUPPORTED_DRIVERS=sqlite\nDB_REPORTS_DRIVER=postgres\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			component := "sqlite"
+			if tc.name == "component default absent" {
+				component = "postgres"
+			}
+			config := "project_name: Shop\nmodule_name: example.com/shop\nrender:\n  components: [cli, database_" + component + "]\napps:\n  admin:\n    components: [cli, database_sqlite]\n"
+			for name, source := range map[string]string{".goforj.yml": config, ".env.example": tc.source} {
+				if err := os.WriteFile(filepath.Join(root, name), []byte(source), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg, err := project.LoadProjectConfigAt(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requirements, err := ServiceRequirements(root, cfg)
+			if !tc.valid {
+				if err == nil {
+					t.Fatal("invented an uncompiled database driver")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, requirement := range requirements {
+				if requirement.Driver == "postgres" {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("named connection disappeared from descriptor")
+			}
+			output, err := json.Marshal(requirements)
+			if err != nil || strings.Contains(string(output), "private-secret") {
+				t.Fatal("descriptor exposed connection material")
+			}
+		})
+	}
+}

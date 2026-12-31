@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"goforj.dev/internal/generate"
 	"goforj.dev/internal/projectlayout"
 	"goforj.dev/internal/resourceenv"
 	"goforj.dev/project"
@@ -62,6 +63,15 @@ func ServiceRequirements(root string, config *project.Config) ([]ServiceRequirem
 	source, err := readEnvironment(root)
 	if err != nil {
 		return nil, err
+	}
+	// A source-only checkout without either dotenv file still uses the
+	// component defaults. Named drivers come from the generator's inputs.
+	if _, ok := plan.Selection(project.ResourceDatabase); ok && len(source) > 0 {
+		selection, err := generate.ProjectDatabaseSelection(root)
+		if err != nil {
+			return nil, fmt.Errorf("resolve compiled database drivers: %w", err)
+		}
+		plan = plan.WithSelection(project.ResourceDatabase, selection)
 	}
 	knownApps := projectlayout.RuntimeApps(root, config)
 	knownAppNames := make([]string, 0, len(knownApps))

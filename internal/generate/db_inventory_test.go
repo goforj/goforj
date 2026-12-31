@@ -18,6 +18,7 @@ func TestProjectDatabaseDriversMatchesGeneration(t *testing.T) {
 		{"active fallback", "DB_DRIVER=postgresql\n", "", "postgres,sqlite"},
 		{"named fallback", "DB_DRIVER=sqlite\nDB_REPORTS_DRIVER=mariadb\n", "", "mysql,sqlite"},
 		{"App fallback", "DB_DRIVER=sqlite\nDB_CHILD_DB_DRIVER=postgres\n", "", "postgres,sqlite"},
+		{"empty active", "DB_DRIVER=\nDB_SUPPORTED_DRIVERS=postgres\n", "", "postgres,sqlite"},
 		{"local driver", "DB_DRIVER=mysql\nDB_SUPPORTED_DRIVERS=mysql\n", "", "mysql,sqlite"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -32,6 +33,14 @@ func TestProjectDatabaseDriversMatchesGeneration(t *testing.T) {
 			drivers, err := ProjectDatabaseDrivers(root)
 			if err != nil || !slices.Equal(drivers, strings.Split(tc.want, ",")) {
 				t.Fatalf("inventory = %v, %v; want %s", drivers, err, tc.want)
+			}
+			selection, err := ProjectDatabaseSelection(root)
+			active := map[string]string{"owner precedence": "mysql", "active fallback": "postgres", "local driver": "mysql"}[tc.name]
+			if active == "" {
+				active = "sqlite"
+			}
+			if err != nil || selection.Active != active || !slices.Equal(selection.Supported, drivers) {
+				t.Fatalf("selection does not share the generation inventory: %v", err)
 			}
 			output := filepath.Join(root, DatabaseConnectionsPath)
 			if _, err := os.Stat(output); !os.IsNotExist(err) {
