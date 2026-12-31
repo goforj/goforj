@@ -311,14 +311,9 @@ func (r deploymentRelease) prepareRollbackImages(ctx context.Context, host strin
 	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
 		return nil, fmt.Errorf("read saved image references: %w", err)
 	}
-	var images []handoffImage
-	for _, name := range r.runtimeServices() {
-		service := manifest.Services[name]
-		saved := r.work.artifacts[strings.TrimPrefix(service.Build, "./")]
-		if service.Image != releaseImageName(r.Project, name, service.Build) || saved.imageLabel() == "" {
-			return nil, r.fetchBuilds(ctx)
-		}
-		images = append(images, handoffImage{service: name, tag: service.Image})
+	images := r.managedImages(manifest, r.work.artifacts)
+	if len(images) == 0 {
+		return nil, r.fetchBuilds(ctx)
 	}
 	binding, err := compose.ParseBinding([]byte(r.Binding))
 	if err != nil {

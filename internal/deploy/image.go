@@ -189,6 +189,43 @@ func imageRecipe(dockerfile, binaryDigest string) string {
 	return fmt.Sprintf("%s\nLABEL %s=%x\n", dockerfile, artifactLabel, sha256.Sum256([]byte(binaryDigest+dockerfile)))
 }
 
+// managedImages permits reuse only for private tags with a verifiable build
+// identity. Old recipes and operator-owned images keep their build policy.
+func (r deploymentRelease) managedImages(manifest releaseManifest, artifacts map[string]artifact) []handoffImage {
+	var images []handoffImage
+	for _, name := range r.runtimeServices() {
+		service := manifest.Services[name]
+		if service.Image != releaseImageName(r.Project, name, service.Build) || manifest.artifactLabel(name, artifacts) == "" {
+			return nil
+		}
+		images = append(images, handoffImage{service: name, tag: service.Image})
+	}
+	return images
+}
+
+// artifactLabel maps a Compose service to the build inputs saved on the host.
+func (m releaseManifest) artifactLabel(service string, artifacts map[string]artifact) string {
+	return artifacts[strings.TrimPrefix(m.Services[service].Build, "./")].imageLabel()
+}
+
+// unverifiedImages shares the same read-only image check between status,
+// activation and rollback. A tag alone cannot prove which build it contains.
+func (d composeDeployment) unverifiedImages(ctx context.Context, manifest releaseManifest, artifacts map[string]artifact, images []handoffImage) []handoffImage {
+	tags := make([]string, len(images))
+	for i, image := range images {
+		tags[i] = image.tag
+	}
+	labels := d.imageLabels(ctx, tags)
+	var missing []handoffImage
+	for _, image := range images {
+		label := manifest.artifactLabel(image.service, artifacts)
+		if label == "" || labels[image.tag] != label {
+			missing = append(missing, image)
+		}
+	}
+	return missing
+}
+
 // repairImages checks local tags before downloading any executable. An
 // interrupted deployment or an external retag can leave only one App stale.
 func (r deploymentRelease) repairImages(ctx context.Context, d composeDeployment, out io.Writer) error {
@@ -217,22 +254,21 @@ func (r deploymentRelease) repairManifestImages(ctx context.Context, d composeDe
 	if err != nil {
 		return err
 	}
-	labels := d.imageLabels(ctx, tags)
-	var rebuild []string
-	var repaired []string
+	images := make([]handoffImage, len(services))
 	expected := make(map[string]string, len(services))
 	for i, service := range services {
-		key := strings.TrimPrefix(manifest.Services[service].Build, "./")
-		label := r.work.artifacts[key].imageLabel()
 		tag := tags[i]
+		label := manifest.artifactLabel(service, r.work.artifacts)
 		if other, ok := expected[tag]; ok && other != label {
 			return fmt.Errorf("multiple saved builds use %s. Give each App a separate image in compose.override.yaml and deploy again", tag)
 		}
 		expected[tag] = label
-		if label == "" || labels[tag] != label {
-			rebuild = append(rebuild, service)
-			repaired = append(repaired, tag)
-		}
+		images[i] = handoffImage{service: service, tag: tag}
+	}
+	var rebuild, repaired []string
+	for _, image := range d.unverifiedImages(ctx, manifest, r.work.artifacts, images) {
+		rebuild = append(rebuild, image.service)
+		repaired = append(repaired, image.tag)
 	}
 	if len(rebuild) == 0 {
 		return nil
@@ -251,7 +287,7 @@ func (r deploymentRelease) repairManifestImages(ctx context.Context, d composeDe
 	if err := runComposeChange(ctx, build, out); err != nil {
 		return fmt.Errorf("rebuild the saved release before starting services: %w", err)
 	}
-	labels = d.imageLabels(ctx, repaired)
+	labels := d.imageLabels(ctx, repaired)
 	for i, tag := range repaired {
 		if expected[tag] != "" && labels[tag] != expected[tag] {
 			return fmt.Errorf("rebuilt image for %s does not match the saved release. Check compose.override.yaml before retrying", rebuild[i])
