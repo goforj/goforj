@@ -44,7 +44,10 @@ func TestReplacedCheckout(t *testing.T) {
 			if got, err := Active(); err != nil || got != choice {
 				t.Fatalf("ordinary checkout edit: %+v, %v", got, err)
 			}
-			t.Chdir(parent)
+			// A second t.Chdir would keep shop open for cleanup and prevent its rename on Windows.
+			if err := os.Chdir(parent); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.Rename(project, filepath.Join(parent, "old")); err != nil {
 				t.Fatal(err)
 			}
