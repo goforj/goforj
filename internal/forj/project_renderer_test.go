@@ -228,7 +228,11 @@ func TestGeneratedProjectReadmeExplainsSharedDeployments(t *testing.T) {
 		"Production secrets and release history stay on the Docker host",
 		"deploy.yaml",
 		"deploy/<target>/compose.override.yaml",
-		"--target production --no-interaction",
+		"forj deploy:ci --target production",
+		"The generated workflow uses that target with `--no-interaction`",
+		"After a push workflow named `CI` exists for `main`",
+		"Replace `production` with your target name in `deploy.yaml`",
+		"forj deploy:ci --target production --on push",
 	} {
 		if !strings.Contains(string(readme), expected) {
 			t.Errorf("generated deployment guide missing %q", expected)

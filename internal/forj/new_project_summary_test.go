@@ -86,11 +86,26 @@ func TestDeploymentReadme(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, hint := range []string{"forj deploy --dry-run", "forj deploy:status", "forj use production\n", "forj use production about", "forj use local", "deploy.yaml", "deploy/<target>/.env"} {
+		for _, hint := range []string{
+			"forj deploy --dry-run", "forj deploy:status", "forj use production\n",
+			"forj use production about", "forj use local", "deploy.yaml", "deploy/<target>/.env",
+			"After a push workflow named `CI` exists for `main`", "forj deploy:ci --target production",
+			"deploys only after `CI` succeeds", "--workflow Tests", "--branch stable",
+			"Replace `production` with your target name in `deploy.yaml`",
+			"forj deploy:ci --target production --on push",
+		} {
 			if strings.Contains(string(readme), hint) != components.HasRuntime() {
 				t.Fatalf("unexpected deployment instructions for %q: %s", hint, readme)
 			}
 		}
+		if err := renderer.writeTemplatesOnce([]string{"README.md.tmpl"}); err != nil {
+			t.Fatal(err)
+		}
+		rerendered, err := os.ReadFile("README.md")
+		if err != nil || string(rerendered) != string(readme) {
+			t.Fatalf("README changed on a second render: %v", err)
+		}
+
 	}
 }
 

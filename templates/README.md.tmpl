@@ -112,7 +112,11 @@ Run `forj use local` to return to local development. Runtime commands use the se
 
 Keep `deploy/<target>/.env` private. Track `deploy/<target>/compose.override.yaml` when the team needs a Compose override. Back up host deployment state, App data and databases privately.
 
-Run `forj deploy:ci` to prepare a workflow for a trusted self-hosted runner. It uses `--target production --no-interaction` and reuses host secrets and release history.
+After a push workflow named `CI` exists for `main` in `.github/workflows`, run `forj deploy:ci --target production` to generate a deployment workflow. The generated workflow deploys only after `CI` succeeds. Use `--workflow Tests` if your existing build workflow has a different name, and `--branch stable` if it builds a different branch.
+
+Replace `production` with your target name in `deploy.yaml`. The generated workflow uses that target with `--no-interaction` and reuses host secrets and release history. Use a trusted self-hosted runner labeled `forj-deploy` with `forj`, Docker Compose, Project build tools, and SSH access to the Docker host. Review and commit `.github/workflows/forj-deploy.yml`.
+
+If you intend to deploy on every push without waiting for a successful build, explicitly opt in with `forj deploy:ci --target production --on push`.
 
 {{ end -}}
 ## Upgrading GoForj
