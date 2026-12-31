@@ -295,8 +295,9 @@ func (collector *overrideCollector) collectContext(root *os.Root, name string) e
 	return collector.collectTree(root, name)
 }
 
-// collectTree copies only the dedicated context, excluding private and hidden
-// inputs. Docker ignore rules still apply when Docker builds the restored tree.
+// collectTree retains public .well-known assets in a dedicated context while
+// excluding private and other hidden inputs. Docker ignore rules still apply
+// when Docker builds the restored tree.
 func (collector *overrideCollector) collectTree(root *os.Root, name string) error {
 	clean, err := overridePath(name)
 	if err != nil {
@@ -325,7 +326,7 @@ func (collector *overrideCollector) collectTree(root *os.Root, name string) erro
 			return walkErr
 		}
 		base := entry.Name()
-		if (strings.HasPrefix(base, ".") && base != ".dockerignore") || strings.EqualFold(base, "private") {
+		if (strings.HasPrefix(base, ".") && base != ".dockerignore" && base != ".well-known") || strings.EqualFold(base, "private") {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
@@ -409,7 +410,7 @@ func overridePath(name string) (string, error) {
 		return "", fmt.Errorf("unsafe override dependency path %q", name)
 	}
 	for _, part := range strings.Split(name, "/") {
-		if part == ".." || strings.HasSuffix(part, " ") || part != "." && strings.HasSuffix(part, ".") || strings.EqualFold(part, "private") || strings.HasPrefix(part, ".") && part != "." && part != ".dockerignore" && !strings.HasPrefix(part, ".env.") {
+		if part == ".." || strings.HasSuffix(part, " ") || part != "." && strings.HasSuffix(part, ".") || strings.EqualFold(part, "private") || strings.HasPrefix(part, ".") && part != "." && part != ".dockerignore" && part != ".well-known" && !strings.HasPrefix(part, ".env.") {
 			return "", fmt.Errorf("unsafe override dependency path %q", name)
 		}
 	}

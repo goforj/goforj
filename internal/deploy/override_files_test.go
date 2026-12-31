@@ -431,3 +431,35 @@ func TestOverrideFilesCollectionRejectsCaseCollisions(t *testing.T) {
 		t.Fatalf("case collision accepted during collection: %v", err)
 	}
 }
+
+// TestOverrideWellKnownAssetsRoundTrip preserves public hidden assets while excluding credentials inside them.
+func TestOverrideWellKnownAssetsRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	expected := overrideFiles{
+		"site/Dockerfile":                      {Data: []byte("FROM scratch\nCOPY . /public\n")},
+		"site/.well-known/assetlinks.json":     {Data: []byte("[]\n")},
+		"site/public/.well-known/security.txt": {Data: []byte("Contact: mailto:security@example.invalid\n")},
+	}
+	for name, body := range expected {
+		writeOverrideInput(t, dir, name, string(body.Data))
+	}
+	for _, name := range []string{"site/.env", "site/.git/config", "site/.well-known/.env", "site/.well-known/.git/config", "site/.well-known/private/key"} {
+		writeOverrideInput(t, dir, name, "private fixture")
+	}
+	raw := []byte("services:\n  app:\n    build: ./site\n")
+	files, err := collectOverrideFiles(dir, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(files, expected) {
+		t.Fatalf("snapshot = %#v, want %#v", files, expected)
+	}
+	restored := t.TempDir()
+	if err := files.restore(restored); err != nil {
+		t.Fatal(err)
+	}
+	again, err := collectOverrideFiles(restored, raw)
+	if err != nil || !reflect.DeepEqual(again, expected) {
+		t.Fatalf("restored snapshot = %#v: %v", again, err)
+	}
+}

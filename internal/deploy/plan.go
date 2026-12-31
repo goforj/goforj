@@ -78,6 +78,9 @@ func (p *deploymentPlan) configureRouting(c Cmd) error {
 	if err := p.route(c.Domain); err != nil {
 		return err
 	}
+	if err := p.configureOrigin(); err != nil {
+		return err
+	}
 	return p.configurePorts(c.Publish)
 }
 
