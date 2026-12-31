@@ -79,6 +79,9 @@ func TestDeploymentWorkflow(t *testing.T) {
 			if workflow.On[tc.event] == nil || len(job.Steps) != 2 {
 				t.Fatal("missing event or steps")
 			}
+			if job.Steps[0].With["submodules"] != "recursive" {
+				t.Fatal("checkout must include pinned submodule dependencies")
+			}
 			ref := job.Steps[0].With["ref"]
 			if job.Steps[1].Env["FORJ_INGRESS"] != "${{ vars.FORJ_INGRESS }}" || !strings.Contains(job.Steps[1].Run, `args+=("--ingress=$FORJ_INGRESS")`) {
 				t.Fatal("deployment workflow lost the ingress mode")

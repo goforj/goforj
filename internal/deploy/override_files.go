@@ -21,7 +21,7 @@ const overrideFilesCount = 4096
 // subtrees. Credentials in the managed .env are stored separately.
 type overrideFiles map[string]overrideFile
 
-// overrideFile preserves executable scripts without retaining permissive source modes.
+// overrideFile preserves executable scripts without retaining source write permissions.
 type overrideFile struct {
 	Data       []byte
 	Executable bool
@@ -73,12 +73,15 @@ type imageOverride struct {
 	image bool
 }
 
-// overrideCollector tracks the shared byte budget across all Compose inputs.
-// Full snapshot validation runs once after collection instead of after each read.
+// overrideCollector shares the capture budget and derives restore permissions from Compose roles.
+// Restore-only role maps keep permission policy out of persisted snapshots.
 type overrideCollector struct {
-	files  overrideFiles
-	total  int
-	images map[string]imageOverride
+	files            overrideFiles
+	total            int
+	images           map[string]imageOverride
+	buildFiles       map[string]bool
+	buildDirectories map[string]bool
+	privateFiles     map[string]bool
 }
 
 // references discovers dependencies while sharing one budget across build trees.
@@ -143,7 +146,7 @@ func (collector *overrideCollector) references(root *os.Root, raw []byte, genera
 				return errors.New("use a file for Compose configuration and secrets instead of client environment variables")
 			}
 			if input.File != "" {
-				if err := collector.collectFile(root, input.File, false); err != nil {
+				if err := collector.collectPrivateFile(root, input.File, false); err != nil {
 					return err
 				}
 			}
@@ -195,7 +198,7 @@ func (collector *overrideCollector) collectEnvNode(root *os.Root, node *yaml.Nod
 	if name == ".env" || name == "./.env" {
 		return nil
 	}
-	return collector.collectFile(root, name, optional)
+	return collector.collectPrivateFile(root, name, optional)
 }
 
 // collectBuild preserves dedicated local contexts without interpreting Dockerfiles.
@@ -306,12 +309,22 @@ func (collector *overrideCollector) collectTree(root *os.Root, name string) erro
 		return err
 	}
 	if root == nil {
+		found := false
 		for name := range collector.files {
 			if strings.HasPrefix(name, clean+"/") {
-				return nil
+				found = true
+				if collector.buildFiles != nil {
+					collector.buildFiles[name] = true
+					for parent := path.Dir(name); parent == clean || strings.HasPrefix(parent, clean+"/"); parent = path.Dir(parent) {
+						collector.buildDirectories[parent] = true
+					}
+				}
 			}
 		}
-		return fmt.Errorf("missing saved build context %q", clean)
+		if !found {
+			return fmt.Errorf("missing saved build context %q", clean)
+		}
+		return nil
 	}
 	if err := overrideNoSymlinks(root, clean); err != nil {
 		return err
@@ -340,6 +353,18 @@ func (collector *overrideCollector) collectTree(root *os.Root, name string) erro
 		}
 		return collector.collectFile(root, name, false)
 	})
+}
+
+// collectPrivateFile keeps explicit runtime dependencies private even when they also occur in a build context.
+func (collector *overrideCollector) collectPrivateFile(root *os.Root, name string, optional bool) error {
+	clean, err := overridePath(name)
+	if err != nil {
+		return err
+	}
+	if collector.privateFiles != nil {
+		collector.privateFiles[clean] = true
+	}
+	return collector.collectFile(root, clean, optional)
 }
 
 // collectFile confines reads to the target directory and bounds memory before
@@ -487,7 +512,22 @@ func (files overrideFiles) validate() error {
 // restore writes a validated snapshot only into the caller's private workspace.
 // Atomic replacement avoids following a preexisting destination symlink.
 func (files overrideFiles) restore(dir string) error {
+	return files.restoreInputs(dir, nil)
+}
+
+// restoreInputs gives Docker build inputs read and execute access inside the private workspace.
+// The saved descriptor supplies roles for old snapshots without changing their format or digest.
+func (files overrideFiles) restoreInputs(dir string, override []byte) error {
 	if err := files.validate(); err != nil {
+		return err
+	}
+	collector := overrideCollector{
+		files:            files,
+		buildFiles:       make(map[string]bool),
+		buildDirectories: make(map[string]bool),
+		privateFiles:     make(map[string]bool),
+	}
+	if err := collector.references(nil, override, false); err != nil {
 		return err
 	}
 	root, err := os.OpenRoot(dir)
@@ -496,7 +536,7 @@ func (files overrideFiles) restore(dir string) error {
 	}
 	defer root.Close()
 	for name, body := range files {
-		if err := overrideDirectories(root, path.Dir(name)); err != nil {
+		if err := overrideDirectories(root, path.Dir(name), collector.buildDirectories); err != nil {
 			return err
 		}
 		if info, err := root.Lstat(name); err == nil {
@@ -514,10 +554,17 @@ func (files overrideFiles) restore(dir string) error {
 		}
 		tempName := filepath.Base(temporary.Name())
 		_, writeErr := temporary.Write(body.Data)
-		var modeErr error
+		mode := os.FileMode(0600)
 		if body.Executable {
-			modeErr = temporary.Chmod(0700)
+			mode = 0700
 		}
+		if collector.buildFiles[name] && !collector.privateFiles[name] {
+			mode = 0644
+			if body.Executable {
+				mode = 0755
+			}
+		}
+		modeErr := temporary.Chmod(mode)
 		closeErr := temporary.Close()
 		if err := errors.Join(writeErr, modeErr, closeErr); err != nil {
 			_ = root.Remove(tempName)
@@ -533,25 +580,30 @@ func (files overrideFiles) restore(dir string) error {
 
 // overrideDirectories creates parents one component at a time so existing
 // symlinks are rejected before any child directories are created through them.
-func overrideDirectories(root *os.Root, name string) error {
+// Build parents gain access bits that Docker retains when copying directories.
+func overrideDirectories(root *os.Root, name string, buildDirectories map[string]bool) error {
 	if name == "." {
 		return nil
 	}
 	prefix := ""
 	for _, part := range strings.Split(name, "/") {
 		prefix = path.Join(prefix, part)
+		mode := os.FileMode(0700)
+		if buildDirectories[prefix] {
+			mode = 0755
+		}
 		info, err := root.Lstat(prefix)
 		if os.IsNotExist(err) {
-			if err := root.Mkdir(prefix, 0700); err != nil {
+			if err := root.Mkdir(prefix, mode); err != nil {
 				return err
 			}
-			continue
-		}
-		if err != nil {
+		} else if err == nil && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
+			return fmt.Errorf("override parent %q is not a directory", prefix)
+		} else if err != nil {
 			return err
 		}
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("override parent %q is not a directory", prefix)
+		if err := root.Chmod(prefix, mode); err != nil {
+			return err
 		}
 	}
 	return nil

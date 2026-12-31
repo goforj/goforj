@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -36,7 +37,7 @@ func verifyDeploymentRevision(ctx context.Context, revision string) error {
 // checkDeploymentChanges keeps generated release metadata separate from uncommitted source.
 func checkDeploymentChanges(ctx context.Context) error {
 	// A preview must not refresh the checkout's on-disk Git index.
-	changes, err := exec.CommandContext(ctx, "git", "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--", ".").Output()
+	changes, err := exec.CommandContext(ctx, "git", "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=none", "--", ".").Output()
 	if err != nil {
 		return fmt.Errorf("check deployment checkout: %w", err)
 	}
@@ -78,6 +79,19 @@ func (c Cmd) buildSource(ctx context.Context) (string, func() error, error) {
 	if c.Revision == "" {
 		return ".", func() error { return nil }, nil
 	}
+	source, cleanup, err := c.revisionCheckout(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := exportSubmodules(ctx, ".", source); err != nil {
+		return "", nil, errors.Join(err, cleanup())
+	}
+	return source, cleanup, nil
+}
+
+// revisionCheckout keeps Git metadata available to real builds while leaving
+// the checkout and worktree registry untouched during offline previews.
+func (c Cmd) revisionCheckout(ctx context.Context) (string, func() error, error) {
 	prefix, err := deploymentGitPrefix(ctx)
 	if err != nil {
 		return "", nil, err
@@ -91,8 +105,7 @@ func (c Cmd) buildSource(ctx context.Context) (string, func() error, error) {
 		// The verified index matches HEAD. Export it privately without registering
 		// a worktree, running checkout hooks or refreshing the user's Git index.
 		cleanup := func() error { return os.RemoveAll(dir) }
-		dest := "--prefix=" + filepath.ToSlash(tree) + "/"
-		if err := exec.CommandContext(ctx, "git", "--no-optional-locks", "checkout-index", "--all", dest).Run(); err != nil {
+		if err := exportRevisionIndex(ctx, ".", tree); err != nil {
 			return "", nil, errors.Join(fmt.Errorf("read deployment revision for preview: %w", err), cleanup())
 		}
 		return filepath.Join(tree, prefix), cleanup, nil
@@ -110,4 +123,48 @@ func (c Cmd) buildSource(ctx context.Context) (string, func() error, error) {
 		return os.Remove(dir)
 	}
 	return filepath.Join(tree, prefix), cleanup, nil
+}
+
+// exportRevisionIndex leaves ignored local files and Git metadata out of the build.
+func exportRevisionIndex(ctx context.Context, source, dest string) error {
+	prefix := "--prefix=" + filepath.ToSlash(dest) + "/"
+	cmd := exec.CommandContext(ctx, "git", "--no-optional-locks", "checkout-index", "--all", prefix)
+	cmd.Dir = source
+	return cmd.Run()
+}
+
+// exportSubmodules fills the empty Git link directories left by checkout-index
+// and worktree add. Use only initialized checkouts at the recorded commit, so
+// a preview never fetches dependencies or consumes ignored developer files.
+func exportSubmodules(ctx context.Context, source, dest string) error {
+	cmd := exec.CommandContext(ctx, "git", "--no-optional-locks", "ls-files", "--stage", "-z", "--", ".")
+	cmd.Dir = source
+	entries, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("list deployment submodules: %w", err)
+	}
+	for entry := range bytes.SplitSeq(entries, []byte{0}) {
+		link, ok := bytes.CutPrefix(entry, []byte("160000 "))
+		if !ok {
+			continue
+		}
+		revision, name, ok := strings.Cut(string(link), " 0\t")
+		if !ok || !deploymentCommit.MatchString(revision) || !filepath.IsLocal(name) {
+			return errors.New("invalid Git submodule entry in deployment checkout")
+		}
+		module := filepath.Join(source, name)
+		// Explicit .git prevents an empty submodule from resolving its parent repository.
+		head, err := exec.CommandContext(ctx, "git", "-C", module, "--git-dir=.git", "rev-parse", "--verify", "HEAD").Output()
+		if err != nil || strings.TrimSpace(string(head)) != revision {
+			return fmt.Errorf("submodule %q needs commit %s. Run git submodule update --init --recursive before deploying", module, revision)
+		}
+		target := filepath.Join(dest, name)
+		if err := exportRevisionIndex(ctx, module, target); err != nil {
+			return fmt.Errorf("export deployment submodule %q: %w", module, err)
+		}
+		if err := exportSubmodules(ctx, module, target); err != nil {
+			return err
+		}
+	}
+	return nil
 }

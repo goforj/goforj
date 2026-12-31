@@ -194,7 +194,7 @@ func (h *hostDeployment) prepareWork(env, override []byte, files overrideFiles) 
 	h.record.History.Active.work = w
 	h.record.History.Previous.work = w
 	w.files = files
-	if err := files.restore(w.dir); err != nil {
+	if err := files.restoreInputs(w.dir, override); err != nil {
 		return errors.Join(err, w.close())
 	}
 	if err := w.settings(env, override); err != nil {

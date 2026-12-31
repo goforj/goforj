@@ -295,3 +295,72 @@ func TestRevisionDatabaseDrivers(t *testing.T) {
 		})
 	}
 }
+
+// TestRevisionSubmodules protects offline preview and release builds from
+// silently losing pinned dependencies in a nested Project.
+func TestRevisionSubmodules(t *testing.T) {
+	t.Chdir(t.TempDir())
+	git := revisionGit(t)
+	const projectDir = "apps/shop"
+	const dependency = "support library"
+	const child = dependency + "/codec"
+	initRepo := func(dir, link string) {
+		t.Helper()
+		git("init", "-q", dir)
+		if link != "" {
+			writeOverrideInput(t, dir, ".gitmodules", "[submodule \"dependency\"]\npath = "+link+"\nurl = ../dependency\n")
+		}
+		git("-C", dir, "add", ".")
+		git("-C", dir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "-qm", "test: pin dependency")
+	}
+	leaf := filepath.Join(projectDir, child)
+	writeOverrideInput(t, leaf, "codec.go", "package codec\n")
+	writeOverrideInput(t, leaf, ".gitignore", ".env\n")
+	initRepo(leaf, "")
+	initRepo(filepath.Join(projectDir, dependency), "codec")
+	initRepo(".", projectDir+"/"+dependency)
+	t.Chdir(projectDir)
+	writeOverrideInput(t, child, ".env", "local only")
+	revision := git("rev-parse", "HEAD")
+	if err := verifyDeploymentRevision(t.Context(), revision); err != nil {
+		t.Fatal(err)
+	}
+	trees := git("worktree", "list", "--porcelain")
+	for _, preview := range []bool{true, false} {
+		c := Cmd{Revision: revision, DryRun: preview}
+		dir, cleanup, err := c.buildSource(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body, err := os.ReadFile(filepath.Join(dir, child, "codec.go")); err != nil || string(body) != "package codec\n" {
+			t.Errorf("missing pinned dependency: %s, %v", body, err)
+		}
+		for _, file := range []string{".env", ".git"} {
+			if _, err := os.Lstat(filepath.Join(dir, child, file)); !os.IsNotExist(err) {
+				t.Errorf("copied private submodule file %s: %v", file, err)
+			}
+		}
+		if err := cleanup(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("config", "submodule.dependency.ignore", "all")
+	writeOverrideInput(t, child, "codec.go", "package changed\n")
+	if err := verifyDeploymentRevision(t.Context(), revision); err == nil || !strings.Contains(err.Error(), "local changes") {
+		t.Fatalf("accepted modified submodule: %v", err)
+	}
+	if err := os.Rename(child, filepath.Join(t.TempDir(), "uninitialized")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, preview := range []bool{true, false} {
+		if _, _, err := (Cmd{Revision: revision, DryRun: preview}).buildSource(t.Context()); err == nil || !strings.Contains(err.Error(), "git submodule update --init --recursive") {
+			t.Fatalf("missing dependency lost recovery instructions: %v", err)
+		}
+	}
+	if git("worktree", "list", "--porcelain") != trees {
+		t.Fatal("temporary build checkout still registered")
+	}
+}

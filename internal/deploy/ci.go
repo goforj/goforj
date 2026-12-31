@@ -406,7 +406,9 @@ func (c *CICmd) workflow(project string) ([]byte, error) {
 		"runs-on":     []string{"self-hosted", "forj-deploy"},
 		"concurrency": map[string]any{"group": group, "queue": "max", "cancel-in-progress": false},
 		"steps": []any{
-			map[string]any{"uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "with": map[string]any{"ref": checkout, "persist-credentials": false}},
+			map[string]any{"uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "with": map[string]any{
+				"ref": checkout, "persist-credentials": false, "submodules": "recursive",
+			}},
 			deploy,
 		},
 	}
