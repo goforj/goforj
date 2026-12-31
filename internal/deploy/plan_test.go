@@ -121,10 +121,10 @@ func TestDeploymentPreviewCommand(t *testing.T) {
 	if err := (targets.Config{}).Save("production", targets.Target{Host: "ops@host", Domain: "shop.example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	check(false, "forj deploy")
+	check(false, "forj deploy --target production")
 	check(false, "forj deploy --target production --no-interaction", "--no-interaction")
 	check(false, "forj deploy --target production --publish none --no-interaction", "--publish", "none", "--no-interaction")
-	check(false, "forj deploy --publish 8000:3000", "--publish", "8000:3000")
+	check(false, "forj deploy --target production --publish 8000:3000", "--publish", "8000:3000")
 	revision := strings.Repeat("b", 40)
 	if got := (Cmd{Revision: revision, DryRun: true}).deployCommand(); got != "forj deploy --revision "+revision {
 		t.Fatal(got)

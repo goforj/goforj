@@ -97,7 +97,7 @@ echo '{"Project":"shop","Service":"admin","State":"running","Publishers":[{"Prot
 			t.Fatalf("remote report: %s", remote)
 		}
 		host.selected.Name = "stage-east"
-		if got := report(Cmd{}); strings.Contains(got, "Select") || !strings.HasSuffix(got, "Status   forj deploy:status\n") {
+		if got := report(Cmd{}); strings.Contains(got, "Select") || !strings.HasSuffix(got, "Status   forj deploy:status --target stage-east\n") {
 			t.Fatalf("already selected: %s", got)
 		}
 		host.selected.Name, host.configured = "", false

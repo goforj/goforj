@@ -114,7 +114,7 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 		}
 		if c.DryRun {
 			requested.DryRun = false
-			if requested.NoInteraction && d.configured {
+			if d.configured {
 				requested.Target = d.name
 			}
 			return preview.preview(os.Stdout, *c, requested.deployCommand(), requested.firstRun(d.configured))

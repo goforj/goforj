@@ -72,11 +72,8 @@ func (a deploymentAppReport) privateURL() string {
 // report uses the daemon's published ports so operators can reach the new release immediately.
 func (c Cmd) report(ctx context.Context, plan *deploymentPlan, host *hostDeployment) error {
 	engine := host.engine
-	target := c.Target
-	if host.selected.Name != "" {
-		target = ""
-	}
-	status, deploy := deploymentCommand(target, "deploy:status"), deploymentCommand(target, "deploy")
+	// Copied instructions must follow this release even after the operator switches targets.
+	status, deploy := deploymentCommand(c.Target, "deploy:status"), deploymentCommand(c.Target, "deploy")
 	stack := plan.deploymentStack
 	for name, app := range stack.Roles {
 		app.Readiness = "running"
