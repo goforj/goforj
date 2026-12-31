@@ -214,6 +214,7 @@ esac`
 		{"republished", "final-drain", strings.TrimSuffix(normal, " stop remove"), true},
 		{"busy", "drain", "list find start find ready switch drain", true},
 		{"promote", "promote", "list find start find ready switch drain promote deploy recover", true},
+		{"disconnected", "", "list find start find ready switch drain promote up", true},
 		{"activation", "", "list find start find ready switch drain promote up deploy recover", true},
 		{"recovered", "", "list find start find ready switch drain promote up deploy recover publish drain stop remove", true},
 		{"unavailable", "publish", "list find start find ready switch drain promote up publish", true},
@@ -330,6 +331,9 @@ esac`
 			err := history.deploy(t.Context(), args, &stack, next, verbose, func(_ context.Context, _ deploymentRelease, action string) error {
 				before, _ := os.ReadFile("steps")
 				write("steps", string(before)+action+"\n")
+				if tc.mode == "disconnected" {
+					return errComposeExitUnconfirmed
+				}
 				if action == "up" && (tc.mode == "activation" || strings.HasPrefix(tc.mode, "recovered")) {
 					return errors.New("replacement failed")
 				}
@@ -341,6 +345,9 @@ esac`
 			}
 			if !slices.Equal(apps, []string{"app", "worker", "scheduler", "untouched"}) || !maps.Equal(previous.descriptors(), previousDescriptors) || !maps.Equal(next.descriptors(), nextDescriptors) {
 				t.Fatal("handoff mutated a release descriptor")
+			}
+			if tc.mode == "disconnected" && (!errors.Is(err, errComposeExitUnconfirmed) || !strings.Contains(err.Error(), "Kept shop-handoff for HTTPS")) {
+				t.Fatalf("lost handoff recovery instructions after disconnect: %v", err)
 			}
 			if tc.fail == "siblings" && (err == nil || !strings.Contains(err.Error(), "build replacement services: Docker Compose failed")) {
 				t.Fatalf("missing sibling build diagnostics: %v", err)

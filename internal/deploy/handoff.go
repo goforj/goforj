@@ -311,9 +311,15 @@ func (r deploymentRelease) restoreHandoffImages(ctx context.Context, args []stri
 	return nil
 }
 
+// needsHandoffRecovery keeps the replacement serving until a failed recovery
+// or an unconfirmed Compose write can be reconciled with the Docker host.
+func needsHandoffRecovery(err error) bool {
+	return errors.Is(err, errRecoveryIncomplete) || errors.Is(err, errComposeExitUnconfirmed)
+}
+
 // finishHandoffRecovery preserves exact image references whenever recovery cannot complete safely.
 func finishHandoffRecovery(ctx context.Context, args []string, images []handoffImage, activationErr error) error {
-	if errors.Is(activationErr, errRecoveryIncomplete) && len(images) > 0 {
+	if needsHandoffRecovery(activationErr) && len(images) > 0 {
 		var refs []string
 		for _, image := range images {
 			refs = append(refs, image.service+"="+image.tag)
@@ -373,7 +379,7 @@ func (s deploymentStack) replaceBehindHandoff(ctx context.Context, args []string
 	}
 	activationErr := activate()
 	if activationErr != nil {
-		if errors.Is(activationErr, errRecoveryIncomplete) {
+		if needsHandoffRecovery(activationErr) {
 			return fmt.Errorf("%w\nKept %s for HTTPS until recovery completes", activationErr, name)
 		}
 		// A failed activation may have restored the old release. A TCP listener alone is not readiness.
