@@ -4,8 +4,6 @@ package hoststate
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -23,9 +21,6 @@ import (
 
 const helperImage = compose.AlpineImage
 
-// maxState accommodates active and pending settings, including two sets
-// of override files and the JSON encoding of their binary content.
-const maxState = 48 << 20
 const maxBlob = int64(8 << 30)
 const stateLabel = "dev.goforj.deploy.state"
 const projectLabel = "dev.goforj.deploy.project"
@@ -190,76 +185,6 @@ func (s Store) removeHelper(ctx context.Context, id string) error {
 		return ErrCleanupUnconfirmed
 	}
 	return nil
-}
-
-// Load returns verified private state, or nil when no state has been saved.
-func (s Store) Load(ctx context.Context) ([]byte, error) {
-	exists, err := s.volume(ctx, false)
-	if err != nil || !exists {
-		return nil, err
-	}
-	var output bytes.Buffer
-	err = s.readHelper(ctx, nil, &boundedWriter{writer: &output, remaining: maxState + 256}, `test ! -L /state/state.json
-if [ ! -e /state/state.json ]; then exit 0; fi
-test -f /state/state.json
-printf "present\n"
-test "$(stat -c %s /state/state.json)" -le "$1"
-cat /state/state.json`, strconv.Itoa(maxState+128))
-	if err != nil {
-		return nil, err
-	}
-	if output.Len() == 0 {
-		return nil, nil
-	}
-	payload, ok := bytes.CutPrefix(output.Bytes(), []byte("present\n"))
-	if !ok {
-		return nil, errors.New("invalid deployment state response")
-	}
-	header, data, ok := bytes.Cut(payload, []byte("\n"))
-	parts := strings.Fields(string(header))
-	if !ok || len(parts) != 2 || !blobDigest.MatchString(parts[1]) {
-		return nil, errors.New("invalid deployment state header")
-	}
-	size, err := strconv.Atoi(parts[0])
-	if err != nil || size != len(data) || size > maxState {
-		return nil, errors.New("invalid deployment state size")
-	}
-	digest := sha256.Sum256(data)
-	if hex.EncodeToString(digest[:]) != parts[1] {
-		return nil, errors.New("deployment state checksum mismatch")
-	}
-	return data, nil
-}
-
-// stateWriteScript commits only a complete, checksum-verified stream.
-var stateWriteScript = strings.ReplaceAll(`chmod 700 /state
-test ! -L /state/state.json
-tmp=$(mktemp /state/.state.XXXXXX)
-trap 'rm -f "$tmp" "$tmp.data"' EXIT HUP INT TERM
-IFS=' ' read -r size digest
-case "$size" in ''|*[!0-9]*) exit 1;; esac
-test "$size" -le MAX_STATE
-dd iflag=fullblock of="$tmp.data" bs=65536 count=$((size / 65536 + 1)) 2>/dev/null
-test "$(stat -c %s "$tmp.data")" = "$size"
-test "$(sha256sum "$tmp.data" | cut -d ' ' -f 1)" = "$digest"
-printf '%s %s\n' "$size" "$digest" > "$tmp"
-cat "$tmp.data" >> "$tmp"
-chmod 600 "$tmp"
-sync "$tmp"
-mv -f "$tmp" /state/state.json
-sync /state`, "MAX_STATE", strconv.Itoa(maxState))
-
-// Save atomically replaces state after checking the complete transferred payload.
-func (s Store) Save(ctx context.Context, data []byte) error {
-	if len(data) > maxState {
-		return errors.New("deployment state exceeds size limit")
-	}
-	if _, err := s.volume(ctx, true); err != nil {
-		return err
-	}
-	digest := sha256.Sum256(data)
-	header := fmt.Sprintf("%d %x\n", len(data), digest)
-	return s.helper(ctx, io.MultiReader(strings.NewReader(header), bytes.NewReader(data)), nil, stateWriteScript)
 }
 
 // Put streams a verified local blob only when the same verified content is absent.

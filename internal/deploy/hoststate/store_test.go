@@ -2,9 +2,11 @@ package hoststate
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -758,6 +760,220 @@ esac
 			calls, readErr := os.ReadFile(log)
 			if readErr != nil || string(calls) != "--context fixture\n--context fixture\n" {
 				t.Fatalf("failed read performed extra operations: %s, %v", calls, readErr)
+			}
+		})
+	}
+}
+
+// stateResponse builds the unchanged disk envelope for transfer fixtures.
+func stateResponse(data []byte) []byte {
+	digest := sha256.Sum256(data)
+	return append(fmt.Appendf(nil, "%d %x\n", len(data), digest), data...)
+}
+
+// gzipStateResponse wraps fixture bytes in the SSH transfer envelope.
+func gzipStateResponse(t testing.TB, payload []byte) []byte {
+	t.Helper()
+	var output bytes.Buffer
+	output.WriteString("present-gzip\n")
+	writer, err := gzip.NewWriterLevel(&output, gzip.BestSpeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return output.Bytes()
+}
+
+// TestSSHTransport checks Docker flag, context and environment precedence without discovery.
+func TestSSHTransport(t *testing.T) {
+	for _, test := range []struct {
+		name, host, environmentContext, context string
+		args                                    []string
+		want                                    bool
+	}{
+		{name: "local"},
+		{name: "environment", host: "ssh://fixture", want: true},
+		{name: "environment context", host: "ssh://fixture", environmentContext: "fixture"},
+		{name: "scoped context", host: "ssh://fixture", context: "fixture"},
+		{name: "explicit host", args: []string{"--host", "ssh://fixture"}, environmentContext: "fixture", context: "fixture", want: true},
+		{name: "explicit local", args: []string{"--host", "unix:///fixture"}, host: "ssh://fixture"},
+		{name: "explicit context", args: []string{"--context", "fixture"}, host: "ssh://fixture"},
+		{name: "incomplete host", args: []string{"--host"}, host: "ssh://fixture"},
+		{name: "empty host", args: []string{"--host", ""}, host: "ssh://fixture"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("DOCKER_HOST", test.host)
+			t.Setenv("DOCKER_CONTEXT", test.environmentContext)
+			ctx := compose.WithDockerContext(t.Context(), test.context)
+			if got := (Store{Args: test.args}).sshTransport(ctx); got != test.want {
+				t.Fatalf("ssh transport = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+// TestDecodeStateResponse rejects incomplete and oversized transfers before returning state.
+func TestDecodeStateResponse(t *testing.T) {
+	data := bytes.Repeat([]byte("services:\n  app:\n    environment:\n      APP_ENV: production\n"), 4096)
+	payload := stateResponse(data)
+	compressed := gzipStateResponse(t, payload)
+	corrupt := bytes.Clone(payload)
+	corrupt[len(corrupt)-1] ^= 1
+	badTrailer := bytes.Clone(compressed)
+	badTrailer[len(badTrailer)-1] ^= 1
+	for _, test := range []struct {
+		name     string
+		response []byte
+		want     []byte
+		error    string
+	}{
+		{name: "absent"},
+		{name: "plaintext", response: append([]byte("present\n"), payload...), want: data},
+		{name: "compressed", response: compressed, want: data},
+		{name: "empty compressed state", response: gzipStateResponse(t, stateResponse(nil)), want: []byte{}},
+		{name: "framing", response: []byte("gzip\n"), error: "invalid deployment state response"},
+		{name: "gzip header", response: []byte("present-gzip\ninvalid"), error: "invalid deployment state response"},
+		{name: "encoded limit", response: make([]byte, maxStateTransfer+1), error: "invalid deployment state response"},
+		{name: "truncated header", response: compressed[:15], error: "invalid deployment state response"},
+		{name: "truncated stream", response: compressed[:len(compressed)/2], error: "invalid deployment state size"},
+		{name: "missing trailer", response: compressed[:len(compressed)-8], error: "invalid deployment state response"},
+		{name: "bad trailer", response: badTrailer, error: "invalid deployment state response"},
+		{name: "trailing bytes", response: append(bytes.Clone(compressed), 'x'), error: "invalid deployment state response"},
+		{name: "extra member", response: append(bytes.Clone(compressed), compressed[len("present-gzip\n"):]...), error: "invalid deployment state response"},
+		{name: "long header", response: gzipStateResponse(t, bytes.Repeat([]byte("x"), 129)), error: "invalid deployment state header"},
+		{name: "invalid header", response: gzipStateResponse(t, []byte("1 invalid\nx")), error: "invalid deployment state header"},
+		{name: "negative size", response: gzipStateResponse(t, []byte("-1 "+strings.Repeat("a", 64)+"\n")), error: "invalid deployment state size"},
+		{name: "decoded limit", response: gzipStateResponse(t, []byte(fmt.Sprintf("%d %s\n", maxState+1, strings.Repeat("a", 64)))), error: "invalid deployment state size"},
+		{name: "decoded overflow", response: gzipStateResponse(t, append(stateResponse(nil), bytes.Repeat([]byte("x"), 1<<20)...)), error: "invalid deployment state response"},
+		{name: "short data", response: gzipStateResponse(t, payload[:len(payload)-1]), error: "invalid deployment state size"},
+		{name: "checksum", response: gzipStateResponse(t, corrupt), error: "deployment state checksum mismatch"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := decodeStateResponse(test.response)
+			if test.error != "" {
+				if err == nil || err.Error() != test.error || got != nil {
+					t.Fatalf("decode returned %d bytes, %v; want %s", len(got), err, test.error)
+				}
+			} else if err != nil || !bytes.Equal(got, test.want) {
+				t.Fatalf("decode returned %d bytes, %v; want %d bytes", len(got), err, len(test.want))
+			}
+		})
+	}
+}
+
+// TestStateHeaderValidation applies the same bounded disk header rules to both transports.
+func TestStateHeaderValidation(t *testing.T) {
+	valid := stateResponse([]byte("private state"))
+	corrupt := bytes.Clone(valid)
+	corrupt[len(corrupt)-1] ^= 1
+	for _, test := range []struct {
+		name    string
+		payload []byte
+		want    string
+	}{
+		{"oversized header", bytes.Repeat([]byte("x"), 1<<20), "invalid deployment state header"},
+		{"padded header", append(bytes.Repeat([]byte(" "), 128), valid...), "invalid deployment state header"},
+		{"missing newline", bytes.TrimSuffix(stateResponse(nil), []byte("\n")), "invalid deployment state header"},
+		{"invalid digest", []byte("1 invalid\nx"), "invalid deployment state header"},
+		{"invalid size", []byte("invalid " + strings.Repeat("a", 64) + "\n"), "invalid deployment state size"},
+		{"negative size", []byte("-1 " + strings.Repeat("a", 64) + "\n"), "invalid deployment state size"},
+		{"oversized state", fmt.Appendf(nil, "%d %s\n", maxState+1, strings.Repeat("a", 64)), "invalid deployment state size"},
+		{"short state", valid[:len(valid)-1], "invalid deployment state size"},
+		{"checksum", corrupt, "deployment state checksum mismatch"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, compressed := range []bool{false, true} {
+				t.Run(fmt.Sprintf("gzip=%v", compressed), func(t *testing.T) {
+					wire := append([]byte("present\n"), test.payload...)
+					if compressed {
+						wire = gzipStateResponse(t, test.payload)
+					}
+					data, err := decodeStateResponse(wire)
+					if data != nil || err == nil || err.Error() != test.want {
+						t.Fatalf("decode returned %d bytes, %v; want %s", len(data), err, test.want)
+					}
+				})
+			}
+		})
+	}
+}
+
+// realisticOverrideState models active and pending JSON snapshots of an 8 MiB override.
+func realisticOverrideState(t testing.TB) []byte {
+	t.Helper()
+	var override bytes.Buffer
+	for i := 0; override.Len() < 8<<20; i++ {
+		fmt.Fprintf(&override, "  service%d:\n    image: registry.example.com/team/service%d:v42\n    environment:\n      APP_ENV: production\n      SERVICE_URL: https://service%d.example.com\n", i, i, i)
+	}
+	// Active and pending snapshots each retain a base64-encoded override in JSON.
+	data, err := json.Marshal(map[string]any{
+		"Version": 1, "Project": "shop-production", "Override": override.Bytes(),
+		"Pending": map[string]any{"Override": override.Bytes()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// BenchmarkStateTransfer compares decoding costs and wire sizes for an 8 MiB saved override.
+func BenchmarkStateTransfer(b *testing.B) {
+	data := realisticOverrideState(b)
+	payload := stateResponse(data)
+	plain := append([]byte("present\n"), payload...)
+	compressed := gzipStateResponse(b, payload)
+	for _, test := range []struct {
+		name string
+		wire []byte
+	}{{"plain", plain}, {"gzip", compressed}} {
+		b.Run(test.name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(len(data)))
+			for b.Loop() {
+				if _, err := decodeStateResponse(test.wire); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportMetric(float64(len(test.wire)), "wire-B")
+		})
+	}
+}
+
+// TestDockerStateTransfer checks the pinned helper's framing and gzip against a local fixture.
+func TestDockerStateTransfer(t *testing.T) {
+	store := dockerStore(t)
+	large := realisticOverrideState(t)
+	for _, test := range []struct {
+		name      string
+		data      []byte
+		threshold int
+		frame     string
+	}{
+		{"small SSH", []byte("private settings"), stateCompressionThreshold, "present\n"},
+		{"large local", large, 0, "present\n"},
+		{"large SSH", large, stateCompressionThreshold, "present-gzip\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if err := store.Save(t.Context(), test.data); err != nil {
+				t.Fatal(err)
+			}
+			var wire bytes.Buffer
+			started := time.Now()
+			if err := store.readHelper(t.Context(), nil, &boundedWriter{writer: &wire, remaining: maxStateTransfer}, stateReadScript, fmt.Sprint(maxState+128), fmt.Sprint(test.threshold)); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("state helper transfer: %d wire bytes for %d saved bytes in %s", wire.Len(), len(test.data), time.Since(started))
+			if !bytes.HasPrefix(wire.Bytes(), []byte(test.frame)) {
+				t.Fatal("unexpected transfer framing")
+			}
+			got, err := decodeStateResponse(wire.Bytes())
+			if err != nil || !bytes.Equal(got, test.data) {
+				t.Fatalf("helper round trip: %v", err)
 			}
 		})
 	}
