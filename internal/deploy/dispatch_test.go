@@ -141,7 +141,8 @@ func TestExplicitSourceCommandsStayLocal(t *testing.T) {
 // TestExplicitAppOwnsSourceCommandNames preserves custom runtime commands behind an explicit App selector.
 func TestExplicitAppOwnsSourceCommandNames(t *testing.T) {
 	fakeHost(t, `
-"exec -i") echo selected-app;;
+"exec -i") printf '%s:0' "$7" > token; echo selected-app;;
+"exec BBBB") /bin/cat token;;
 `)
 	var out bytes.Buffer
 	cmd, handled, err := Dispatch([]string{"use", "production", "--no-interaction", "app", "build"}, &out)
@@ -149,7 +150,7 @@ func TestExplicitAppOwnsSourceCommandNames(t *testing.T) {
 		t.Fatalf("explicit App command: cmd=%v, handled=%v, error=%v, output=%q", cmd, handled, err, out.String())
 	}
 	calls, err := os.ReadFile("docker.log")
-	if err != nil || !strings.Contains(string(calls), "exec -i "+strings.Repeat("b", 64)+" /app build") {
+	if err != nil || !strings.Contains(string(calls), "exec -i "+strings.Repeat("b", 64)+" /bin/sh -c") || !strings.Contains(string(calls), " /app build\n") {
 		t.Fatalf("custom build did not reach the selected App: %q, %v", calls, err)
 	}
 }
@@ -157,7 +158,8 @@ func TestExplicitAppOwnsSourceCommandNames(t *testing.T) {
 // TestManagedAppUsageExit preserves the App's status for CLI hints after
 // releasing the lock held while an unfamiliar command ran.
 func TestManagedAppUsageExit(t *testing.T) {
-	fakeHost(t, `"exec -i") test -f owner || exit 12; exit 80;;`)
+	fakeHost(t, `"exec -i") test -f owner; printf '%s:80' "$7" > token; exit 80;;
+"exec BBBB") /bin/cat token;;`)
 	args := []string{"use", "production", "--no-interaction", "status"}
 	cmd, handled, err := Dispatch(args, io.Discard)
 	var exit ExitError
@@ -315,7 +317,8 @@ func TestReadyContainer(t *testing.T) {
 func TestHostAppSnapshot(t *testing.T) {
 	fakeHost(t, `
 "ps -a") echo '{"project":"shop-production","id":"BBBB","service":"app","state":"running","build":"'"$BUILD"'"}';;
-"exec -i") test -f owner; echo "$*" >changes;;
+"exec -i") test -f owner; printf '%s:0' "$7" > token; echo "$*" >changes;;
+"exec BBBB") /bin/cat token;;
 `)
 	write := []string{"use", "production", "--no-interaction", "migrate"}
 	t.Setenv("BUILD", strings.Repeat("c", 64))
@@ -328,11 +331,11 @@ func TestHostAppSnapshot(t *testing.T) {
 	t.Setenv("BUILD", strings.Repeat("a", 64))
 	cmd, handled, err := Dispatch(write, io.Discard)
 	changes, readErr := os.ReadFile("changes")
-	if !handled || err != nil || cmd != nil || readErr != nil || string(changes) != "exec -i "+strings.Repeat("b", 64)+" /app migrate\n" {
+	if !handled || err != nil || cmd != nil || readErr != nil || !strings.HasPrefix(string(changes), "exec -i "+strings.Repeat("b", 64)+" /bin/sh -c") || !strings.HasSuffix(string(changes), " /app migrate\n") {
 		t.Fatalf("write to current release: %v, %v, %v, %s", cmd, err, readErr, changes)
 	}
 	queries, err := os.ReadFile("docker.log")
-	if err != nil || strings.Count(string(queries), "--no-trunc") != 3 || strings.Count(string(queries), "--filter label=com.docker.compose.service=") != 1 {
+	if err != nil || strings.Count(string(queries), "--context fixture exec ") != 2 || strings.Count(string(queries), "--no-trunc") != 3 || strings.Count(string(queries), "--filter label=com.docker.compose.service=") != 1 {
 		t.Fatalf("expected one snapshot per command, filtered only for about: %s, %v", queries, err)
 	}
 }

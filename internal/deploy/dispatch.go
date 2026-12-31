@@ -3,6 +3,7 @@ package deploy
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -253,7 +254,8 @@ func (d selectedDeployment) dispatch(ctx context.Context, out io.Writer, pinned 
 		}
 	}
 	if app != "" {
-		return d.execApp(ctx, app, argv, nil)
+		run, err := d.execApp(ctx, app, argv, nil)
+		return run.client, err
 	}
 	return d.command(ctx, argv)
 }
@@ -571,12 +573,12 @@ var errNoRunningService = errors.New("no running container")
 
 // execApp selects the live replica directly, without loading the next release's files or secrets.
 // Writes check every managed service in the same snapshot, including on noninteractive calls.
-func (d selectedDeployment) execApp(ctx context.Context, name string, args []string, release *deploymentRelease) (*exec.Cmd, error) {
+func (d selectedDeployment) execApp(ctx context.Context, name string, args []string, release *deploymentRelease) (appExecution, error) {
 	app := d.Apps[name]
 	service := app.Service
 	verify := d.saved && !appInspection(args)
 	if verify && release == nil {
-		return nil, fmt.Errorf("no matching release on the host. Run %s", deploymentCommand(d.target, "deploy:status"))
+		return appExecution{}, fmt.Errorf("no matching release on the host. Run %s", deploymentCommand(d.target, "deploy:status"))
 	}
 	query := append(serviceQuery(d.Project), "--no-trunc")
 	if !verify {
@@ -584,15 +586,15 @@ func (d selectedDeployment) execApp(ctx context.Context, name string, args []str
 	}
 	output, err := d.docker(ctx, query...).Output()
 	if err != nil {
-		return nil, fmt.Errorf("list %s: %w", service, err)
+		return appExecution{}, fmt.Errorf("list %s: %w", service, err)
 	}
 	services, err := deploymentServices(strings.TrimSpace(string(output)), nil)
 	if err != nil {
-		return nil, err
+		return appExecution{}, err
 	}
 	if verify && len(release.Apps) > 0 {
 		if err := release.verifyServices(services); err != nil {
-			return nil, err
+			return appExecution{}, err
 		}
 	}
 	prefix := d.prefix
@@ -601,10 +603,10 @@ func (d selectedDeployment) execApp(ctx context.Context, name string, args []str
 	}
 	id, err := readyContainer(services, d.Project, service)
 	if errors.Is(err, errNoRunningService) {
-		return nil, fmt.Errorf("%w. Start the service with %sup %s", err, prefix, service)
+		return appExecution{}, fmt.Errorf("%w. Start the service with %sup %s", err, prefix, service)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w. Check %sps --all and %slogs %s", err, prefix, prefix, service)
+		return appExecution{}, fmt.Errorf("%w. Check %sps --all and %slogs %s", err, prefix, prefix, service)
 	}
 	execution := []string{"exec", "-i"}
 	if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) {
@@ -614,8 +616,15 @@ func (d selectedDeployment) execApp(ctx context.Context, name string, args []str
 	if appCommandHelp(args) {
 		execution = append(execution, "--env", "FORJ_COMMAND_PREFIX="+deploymentAppPrefix(d.prefix, name))
 	}
-	execution = append(execution, id, app.Binary)
-	return d.docker(ctx, append(execution, args...)...), nil
+	run := appExecution{container: id}
+	execution = append(execution, id)
+	if verify {
+		run.token = rand.Text()
+		execution = append(execution, "/bin/sh", "-c", appWriteScript, run.token, run.receiptPath())
+	}
+	execution = append(execution, app.Binary)
+	run.client = d.docker(ctx, append(execution, args...)...)
+	return run, nil
 }
 
 // readyContainer pins a single running replica by ID so a concurrent replacement

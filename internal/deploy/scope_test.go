@@ -105,7 +105,10 @@ func TestRuntimeCommand(t *testing.T) {
 func setupEscapedAppTarget(t *testing.T, mode string) []string {
 	t.Helper()
 	host := fakeHost(t, `
-"exec -i") printf '%s\n' "$*";;
+"exec -i")
+ if test "$4" = /bin/sh; then printf '%s:0' "$7" > token; fi
+ printf '%s\n' "$*" ;;
+"exec BBBB") /bin/cat token;;
 `)
 	binding := "project: shop-production\nfiles: [compose.yml]\napps:\n"
 	config := "project_name: shop\nmodule_name: example.com/shop\nrender:\n  components: [cli, web_api]\napps:\n"
@@ -307,7 +310,8 @@ func TestBackupOwnershipBeforeTargetLookup(t *testing.T) {
 // TestExplicitAppOwnsBackupNames preserves runtime commands after deliberate one-shot App selection.
 func TestExplicitAppOwnsBackupNames(t *testing.T) {
 	fakeHost(t, `
-"exec -i") echo selected-app;;
+"exec -i") printf '%s:0' "$7" > token; echo selected-app;;
+"exec BBBB") /bin/cat token;;
 `)
 	for _, selector := range [][]string{{"app"}, {"--", "app"}} {
 		args := append([]string{"use", "production", "--no-interaction"}, selector...)

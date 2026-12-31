@@ -37,7 +37,14 @@ func TestDeploymentInterrupt(t *testing.T) {
 		}
 		return
 	}
-	h := fakeHost(t, `"compose --project-name")
+	h := fakeHost(t, `"exec -i")
+ test -f owner
+ printf '%s:0' "$7" > token
+ kill -`+sig+` "$PPID"
+ exec /bin/sleep 5
+ ;;
+"exec BBBB") test -f owner; /bin/cat token; : > confirmed ;;
+"compose --project-name")
  test -f owner
  : > interrupted
  kill -`+sig+` "$PPID"
@@ -54,6 +61,13 @@ func TestDeploymentInterrupt(t *testing.T) {
 	}
 	if _, err := os.Stat(h.work.dir); !os.IsNotExist(err) {
 		t.Fatalf("interrupt left production files on disk: %v", err)
+	}
+	_, err = h.runtime(ctx, h.managedCommand([]string{"migrate"}, true, true), io.Discard)
+	if _, statErr := os.Stat("confirmed"); statErr != nil || !errors.As(err, &exit) || exit.ExitCode() != -1 {
+		t.Fatalf("interrupt skipped confirmation on the pinned replica: %v, %v", statErr, err)
+	}
+	if _, err := os.Stat("owner"); !os.IsNotExist(err) {
+		t.Fatalf("confirmed exit stranded the deployment lock: %v", err)
 	}
 
 	// A CI runner may terminate the parent without signaling its bundle child.

@@ -74,7 +74,8 @@ func (h *hostDeployment) runtime(ctx context.Context, d selectedDeployment, out 
 		return nil, h.mutate(ctx, d, app, argv, out)
 	}
 	if app != "" {
-		return d.execApp(ctx, app, argv, &r)
+		run, err := d.execApp(ctx, app, argv, &r)
+		return run.client, err
 	}
 	return d.inspectCommand(ctx, argv, h.record)
 }
@@ -145,11 +146,11 @@ func (h *hostDeployment) mutate(ctx context.Context, d selectedDeployment, app s
 	defer func() { runErr = h.unlock(runErr, unlock) }()
 	r := h.record.History.Active
 	if app != "" {
-		cmd, err := d.execApp(ctx, app, argv, &r)
+		run, err := d.execApp(ctx, app, argv, &r)
 		if err != nil {
 			return err
 		}
-		return runDeploymentCommand(cmd, out)
+		return run.write(ctx, h.engine.args, out)
 	}
 	if err := r.verifyLive(ctx, h.engine.args); err != nil {
 		return err
@@ -210,9 +211,11 @@ func runDeploymentCommand(cmd *exec.Cmd, out io.Writer) error {
 	return err
 }
 
-// unlock keeps other clients out if a lost connection leaves an unconfirmed
-// writer that might still replace the saved record.
+// unlock keeps other clients out until daemon-side writes have stopped.
 func (h *hostDeployment) unlock(runErr error, unlock func() error) error {
+	if errors.Is(runErr, errAppExitUnconfirmed) {
+		return fmt.Errorf("kept forj-deploy-lock-%s. Check running commands on the host before clearing this lock: %w", h.project, runErr)
+	}
 	if errors.Is(runErr, hoststate.ErrCleanupUnconfirmed) {
 		return fmt.Errorf("kept the deployment lock for %s until helper cleanup can be verified: %w", h.project, runErr)
 	}
