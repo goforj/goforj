@@ -6,7 +6,6 @@ import (
 	"os"
 
 	"goforj.dev/internal/deploy"
-	"goforj.dev/internal/deploy/targets"
 )
 
 // scopedAppCommand preserves App commands that share newly introduced deployment names.
@@ -29,14 +28,17 @@ func printTargetHelp(out io.Writer) string {
 		fmt.Fprintln(out, "  Preview a deployment with forj deploy --target NAME --dry-run.")
 		return "NAME"
 	}
-	selection, err := targets.Active()
+	selection, err := deploy.SelectionStatus()
 	name := selection.Name
-	if err != nil {
+	if err != nil && name == "" {
 		name = "unavailable (run forj use)"
 	} else if name == "" {
 		name = "local"
 	}
 	fmt.Fprintf(out, "\nCurrent target: %s\n", name)
+	if err != nil {
+		fmt.Fprintln(out, "  WARNING: selected destination unavailable or changed. Run forj use to inspect and select it again.")
+	}
 	fmt.Fprintln(out, "  Runtime: up, down, ps, logs, start, stop, restart and App commands")
 	fmt.Fprintln(out, "  App examples: about, route:list, migrate")
 	fmt.Fprintln(out, "  Always local: dev, build, run, make:*, env:*, backup:*, project:*, atlas:*")
@@ -50,7 +52,7 @@ func printTargetHelp(out io.Writer) string {
 		fmt.Fprintln(out, "  Selected target: deploy, deploy:status, deploy:settings, deploy:unroute, deploy:rollback")
 		fmt.Fprintln(out, "  Pass --target NAME to choose another.")
 	}
-	if err != nil {
+	if err != nil && selection.Name == "" {
 		return "NAME"
 	}
 	return selection.Name

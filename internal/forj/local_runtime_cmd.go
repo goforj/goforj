@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 
 	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/build"
+	"goforj.dev/internal/compose"
 	"goforj.dev/project"
 )
 
@@ -53,7 +53,7 @@ func (c *PSCmd) Run(ctx context.Context) error {
 type LogsCmd struct {
 	Follow   bool
 	Since    string
-	Tail     uint
+	Tail     string
 	Services []string
 }
 
@@ -62,13 +62,20 @@ func (c *LogsCmd) Define(cmd *command.Command) {
 	cmd.Name("logs").Summary("Show service logs in the current target")
 	cmd.Flag(&c.Follow).Alias("f").Help("Follow log output")
 	cmd.Flag(&c.Since).Help("Show logs since this timestamp or duration")
-	cmd.Flag(&c.Tail).Default(100).Help("Number of recent lines per service")
+	cmd.Flag(&c.Tail).Default(compose.DefaultLogTail).Help("Number of recent lines per service, or all")
 	cmd.Arg(&c.Services).Optional().Help("Limit output to these services")
 }
 
 // Run streams directly so follow mode preserves the caller's terminal behavior.
 func (c *LogsCmd) Run(ctx context.Context) error {
-	args := []string{"--tail=" + strconv.FormatUint(uint64(c.Tail), 10)}
+	tail := c.Tail
+	if tail == "" {
+		tail = compose.DefaultLogTail
+	}
+	if !compose.ValidLogTail(tail) {
+		return fmt.Errorf("tail must be a non-negative integer or all")
+	}
+	args := []string{"--tail=" + tail}
 	if c.Follow {
 		args = append(args, "--follow")
 	}

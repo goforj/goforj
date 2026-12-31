@@ -154,8 +154,8 @@ func Run() {
 			if inGeneratedApp {
 				apps = conventionalAppHelpApps(inGeneratedApp)
 			}
-			help.FrameworkFormatter(os.Stdout, model)
 			selectedTarget := printTargetHelp(os.Stdout)
+			help.FrameworkFormatter(os.Stdout, model)
 			if inGeneratedApp {
 				printAppUsageHelp(apps)
 				if selectedTarget != "" {
@@ -230,7 +230,7 @@ func initializeParsedEnvironment(args []string, root *cmd.RootCmd, inGeneratedAp
 	}
 	command := firstCLICommand(args)
 	switch command {
-	case "build", "generate", "dev", "run":
+	case "build", "generate", "dev", "run", "up":
 		// These are the natural project entry points that require a usable local environment.
 	default:
 		return nil

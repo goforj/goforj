@@ -12,13 +12,21 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"goforj.dev/command"
 )
 
 // TestDBShellHelp keeps examples on the selected App when invoked through a deployment.
 func TestDBShellHelp(t *testing.T) {
 	for prefix, want := range map[string]string{"": "forj", "forj use qa admin": "forj use qa admin", "admin": "admin"} {
 		t.Setenv("FORJ_COMMAND_PREFIX", prefix)
-		help := (&DBShellCmd{}).Help()
+		app := command.New("app")
+		app.Add(&DBShellCmd{})
+		tree, err := app.Describe()
+		if err != nil || len(tree.Commands) != 1 {
+			t.Fatalf("describe shell command: %v, %v", tree, err)
+		}
+		help := tree.Commands[0].Description
 		if !strings.Contains(help, "\n  "+want+" db --method local --print") || strings.Contains(help, "\n  forj db") != (prefix == "") {
 			t.Errorf("unexpected examples for %q: %s", prefix, help)
 		}

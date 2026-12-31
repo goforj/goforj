@@ -131,6 +131,21 @@ func clearTarget() error {
 	return nil
 }
 
+// SelectionStatus gives help the same offline destination check as the target list.
+// Return the stored name alongside the error so the operator can identify the stale choice.
+func SelectionStatus() (targets.Selection, error) {
+	selected, err := activeTarget("")
+	if err != nil || selected.Name == "" {
+		return selected, err
+	}
+	cfg, err := targets.Load()
+	if err != nil {
+		return selected, err
+	}
+	_, _, err = targetSummary(cfg, selected.Name, selected)
+	return selected, err
+}
+
 // listTargets needs no daemon or production credentials, even for broken bindings.
 func listTargets(w io.Writer) error {
 	bundle, err := portableBinding(nil)

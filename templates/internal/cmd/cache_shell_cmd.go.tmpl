@@ -86,7 +86,7 @@ func (e *cacheShellProcessExit) ExitCode() int {
 func (c *CacheShellCmd) Define(cmd *command.Command) {
 	cmd.Name("cache:shell").Summary("Open a shell for a configured cache store")
 	cmd.Alias("cache")
-	cmd.Description(c.Help())
+	cmd.Description(strings.ReplaceAll(c.Help(), "  forj ", "  "+cmp.Or(strings.TrimSpace(os.Getenv("FORJ_COMMAND_PREFIX")), "forj")+" "))
 	cmd.Arg(&c.RawArgs).Passthrough().Help("Optional cache store name, then arguments passed to the cache client after --")
 	cmd.Flag(&c.Store).Help("Cache store name")
 	cmd.Flag(&c.Method).Help("Connection method").In("auto", "local", "compose").Default("auto")
@@ -100,22 +100,21 @@ func (c *CacheShellCmd) Define(cmd *command.Command) {
 // Preboot marks a command that can run before services are wired.
 func (*CacheShellCmd) Preboot() {}
 
-// Help defines extended CLI help for this command.
+// Help keeps examples readable from source before the App is built. Define scopes them at runtime.
 func (*CacheShellCmd) Help() string {
-	example := "  " + cmp.Or(strings.TrimSpace(os.Getenv("FORJ_COMMAND_PREFIX")), "forj") + " cache"
 	return strings.Join([]string{
 		"Choose a Redis-backed store. Local mode looks for redis-cli where the App runs.",
 		"",
 		"Examples:",
-		example,
-		example + " sessions",
-		example + " --store sessions",
-		example + " --method compose",
-		example + " --method local --print",
-		example + " --exec \"PING\"",
-		example + " sessions --exec \"GET user:1\"",
-		example + " -- PING",
-		example + " sessions -- GET user:1",
+		"  forj cache",
+		"  forj cache sessions",
+		"  forj cache --store sessions",
+		"  forj cache --method compose",
+		"  forj cache --method local --print",
+		"  forj cache --exec \"PING\"",
+		"  forj cache sessions --exec \"GET user:1\"",
+		"  forj cache -- PING",
+		"  forj cache sessions -- GET user:1",
 	}, "\n")
 }
 

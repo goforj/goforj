@@ -41,6 +41,8 @@ func TestLocalRuntimeCommands(t *testing.T) {
 		{[]string{"ps", "-a", "-q", "database", "cache"}, []string{"ps", "--all", "--quiet", "database", "cache"}},
 		{[]string{"logs", "-f", "--tail=20", "--since=1h", "database"}, []string{"logs", "--tail=20", "--follow", "--since=1h", "database"}},
 		{[]string{"logs"}, []string{"logs", "--tail=100"}},
+		{[]string{"logs", "--tail", "all"}, []string{"logs", "--tail=all"}},
+		{[]string{"logs", "--tail", "0"}, []string{"logs", "--tail=0"}},
 		{[]string{"start", "database"}, []string{"start", "database"}},
 		{[]string{"stop"}, []string{"stop"}},
 		{[]string{"restart"}, []string{"restart"}},
@@ -178,9 +180,14 @@ func TestLocalRuntimeValidation(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 	root := RootCmd{}
-	for _, args := range [][]string{{"ps", "--project-name=other"}, {"logs", "--tail=-1"}, {"stop", "--file=other.yml"}} {
+	for _, args := range [][]string{{"ps", "--project-name=other"}, {"stop", "--file=other.yml"}} {
 		if _, err := commandtest.Parse(t.Context(), args, root.CommandList()...); err == nil {
 			t.Errorf("accepted %q", args)
+		}
+	}
+	for _, tail := range []string{"-1", "invalid", "1.5", " 2", "+2"} {
+		if err := (&LogsCmd{Tail: tail}).Run(t.Context()); err == nil {
+			t.Errorf("accepted invalid tail %q", tail)
 		}
 	}
 	if err := (&PSCmd{Format: "invalid"}).Run(t.Context()); err == nil {
