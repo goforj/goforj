@@ -13,7 +13,6 @@ import (
 	"goforj.dev/internal/descriptor"
 	"goforj.dev/internal/envcontract"
 	"goforj.dev/internal/envfile"
-	"goforj.dev/internal/generate"
 	"goforj.dev/project"
 	"goforj.dev/templates"
 	"gopkg.in/yaml.v3"
@@ -145,18 +144,11 @@ func databaseKey(name, key string) string {
 }
 
 // productionDatabaseDriver checks explicit overrides against the same Project
-// inputs used by code generation. Read that inventory at most once per stack.
+// snapshot used to resolve service ownership for this deployment.
 func (s *deploymentStack) productionDatabaseDriver(name, key, value string) (string, error) {
 	driver := project.CanonicalResourceDriver(project.ResourceDatabase, value)
 	if driver != "sqlite" && driver != "postgres" && driver != "mysql" {
 		return "", fmt.Errorf("set %s to sqlite, postgres or mysql in the production settings for App %s", key, name)
-	}
-	if s.dbDrivers == nil {
-		drivers, err := generate.ProjectDatabaseDrivers(s.source)
-		if err != nil {
-			return "", fmt.Errorf("resolve compiled database drivers: %w", err)
-		}
-		s.dbDrivers = drivers
 	}
 	if !slices.Contains(s.dbDrivers, driver) {
 		return "", fmt.Errorf("production database driver %s selected by %s for App %s is not compiled. Add it to DB_SUPPORTED_DRIVERS in the Project and run forj generate --db", driver, key, name)

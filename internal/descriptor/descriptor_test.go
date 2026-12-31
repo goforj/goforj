@@ -147,7 +147,7 @@ func TestDatabaseRequirementsUseGenerationInventory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			requirements, err := ServiceRequirements(root, cfg)
+			inventory, err := ResolveServices(root, cfg)
 			if !tc.valid {
 				if err == nil {
 					t.Fatal("invented an uncompiled database driver")
@@ -157,8 +157,11 @@ func TestDatabaseRequirementsUseGenerationInventory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if !reflect.DeepEqual(inventory.DatabaseDrivers, []string{"postgres", "sqlite"}) {
+				t.Fatalf("deployment received different drivers from generation: %v", inventory.DatabaseDrivers)
+			}
 			found := false
-			for _, requirement := range requirements {
+			for _, requirement := range inventory.Requirements {
 				if requirement.Driver == "postgres" {
 					found = true
 				}
@@ -166,7 +169,7 @@ func TestDatabaseRequirementsUseGenerationInventory(t *testing.T) {
 			if !found {
 				t.Fatal("named connection disappeared from descriptor")
 			}
-			output, err := json.Marshal(requirements)
+			output, err := json.Marshal(inventory)
 			if err != nil || strings.Contains(string(output), "private-secret") {
 				t.Fatal("descriptor exposed connection material")
 			}

@@ -2,10 +2,7 @@
 package descriptor
 
 import (
-	"bytes"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -53,25 +50,44 @@ type ServiceEndpoint struct {
 	Visibility string `json:"visibility"`
 }
 
+// ServiceInventory ties the service topology to the database drivers that
+// generated Apps can actually use, without exposing any configuration values.
+type ServiceInventory struct {
+	Requirements    []ServiceRequirement
+	DatabaseDrivers []string
+}
+
 // ServiceRequirements resolves project-owned dotenv topology without applying it to the process.
 func ServiceRequirements(root string, config *project.Config) ([]ServiceRequirement, error) {
+	inventory, err := ResolveServices(root, config)
+	return inventory.Requirements, err
+}
+
+// ResolveServices keeps all Apps, their migrations and the descriptor on
+// one Project snapshot, even if an editor replaces a dotenv file mid-plan.
+func ResolveServices(root string, config *project.Config) (ServiceInventory, error) {
 	components := project.ProjectComponents(config)
 	plan, err := project.DefaultResourcePlan(components)
 	if err != nil {
-		return nil, fmt.Errorf("default resource plan: %w", err)
+		return ServiceInventory{}, fmt.Errorf("default resource plan: %w", err)
 	}
-	source, err := readEnvironment(root)
+	layers, err := resourceenv.ReadDotenvLayers(root)
 	if err != nil {
-		return nil, err
+		return ServiceInventory{}, err
 	}
+	var inventory ServiceInventory
+	source := layers.Source()
 	// A source-only checkout without either dotenv file still uses the
 	// component defaults. Named drivers come from the generator's inputs.
-	if _, ok := plan.Selection(project.ResourceDatabase); ok && len(source) > 0 {
-		selection, err := generate.ProjectDatabaseSelection(root)
+	if _, ok := plan.Selection(project.ResourceDatabase); ok {
+		selection, err := generate.ProjectDatabaseSelection(root, layers)
 		if err != nil {
-			return nil, fmt.Errorf("resolve compiled database drivers: %w", err)
+			return ServiceInventory{}, fmt.Errorf("resolve compiled database drivers: %w", err)
 		}
-		plan = plan.WithSelection(project.ResourceDatabase, selection)
+		inventory.DatabaseDrivers = selection.Supported
+		if len(source) > 0 {
+			plan = plan.WithSelection(project.ResourceDatabase, selection)
+		}
 	}
 	knownApps := projectlayout.RuntimeApps(root, config)
 	knownAppNames := make([]string, 0, len(knownApps))
@@ -80,33 +96,15 @@ func ServiceRequirements(root string, config *project.Config) ([]ServiceRequirem
 	}
 	consumers, err := resourceenv.ResolveConsumers(source, plan, components, config, knownAppNames...)
 	if err != nil {
-		return nil, fmt.Errorf("resolve effective resource consumers: %w", err)
+		return ServiceInventory{}, fmt.Errorf("resolve effective resource consumers: %w", err)
 	}
 	intent := resourceenv.ResolveServiceIntent(source, project.LocalServiceIntent{})
 	servicePlan, err := project.ResolveServicePlanWithConsumers(plan, components, intent, consumers)
 	if err != nil {
-		return nil, fmt.Errorf("resolve service plan: %w", err)
+		return ServiceInventory{}, fmt.Errorf("resolve service plan: %w", err)
 	}
-	return serviceRequirementProjection(servicePlan, consumers), nil
-}
-
-// readEnvironment reads only project-owned dotenv layers in their documented precedence order.
-func readEnvironment(root string) ([]byte, error) {
-	var source bytes.Buffer
-	for _, name := range []string{".env.example", ".env"} {
-		content, err := os.ReadFile(filepath.Join(root, name))
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", name, err)
-		}
-		source.Write(content)
-		if len(content) == 0 || content[len(content)-1] != '\n' {
-			source.WriteByte('\n')
-		}
-	}
-	return source.Bytes(), nil
+	inventory.Requirements = serviceRequirementProjection(servicePlan, consumers)
+	return inventory, nil
 }
 
 // serviceRequirementProjection converts the internal plan into the stable descriptor contract.

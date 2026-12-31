@@ -132,10 +132,11 @@ func planTargetInputs(source, name string, work *releaseWork, envFile string) (*
 	stack := newDeploymentStack(projectName)
 	stack.source = source
 	stack.work = work
-	requirements, err := descriptor.ServiceRequirements(source, cfg)
+	inventory, err := descriptor.ResolveServices(source, cfg)
 	if err != nil {
 		return nil, err
 	}
+	stack.dbDrivers = inventory.DatabaseDrivers
 	dir := stack.work.directory()
 	var manifest string
 	for _, file := range []string{"compose.yaml", "forj.deploy.yml", ".env.example"} {
@@ -198,7 +199,7 @@ func planTargetInputs(source, name string, work *releaseWork, envFile string) (*
 		plan.apps = append(plan.apps, app.Name)
 		plan.localDefaults[app.Name] = deploymentDefaults(components)
 		stack.addApp(app, components, settings)
-		if err := stack.database(app.Name, components, requirements, settings); err != nil {
+		if err := stack.database(app.Name, components, inventory.Requirements, settings); err != nil {
 			return nil, err
 		}
 	}

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"goforj.dev/internal/resourceenv"
 )
 
 // TestProjectDatabaseDriversMatchesGeneration keeps deployment inventory on the same Project snapshot and ownership rules as emitted source.
@@ -30,17 +32,21 @@ func TestProjectDatabaseDriversMatchesGeneration(t *testing.T) {
 				}
 			}
 			t.Setenv("DB_SUPPORTED_DRIVERS", "mysql,postgres")
-			drivers, err := ProjectDatabaseDrivers(root)
+			layers, err := resourceenv.ReadDotenvLayers(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			selection, err := ProjectDatabaseSelection(root, layers)
+			drivers := selection.Supported
 			if err != nil || !slices.Equal(drivers, strings.Split(tc.want, ",")) {
 				t.Fatalf("inventory = %v, %v; want %s", drivers, err, tc.want)
 			}
-			selection, err := ProjectDatabaseSelection(root)
 			active := map[string]string{"owner precedence": "mysql", "active fallback": "postgres", "local driver": "mysql"}[tc.name]
 			if active == "" {
 				active = "sqlite"
 			}
-			if err != nil || selection.Active != active || !slices.Equal(selection.Supported, drivers) {
-				t.Fatalf("selection does not share the generation inventory: %v", err)
+			if selection.Active != active {
+				t.Fatalf("active driver = %s, want %s", selection.Active, active)
 			}
 			output := filepath.Join(root, DatabaseConnectionsPath)
 			if _, err := os.Stat(output); !os.IsNotExist(err) {
@@ -73,7 +79,7 @@ func TestProjectDatabaseDriversErrors(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".goforj.yml"), []byte("render: [invalid"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ProjectDatabaseDrivers(root); err == nil {
+	if _, err := ProjectDatabaseSelection(root, resourceenv.DotenvLayers{}); err == nil {
 		t.Fatal("accepted an invalid Project")
 	}
 	for _, source := range []string{"DB_DRIVER=sqlite\nDB_SUPPORTED_DRIVERS=unknown\n", "DB_DRIVER=postgres\nDB_SUPPORTED_DRIVERS=mysql\n", "malformed='\n"} {
@@ -83,7 +89,11 @@ func TestProjectDatabaseDriversErrors(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, ".env"), []byte(source), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ProjectDatabaseDrivers(root); err == nil {
+		layers, err := resourceenv.ReadDotenvLayers(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ProjectDatabaseSelection(root, layers); err == nil {
 			t.Fatal("accepted invalid Project driver input")
 		}
 	}

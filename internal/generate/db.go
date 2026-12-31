@@ -13,6 +13,7 @@ import (
 	"goforj.dev/str/v3"
 
 	"goforj.dev/internal/dbscaffold"
+	"goforj.dev/internal/resourceenv"
 	"goforj.dev/project"
 )
 
@@ -73,16 +74,10 @@ func GenerateDBFiles(projectDir string) (int, error) {
 	return generateFromAmbient(projectDir, generateDBFiles)
 }
 
-// ProjectDatabaseDrivers reports the drivers generation will compile from Project-owned inputs without writing files.
-func ProjectDatabaseDrivers(projectDir string) ([]string, error) {
-	selection, err := ProjectDatabaseSelection(projectDir)
-	return selection.Supported, err
-}
-
 // ProjectDatabaseSelection reports the root driver and compiled inventory from
 // exactly the Project-owned snapshot used to emit database accessors.
-func ProjectDatabaseSelection(projectDir string) (project.DriverSelection, error) {
-	input, err := loadProjectGenerationInput(projectDir)
+func ProjectDatabaseSelection(projectDir string, layers resourceenv.DotenvLayers) (project.DriverSelection, error) {
+	input, err := projectGenerationInput(projectDir, layers)
 	if err != nil {
 		return project.DriverSelection{}, err
 	}

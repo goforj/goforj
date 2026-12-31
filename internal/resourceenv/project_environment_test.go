@@ -49,3 +49,46 @@ func TestReadProjectEnvironmentRejectsMalformedOwnerSource(t *testing.T) {
 		t.Fatal("ReadProjectEnvironment() error = nil, want malformed dotenv error")
 	}
 }
+
+// TestDotenvLayersSnapshot ensures an editor save cannot change the driver
+// inventory after the service planner has already read the same inputs.
+func TestDotenvLayersSnapshot(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	example := filepath.Join(root, ".env.example")
+	owner := filepath.Join(root, ".env")
+	if err := os.WriteFile(example, []byte("DB_DRIVER=sqlite"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(owner, []byte("DB_DRIVER=postgres\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := ReadDotenvLayers(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(owner, []byte("DB_DRIVER=mysql\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(snapshot.Source()); got != "DB_DRIVER=sqlite\nDB_DRIVER=postgres\n" {
+		t.Fatalf("source lost file boundaries or changed after capture: %q", got)
+	}
+	if values, err := snapshot.Values(); err != nil || values["DB_DRIVER"] != "postgres" {
+		t.Fatalf("effective driver changed after capture: %v, %v", values, err)
+	}
+	if fresh, err := ReadProjectEnvironment(root); err != nil || fresh["DB_DRIVER"] != "mysql" {
+		t.Fatalf("subsequent read missed the change: %v, %v", fresh, err)
+	}
+}
+
+// TestDotenvLayerReadError keeps missing files optional but unreadable input visible.
+func TestDotenvLayerReadError(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".env"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadProjectEnvironment(root); err == nil {
+		t.Fatal("accepted an unreadable owner file")
+	}
+}
