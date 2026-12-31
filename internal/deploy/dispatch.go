@@ -424,16 +424,18 @@ func (d selectedDeployment) validateOperation(args []string) error {
 			return errors.New("run deploy without service filters or options to migrate the whole deployment")
 		}
 	}
+	policy, _ := operationPolicy(op)
 	for i := 1; i < len(args); i++ {
 		arg := args[i]
 		if !strings.HasPrefix(arg, "-") {
 			continue
 		}
 		flag, value, inline := strings.Cut(arg, "=")
-		if !slices.Contains(operationFlags(op), flag) {
+		option, ok := policy.flag(flag)
+		if !ok {
 			return fmt.Errorf("%s does not support %q", op, flag)
 		}
-		if operationFlagTakesValue(flag) {
+		if option.takesValue {
 			if !inline && i+1 < len(args) {
 				i++
 				value = args[i]

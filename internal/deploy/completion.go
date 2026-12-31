@@ -180,20 +180,22 @@ func (d selectedDeployment) operationCompletions(args []string) []string {
 	if err := d.validateOperation(args); err != nil {
 		return nil
 	}
+	op, _ := operationPolicy(args[0])
 	selected := make(map[string]bool)
 	for i := 1; i < len(args); i++ {
 		name, _, inline := strings.Cut(args[i], "=")
 		selected[name] = true
-		if !inline && operationFlagTakesValue(name) {
-			i++
+		if flag, ok := op.flag(name); ok {
+			selected[flag.name] = true
+			for _, alias := range flag.aliases {
+				selected[alias] = true
+			}
+			if !inline && flag.takesValue {
+				i++
+			}
 		}
 	}
-	for _, pair := range [][2]string{{"-f", "--follow"}, {"-a", "--all"}, {"-q", "--quiet"}} {
-		if selected[pair[0]] || selected[pair[1]] {
-			selected[pair[0]], selected[pair[1]] = true, true
-		}
-	}
-	options := append([]string{"--help"}, operationFlags(args[0])...)
+	options := op.appendFlags([]string{"--help"})
 	switch args[0] {
 	case "logs":
 		options = append(options, d.Migrations...)

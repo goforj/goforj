@@ -14,14 +14,31 @@ import (
 // source selects the checkout workflow. appOwned preserves existing App selectors.
 type deploymentOperation struct {
 	name, summary, usage string
-	flags                []string
+	flags                []serviceFlag
 	mutates              bool
 	source               bool
 	appOwned             bool
 }
 
+// serviceFlag keeps accepted spellings and value arity together for stack operations.
+type serviceFlag struct {
+	name       string
+	aliases    []string
+	takesValue bool
+}
+
+// matches resolves aliases so validation and completion share the accepted spellings.
+func (f serviceFlag) matches(name string) bool {
+	return f.name == name || slices.Contains(f.aliases, name)
+}
+
 // activationFlags keeps deploy and up on the same Compose option allowlist.
-var activationFlags = []string{"--build", "--pull", "--scale", "--wait-timeout"}
+var activationFlags = []serviceFlag{
+	{name: "--build"},
+	{name: "--pull", takesValue: true},
+	{name: "--scale", takesValue: true},
+	{name: "--wait-timeout", takesValue: true},
+}
 
 // deploymentOperations is shared by routing, validation, help and completion.
 // down predates deployment support and keeps its framework ownership after an App selector.
@@ -37,12 +54,20 @@ var deploymentOperations = []deploymentOperation{
 	},
 	{
 		name: "ps", summary: "Show service status and published ports", usage: "[SERVICE...] [--all] [--format json] [--quiet]",
-		flags: []string{"-a", "--all", "--format", "-q", "--quiet"}, appOwned: true,
+		flags: []serviceFlag{
+			{name: "--all", aliases: []string{"-a"}},
+			{name: "--format", takesValue: true},
+			{name: "--quiet", aliases: []string{"-q"}},
+		}, appOwned: true,
 	},
 	{
 		name: "logs", summary: "Read or follow service logs (last " + compose.DefaultLogTail + " lines per service by default)",
 		usage: "[SERVICE...] [--tail N|all] [--since TIME] [-f]",
-		flags: []string{"-f", "--follow", "--tail", "--since"}, appOwned: true,
+		flags: []serviceFlag{
+			{name: "--follow", aliases: []string{"-f"}},
+			{name: "--tail", takesValue: true},
+			{name: "--since", takesValue: true},
+		}, appOwned: true,
 	},
 	{name: "restart", summary: "Restart services", usage: "[SERVICE...]", mutates: true, appOwned: true},
 	{name: "stop", summary: "Stop services and keep their containers", usage: "[SERVICE...]", mutates: true, appOwned: true},
@@ -60,19 +85,23 @@ func operationPolicy(name string) (deploymentOperation, bool) {
 	return deploymentOperation{}, false
 }
 
-// operationFlags keeps completion and validation on the same per-command allowlist.
-func operationFlags(name string) []string {
-	op, _ := operationPolicy(name)
-	return op.flags
+// appendFlags preserves spelling order while extending the caller's completion list.
+func (op deploymentOperation) appendFlags(names []string) []string {
+	for _, flag := range op.flags {
+		names = append(names, flag.aliases...)
+		names = append(names, flag.name)
+	}
+	return names
 }
 
-// operationFlagTakesValue keeps option values out of the service names seen by completion.
-func operationFlagTakesValue(flag string) bool {
-	switch flag {
-	case "--pull", "--scale", "--wait-timeout", "--tail", "--since", "--format":
-		return true
+// flag resolves only this operation's accepted options, keeping aliases and arity together.
+func (op deploymentOperation) flag(name string) (serviceFlag, bool) {
+	for _, flag := range op.flags {
+		if flag.matches(name) {
+			return flag, true
+		}
 	}
-	return false
+	return serviceFlag{}, false
 }
 
 // isDeploymentOperation reserves only stack commands, leaving other names available to Apps.

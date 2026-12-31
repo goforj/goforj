@@ -673,13 +673,15 @@ func TestDeploymentOperationPolicyOptions(t *testing.T) {
 		{"restart", nil}, {"stop", nil}, {"start", nil}, {"down", nil}, {"about", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := operationFlags(tc.name); !slices.Equal(got, tc.flags) {
+			policy, _ := operationPolicy(tc.name)
+			if got := policy.appendFlags(nil); !slices.Equal(got, tc.flags) {
 				t.Fatalf("options = %q, want %q", got, tc.flags)
 			}
 			d := selectedDeployment{}
 			for _, flag := range tc.flags {
 				args := []string{tc.name, flag}
-				if operationFlagTakesValue(flag) {
+				option, _ := policy.flag(flag)
+				if option.takesValue {
 					args = append(args, "1")
 				}
 				if err := d.validateOperation(args); err != nil {
