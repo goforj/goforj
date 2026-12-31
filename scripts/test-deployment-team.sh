@@ -161,6 +161,7 @@ expect_body() {
   test -n "$id"
   if [[ $name == "$shop" ]]; then
     docker exec "$id" sh -c 'test "$FORJ_TEAM_MARKER" = host-only'
+    test "$(docker inspect --format '{{.Config.StopTimeout}}' "$id")" = 365
   fi
   body=$(docker exec "$id" wget -T 5 -qO- http://127.0.0.1:3000/api/v1/hello)
   if [[ $body != "$expected" ]]; then
@@ -195,8 +196,15 @@ clone "$shop" "$work/a-shop"
 clone "$ledger" "$work/a-ledger"
 echo 'Developer A: deploy two independent Projects to the same host.'
 mkdir -p "$work/a-shop/deploy/production"
-printf 'services:\n  app:\n    env_file: ./operator.env\n' >"$work/a-shop/deploy/production/compose.override.yaml"
-printf 'FORJ_TEAM_MARKER=host-only\nAPP_NAME="Team Shop"\n' >"$work/a-shop/deploy/production/operator.env"
+cat >"$work/a-shop/deploy/production/compose.override.yaml" <<'YAML'
+services:
+  app:
+    env_file: ./operator.env
+    stop_grace_period: ${TEAM_GRACE:-365s}
+YAML
+# A teammate's shell must never change the saved stop policy.
+export TEAM_GRACE=1s
+printf 'FORJ_TEAM_MARKER=host-only\nAPP_NAME="Team Shop"\nAPP_SHUTDOWN_TIMEOUT=180s\n' >"$work/a-shop/deploy/production/operator.env"
 (
   cd "$work/a-shop"
   before=$(git status --porcelain --untracked-files=all)

@@ -185,7 +185,10 @@ func (r deploymentRelease) rollbackStack() *deploymentStack {
 
 // rollback resumes a verified switch before changing descriptors or building another temporary App.
 func (h deploymentHistory) rollback(ctx context.Context, host string, args []string, pending rollbackSwitch, commit func(context.Context) error) error {
-	ctx, cancel := context.WithTimeout(ctx, h.Active.recoveryTimeout())
+	ctx, cancel, err := h.Active.recoveryContext(ctx, args)
+	if err != nil {
+		return err
+	}
 	defer cancel()
 	stack := h.Previous.rollbackStack()
 	if stack != nil {
