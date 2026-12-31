@@ -437,26 +437,33 @@ IFS= read -r barrier`
 			script = strings.ReplaceAll(abandonedUploadCleanupScript+script, "/state", filepath.ToSlash(dir))
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			input, writer := io.Pipe()
-			defer input.Close()
-			defer writer.Close()
 			ready := make(chan struct{})
 			cmd := exec.CommandContext(ctx, shell, "-eu", "-c", script, "test", strings.Repeat("b", 64), "100")
-			cmd.Stdin = io.MultiReader(strings.NewReader("100 "+strings.Repeat("b", 64)+"\n"), input)
+			// Keep the barrier blocked until the shell dies. EOF would run its
+			// cleanup trap, as would sending the state header to a blob writer.
+			input, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
 			cmd.Stdout = signalWriter{ready: ready}
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
+			}
+			if upload.name == "state" {
+				if _, err := fmt.Fprintln(input, "100", strings.Repeat("b", 64)); err != nil {
+					cancel()
+					_ = cmd.Wait()
+					t.Fatal(err)
+				}
 			}
 			select {
 			case <-ready:
 			case <-time.After(5 * time.Second):
 				cancel()
-				writer.Close()
 				_ = cmd.Wait()
 				t.Fatal("upload did not reach interruption barrier")
 			}
 			cancel()
-			writer.Close()
 			if err := cmd.Wait(); err == nil {
 				t.Fatal("interrupted writer succeeded")
 			}
