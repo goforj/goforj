@@ -304,6 +304,11 @@ func TestDeploymentWorkflowGitLocation(t *testing.T) {
 				if err := cmd.Run(t.Context()); err != nil {
 					t.Fatal(err)
 				}
+				generated, _, err := deploymentWorkflowLocation(t.Context(), "production")
+				if err != nil {
+					t.Fatal(err)
+				}
+				workflowPath = generated
 				data, err := os.ReadFile(workflowPath)
 				if err != nil {
 					t.Fatal(err)

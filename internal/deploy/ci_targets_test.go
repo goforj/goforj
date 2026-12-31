@@ -93,7 +93,10 @@ func TestDeploymentWorkflowExistingTarget(t *testing.T) {
 						t.Fatal(err)
 					}
 					err = cmd.Run(t.Context())
-					generated := filepath.Join(root, ".github/workflows/forj-deploy-staging.yml")
+					generated, _, locationErr := deploymentWorkflowLocation(t.Context(), "staging")
+					if locationErr != nil {
+						t.Fatal(locationErr)
+					}
 					_, statErr := os.Stat(generated)
 					if sameProject {
 						if err == nil || !strings.Contains(err.Error(), filename+" already exists") || !strings.Contains(err.Error(), filename+".backup") || !os.IsNotExist(statErr) {

@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -38,6 +39,7 @@ The build workflow in .github/workflows must accept pushes to the selected branc
 
 Review and commit .github/workflows/forj-deploy.yml for production, or
 .github/workflows/forj-deploy-<target>.yml for a named target.
+Nested Projects qualify filenames and concurrency with their repository location.
 Use a trusted self-hosted runner labeled forj-deploy and commit deploy.yaml with
 the selected destination. The target defaults to the active selection, the only
 shared target, or production for a new Project. Pass --target to choose explicitly.
@@ -148,6 +150,18 @@ func deploymentWorkflowTargetPath(target string) string {
 	return ".github/workflows/forj-deploy-" + target + ".yml"
 }
 
+// deploymentWorkflowProjectKey maps common paths such as services/shop to
+// services.shop. A digest avoids collisions when a path needs escaping or
+// shortening, including on case-insensitive filesystems and Actions queues.
+func deploymentWorkflowProjectKey(project string) string {
+	project = filepath.ToSlash(filepath.Clean(project))
+	if len(project) <= 80 && strings.Trim(project, "abcdefghijklmnopqrstuvwxyz0123456789-_/") == "" {
+		return strings.ReplaceAll(project, "/", ".")
+	}
+	digest := sha256.Sum256([]byte(project))
+	return fmt.Sprintf("project+%x", digest[:8])
+}
+
 // deploymentWorkflowLocation keeps Actions files at the Git worktree root and deployment in the Project.
 func deploymentWorkflowLocation(ctx context.Context, target string) (string, string, error) {
 	workflow := filepath.FromSlash(deploymentWorkflowTargetPath(target))
@@ -160,6 +174,10 @@ func deploymentWorkflowLocation(ctx context.Context, target string) (string, str
 	if !filepath.IsLocal(project) || strings.ContainsAny(project, "$`\r\n") {
 		return "", "", errors.New("Project path must be inside the Git worktree and contain no Actions expressions or shell substitutions")
 	}
+	if target == "" {
+		target = "production"
+	}
+	workflow = filepath.FromSlash(".github/workflows/forj-deploy." + deploymentWorkflowProjectKey(project) + "." + target + ".yml")
 	path, err := filepath.Rel(filepath.FromSlash(project), workflow)
 	return path, project, err
 }
@@ -377,10 +395,16 @@ func (c *CICmd) workflow(project string) ([]byte, error) {
 	if project != "" {
 		deploy["working-directory"] = project
 	}
+	name := "Deploy " + target
+	group := "forj-" + target
+	if project != "" {
+		name += " (" + project + ")"
+		group = "forj-" + deploymentWorkflowProjectKey(project) + "." + target
+	}
 	job := map[string]any{
 		"environment": target,
 		"runs-on":     []string{"self-hosted", "forj-deploy"},
-		"concurrency": map[string]any{"group": "forj-" + target, "queue": "max", "cancel-in-progress": false},
+		"concurrency": map[string]any{"group": group, "queue": "max", "cancel-in-progress": false},
 		"steps": []any{
 			map[string]any{"uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "with": map[string]any{"ref": checkout, "persist-credentials": false}},
 			deploy,
@@ -390,7 +414,7 @@ func (c *CICmd) workflow(project string) ([]byte, error) {
 		job["if"] = condition
 	}
 	return yaml.Marshal(map[string]any{
-		"name": "Deploy " + target, "on": trigger, "permissions": map[string]string{"contents": "read"},
+		"name": name, "on": trigger, "permissions": map[string]string{"contents": "read"},
 		"jobs": map[string]any{"deploy": job},
 	})
 }
