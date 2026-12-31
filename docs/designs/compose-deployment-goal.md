@@ -61,8 +61,11 @@ On the Linux amd64 SSH node, a later run confirmed that `--host` can start a new
 | Destination and command scope | `1495a309`, `88bdbd5a`, `f0ef68b4`, `d66dfd12`, `e5bf203b`, `7968fcca` | [Checkout tests](../../internal/deploy/targets/selection_test.go) replace a clone at the same path. [Command tests](../../internal/deploy/help_test.go) check App names that overlap with stack commands, completion and executable migration instructions. |
 | One set of database settings | `fa8d40d4`, `2269b002`, `8f02fb10` | [Connection tests](../../internal/deploy/database_effective_test.go) cover default, named and App-specific DSNs. [Descriptor tests](../../internal/descriptor/descriptor_test.go) check that interpolation and the compiled driver list agree with generation. |
 | Interrupted writes | `3fa0057b`, `63736efe`, `311c49ce`, `fb16be99` | [Transport tests](../../internal/deploy/interrupted_results_test.go) simulate a lost response. [Outcome tests](../../internal/deploy/outcome_test.go) and [delivery tests](../../internal/deploy/queue_test.go) check when to retain the lock and webhook claim. |
-| Build inputs | `8a7c5b70`, `debca8b7`, `cc2c2df6` | [Permission tests](../../internal/deploy/override_files_permissions_test.go) preserve access for non-root images. [Revision tests](../../internal/deploy/revision_test.go) and [listener tests](../../internal/deploy/hook_test.go) check nested and sibling dependencies in a shared Git repository. |
+| Build inputs | `8a7c5b70`, `debca8b7`, `cc2c2df6`, `11bc86be` | [Permission tests](../../internal/deploy/override_files_permissions_test.go) preserve access for non-root images. [Revision tests](../../internal/deploy/revision_test.go) compile a nested Project offline against a sibling module. [Listener tests](../../internal/deploy/hook_test.go) cover updates to pinned dependencies. |
 | Recovery from a failed first deployment | `c14952d0`, `9b6e04b1` | [Run the SQLite exercise](../../scripts/test-compose-deployment.sh) with `--sqlite`. Delete the failed checkout, export the pending settings in a fresh clone and retry with the same generated secrets. An active release with a pending change blocks export. |
+| Database defaults | `6b092ff8`, `c56cd308` | [Driver tests](../../internal/deploy/database_selection_test.go) compare the preview to generated Go source with no dotenv files, a root driver, separate App components and an explicit driver list. |
+| Recovery before a build | `5dcdc802` | [Recovery tests](../../internal/deploy/pending_reconcile_test.go) finish saving a verified release with unbuildable local source, refuse competing writers and check the host again after a build. |
+| Status and runtime preparation | `8ea61887` | [Release tests](../../internal/deploy/release_record_test.go) check that reusing parsed Compose data leaves the stored record and other commands unchanged. [Inspection tests](../../internal/deploy/inspection_cost_test.go) bound Docker calls and measure local work. |
 | Starter guidance | `b67e6191`, `897684bb`, [docs `bee9dc0`](https://github.com/goforj/docs/commit/bee9dc0) | [Generated README tests](../../internal/forj/project_renderer_test.go) distinguish the runtime selection from the default deployment target. |
 
 ## Lab observations
@@ -181,8 +184,16 @@ The temporary directory holds the CLI, wrappers and symlinks to the SSH profiles
 The [inspection benchmark](../../internal/deploy/inspection_cost_test.go) measures command preparation on the client. It excludes Docker and SSH. Run the accompanying call-count test to detect additional remote work.
 
 ```sh
-go test ./internal/deploy -run '^TestSelectedInspectionBudget$' -bench '^BenchmarkInspectionCommand$' -benchmem
+go test ./internal/deploy -run '^TestSelectedInspectionBudget$' \
+  -bench '^Benchmark(ReleaseInspection|InspectionCommand)$' -benchmem -cpu=1 -count=6 -benchtime=400ms
 ```
+
+`BenchmarkReleaseInspection` uses the same saved release for each operation. The table shows medians of six runs on an Apple M4 Max with Go 1.27.0 on macOS arm64. We ran the benchmark from `8ea61887` against both revisions, alternating which revision ran first. Each command parses its own copy of the saved Compose file once.
+
+| Client work | Time before (`5dcdc802`) | Time after (`8ea61887`) | Allocations before | Allocations after |
+| --- | ---: | ---: | ---: | ---: |
+| Prepare status | 49.2 µs | 36.8 µs | 550 | 413 |
+| Prepare a runtime command | 49.2 µs | 36.7 µs | 543 | 417 |
 
 ## Review findings resolved
 

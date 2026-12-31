@@ -153,6 +153,8 @@ Check service state and health, live release identity, route status, and rollbac
 
 In JSON, `current` identifies the last completed release. A healthy App may still serve that release after a failed update. Check `pending.operation`, `pending.release` and `pending.recovery` whenever `pending` is present. An unfinished first deploy returns JSON with `live_state: "unfinished"`, an empty current ID and no service observations, then exits unsuccessfully. Use `forj use production ps -a` and `forj use production logs --tail 30` before retrying.
 
+If the connection dropped after a release started serving, `forj deploy` checks the services and any HTTPS route before building. When it can verify the pending release, it saves that release to history and exits with a nonzero status. Check `forj deploy:status`. Run `forj deploy` again only if you still want to ship the current checkout.
+
 If status shows a different live release or a mix of builds, run `forj use production ps -a`. Wait for any active deployment to finish. Compare the live and recorded release IDs and check who owns the containers and the `forj-deploy-state-<compose-project>` volume. GoForj refuses to replace a release it cannot identify. If only services are missing and the remaining builds match, follow the `up` command in status.
 
 A healthy container can run the wrong executable if someone moves its Docker image tag. GoForj checks the generated image against the saved build. If status reports `unverified` and suggests `up`, run the suggested command and check status again. The live release ID should match the saved release. An override that supplies its own Dockerfile controls that image's contents.
@@ -185,6 +187,8 @@ If the **first deploy** failed after saving settings on the host, `deploy:settin
 `APP_NAME` sets the display name. For an App named `admin`, set `ADMIN_APP_NAME` to give it a different name. You still run `forj admin about`.
 
 Set `APP_SHUTDOWN_TIMEOUT` in the production settings before deploying. The default gives the App 30 seconds to drain work and 30 seconds to clean up resources. GoForj adds five seconds for the process to exit, so Docker waits up to 65 seconds. For example, `ADMIN_APP_SHUTDOWN_TIMEOUT=45s` gives `admin` up to 95 seconds. If a Compose override changes the timeout, set its `stop_grace_period` too. Rollback uses the saved policy.
+
+When you omit `DB_SUPPORTED_DRIVERS`, GoForj infers each App's driver from its settings and components. Setting `DB_DRIVER` for the default App still lets a `reports` App use its own PostgreSQL component. Before deployment, GoForj checks that the generated App and its migration support the production driver.
 
 To use a different database in production, set `DB_DRIVER` to `sqlite`, `postgres` or `mysql` in the production settings. The App and its migration use the same driver. For example, to develop with SQLite and deploy with PostgreSQL, include `postgres` in the Project's `DB_SUPPORTED_DRIVERS`, run `forj generate --db` and set `DB_DRIVER=postgres` in the production file. For `--revision` builds, commit the supported driver list in `.env.example`. GoForj checks the drivers available in that revision. Switching drivers does not transfer data.
 
