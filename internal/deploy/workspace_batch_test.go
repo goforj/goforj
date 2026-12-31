@@ -40,7 +40,7 @@ esac
 		t.Fatal(err)
 	}
 	defer work.close()
-	release := deploymentRelease{Project: "test", Apps: []string{"app", "worker"}, work: work, Manifest: "services:\n"}
+	release := deploymentRelease{Project: "test", Apps: []string{"app", "worker"}, releaseContext: releaseContext{work: work}, Manifest: "services:\n"}
 	for i, app := range release.Apps {
 		name := "image-" + strings.Repeat(string(rune('a'+i)), 64)
 		path := filepath.Join(work.dir, name)
@@ -113,7 +113,7 @@ esac
 			defer work.close()
 			binary := []byte("shared executable\x00\n")
 			digest := fmt.Sprintf("%x", sha256.Sum256(binary))
-			release := deploymentRelease{Project: "test", Apps: []string{"app", "worker"}, work: work, Manifest: "services:\n"}
+			release := deploymentRelease{Project: "test", Apps: []string{"app", "worker"}, releaseContext: releaseContext{work: work}, Manifest: "services:\n"}
 			for _, app := range release.Apps {
 				recipe := fmt.Sprintf("FROM scratch\n# %s\n", app)
 				name := fmt.Sprintf("image-%x", sha256.Sum256(append([]byte(recipe), binary...)))

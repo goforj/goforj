@@ -41,7 +41,8 @@ func (m releaseManifest) imageName(project, service string) string {
 
 // bindImages derives verification and cleanup data from the saved manifest.
 // Keeping it out of the serialized record preserves release IDs and rollback history.
-func (r *deploymentRelease) bindImages(manifest releaseManifest, stored map[string]artifact, proofs map[string]string) error {
+func (c *releaseContext) bindImages(r deploymentRelease, stored map[string]artifact, proofs map[string]string) error {
+	manifest := c.view.manifest
 	services := r.runtimeServices()
 	names, err := manifest.buildNames(services)
 	if err != nil {
@@ -56,20 +57,19 @@ func (r *deploymentRelease) bindImages(manifest releaseManifest, stored map[stri
 			return fmt.Errorf("missing saved build reference for %s", name)
 		}
 	}
-	r.imageTags = nil
 	for _, name := range services {
 		service := manifest.Services[name]
-		if !r.overrides[name].image && service.Image == releaseImageName(r.Project, name, service.Build) {
-			r.imageTags = append(r.imageTags, service.Image)
+		if !c.overrides[name].image && service.Image == releaseImageName(r.Project, name, service.Build) {
+			c.imageTags = append(c.imageTags, service.Image)
 		}
-		if r.overrides[name].build {
+		if c.overrides[name].build {
 			continue
 		}
 		if label := stored[strings.TrimPrefix(service.Build, "./")].imageLabel(); label != "" {
 			proofs[service.Labels[deploymentBuildLabel]] = label
 		}
 	}
-	r.artifactLabels = proofs
+	c.artifactLabels = proofs
 	return nil
 }
 

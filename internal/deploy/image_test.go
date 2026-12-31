@@ -154,7 +154,7 @@ func TestRetireImages(t *testing.T) {
 	h := fakeHost(t, `"image rm") echo "$*" >>changes;;`)
 	h.record.History.Active.imageTags = []string{"active"}
 	h.record.History.Previous.imageTags = []string{"previous"}
-	h.record.Pending = &pendingRelease{Release: deploymentRelease{imageTags: []string{"pending"}}}
+	h.record.Pending = &pendingRelease{Release: deploymentRelease{releaseContext: releaseContext{imageTags: []string{"pending"}}}}
 	kept := []string{"active", "previous", "pending"}
 	h.retireImages(t.Context(), kept)
 	h.retireImages(t.Context(), append(kept, "unused"))
@@ -215,7 +215,8 @@ esac;;`)
 				d.savedManifest = deploymentHeader + "services: {app: {environment: {DB_DRIVER: sqlite}}}"
 			}
 			saved := artifact{Dockerfile: recipe, Binary: fmt.Sprintf("%x", sha256.Sum256([]byte("app")))}
-			r := deploymentRelease{Manifest: manifest, Apps: []string{"app", "jobs"}, work: &releaseWork{dir: t.TempDir(), store: h.store, artifacts: map[string]artifact{app: saved, jobs: saved}}}
+			r := deploymentRelease{Manifest: manifest, Apps: []string{"app", "jobs"}}
+			r.work = &releaseWork{dir: t.TempDir(), store: h.store, artifacts: map[string]artifact{app: saved, jobs: saved}}
 			if tc.name == "conflicting override" {
 				r.work.artifacts[jobs] = artifact{Dockerfile: imageRecipe(base, "other")}
 			}

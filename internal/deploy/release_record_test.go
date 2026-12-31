@@ -163,6 +163,53 @@ func TestHostRecordDependencies(t *testing.T) {
 	}
 }
 
+// TestReleaseContextPublication keeps a bad pending release from partially
+// replacing the evidence used to inspect the current and previous builds.
+func TestReleaseContextPublication(t *testing.T) {
+	record := fixtureHTTPRecord()
+	record.Target = "stage-east"
+	record.History.Previous = record.History.Active
+	record.Pending = &pendingRelease{
+		Release: record.History.Active, Environment: []byte("KEY=next"),
+		Override: []byte("services: {app: {image: example:next}}"),
+	}
+	d := destination{project: record.Project, name: record.Target, module: record.Module}
+	releases := []*deploymentRelease{&record.History.Active, &record.History.Previous, &record.Pending.Release}
+	work := &releaseWork{dir: "private-workspace"}
+	for _, r := range releases {
+		r.releaseContext = releaseContext{target: "old", work: work, imageTags: []string{"stale"}}
+	}
+	record.Pending.Release.Binding = "invalid"
+	if err := record.validate(d, record.Daemon); err == nil {
+		t.Fatal("accepted an invalid pending binding")
+	}
+	for _, r := range releases {
+		if r.target != "old" || r.view != nil || r.artifactLabels != nil || r.overrides != nil {
+			t.Fatal("published a partially validated context")
+		}
+	}
+	record.Pending.Release.Binding = record.History.Active.Binding
+	before, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := record.validate(d, record.Daemon); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range releases {
+		if r.target != d.name || r.view == nil || r.work != work || len(r.imageTags) != 0 || r.artifactLabels == nil {
+			t.Fatal("release inherited stale evidence or lost its target or workspace")
+		}
+		if r.overrides["app"].image != (r == &record.Pending.Release) {
+			t.Fatal("pending image override crossed the release boundary")
+		}
+	}
+	after, err := json.Marshal(record)
+	if err != nil || !bytes.Equal(before, after) || bytes.Contains(after, []byte("private-workspace")) {
+		t.Fatalf("command state escaped into the saved record: %v", err)
+	}
+}
+
 // TestReleaseViewIsolation verifies that status and mutation commands can
 // share parsed files without changing saved state or each other's inputs.
 func TestReleaseViewIsolation(t *testing.T) {

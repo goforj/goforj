@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"time"
 
 	"goforj.dev/internal/compose"
@@ -103,8 +101,6 @@ func loadHost(ctx context.Context, d destination, engine deploymentEngine) (*hos
 	if err := h.record.validate(d, engine.id); err != nil {
 		return nil, err
 	}
-	h.record.History.Active.target = d.name
-	h.record.History.Previous.target = d.name
 	return h, nil
 }
 
@@ -133,50 +129,37 @@ func (s *hostRecord) validate(d destination, daemon string) error {
 	if err != nil {
 		return fmt.Errorf("invalid saved Compose override: %w", err)
 	}
-	s.History.Active.overrides = overrides
-	s.History.Previous.overrides = overrides
-	releases := []*deploymentRelease{&s.History.Active, &s.History.Previous}
-	if s.Pending != nil {
-		if s.Pending.WithdrawPorts && (s.Pending.Rollback || s.Pending.Release.Publish != "") {
-			return errors.New("invalid request to withdraw ports from a pending release")
-		}
-		if s.Pending.Release.Project == "" || len(s.Pending.Environment) == 0 {
-			return errors.New("invalid pending release on Docker host")
-		}
-		s.Pending.Release.overrides, err = s.Pending.Files.references(nil, s.Pending.Override, false)
-		if err != nil {
-			return fmt.Errorf("invalid pending Compose override: %w", err)
-		}
-		releases = append(releases, &s.Pending.Release)
-	}
 	if s.History.Active.Project != "" && len(s.Environment) == 0 {
 		return errors.New("missing production settings on the deployment host")
 	}
-	// A partially switched host can have services from any saved release.
 	proofs := make(map[string]string)
-	for _, r := range releases {
-		if r.Project == "" {
-			continue
-		}
-		if r.Project != project || r.Daemon != daemon || !validDockerID(r.ID) || !strings.HasPrefix(r.Manifest, deploymentHeader) || !strings.HasPrefix(r.Binding, deploymentHeader) {
-			return fmt.Errorf("invalid saved release for %s", project)
-		}
-		b, err := compose.ParseBinding([]byte(r.Binding))
-		if err != nil || b.Project != project || b.Host != "" || b.EnvFile != ".env" || !slices.Equal(b.Files, []string{"compose.yaml"}) && !slices.Equal(b.Files, []string{"compose.yaml", "compose.override.yaml"}) {
-			return fmt.Errorf("invalid saved Compose binding for %s", project)
-		}
-		if err := (composeDeployment{Binding: b}).validate(); err != nil {
-			return err
-		}
-		manifest, err := r.parsedManifest()
-		if err != nil {
-			return fmt.Errorf("read saved build references: %w", err)
-		}
-		if err := r.bindImages(manifest, s.Artifacts, proofs); err != nil {
-			return err
-		}
-		r.view = &releaseView{manifestText: r.Manifest, bindingText: r.Binding, manifest: manifest, binding: b}
+	active, err := s.bindRelease(s.History.Active, overrides, proofs)
+	if err != nil {
+		return err
 	}
+	previous, err := s.bindRelease(s.History.Previous, overrides, proofs)
+	if err != nil {
+		return err
+	}
+	if p := s.Pending; p != nil {
+		if p.WithdrawPorts && (p.Rollback || p.Release.Publish != "") {
+			return errors.New("invalid request to withdraw ports from a pending release")
+		}
+		if p.Release.Project == "" || len(p.Environment) == 0 {
+			return errors.New("invalid pending release on Docker host")
+		}
+		pendingOverrides, err := p.Files.references(nil, p.Override, false)
+		if err != nil {
+			return fmt.Errorf("invalid pending Compose override: %w", err)
+		}
+		pending, err := s.bindRelease(p.Release, pendingOverrides, proofs)
+		if err != nil {
+			return err
+		}
+		p.Release.releaseContext = pending
+	}
+	s.History.Active.releaseContext = active
+	s.History.Previous.releaseContext = previous
 	return nil
 }
 

@@ -78,7 +78,7 @@ esac`
 func TestHostReleaseChecksLiveServices(t *testing.T) {
 	build := strings.Repeat("a", 64)
 	other := strings.Repeat("b", 64)
-	r := deploymentRelease{Project: "shop-production", target: "production", ID: buildSetID(map[string]string{"app": build}), Apps: []string{"app"},
+	r := deploymentRelease{Project: "shop-production", releaseContext: releaseContext{target: "production"}, ID: buildSetID(map[string]string{"app": build}), Apps: []string{"app"},
 		Manifest: "services: {app: {labels: {dev.goforj.build: " + build + "}}}"}
 	for _, tc := range []struct {
 		name     string

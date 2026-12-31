@@ -17,14 +17,21 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// deploymentRelease stores generated descriptors only. The host record holds private settings separately.
-type deploymentRelease struct {
+// releaseContext holds one command's workspace and the evidence derived from
+// the verified Docker host. It never crosses the host record boundary.
+type releaseContext struct {
 	view           *releaseView
 	work           *releaseWork
 	artifactLabels map[string]string // Saved build label to expected image artifact.
 	imageTags      []string          // Only private references generated for this release may be retired.
 	overrides      map[string]imageOverride
 	target         string // Bound at load time so even checks without a workspace can suggest safe commands.
+}
+
+// deploymentRelease stores the generated descriptors. The host record keeps
+// credentials separately, and every command reconstructs its own context.
+type deploymentRelease struct {
+	releaseContext `json:"-"`
 	ID             string `json:",omitempty"`
 	Generation     string `json:",omitempty"`
 	Publish        string `json:",omitempty"`
@@ -41,6 +48,7 @@ type deploymentRelease struct {
 	Migrates       bool
 }
 
+// deploymentHistory retains the last distinct release for rollback.
 type deploymentHistory struct {
 	Active   deploymentRelease
 	Previous deploymentRelease
@@ -64,6 +72,37 @@ type releaseView struct {
 	bindingText  string
 	manifest     releaseManifest
 	binding      compose.Binding
+}
+
+// bindRelease verifies one saved release without attaching partially checked
+// inputs to its history. During a handoff, services from any verified release
+// can be running, so they share the same set of expected image labels.
+func (s *hostRecord) bindRelease(r deploymentRelease, overrides map[string]imageOverride, proofs map[string]string) (releaseContext, error) {
+	bound := releaseContext{target: s.Target, work: r.work, overrides: overrides}
+	if r.Project == "" {
+		return bound, nil
+	}
+	if r.Project != s.Project || r.Daemon != s.Daemon || !validDockerID(r.ID) ||
+		!strings.HasPrefix(r.Manifest, deploymentHeader) || !strings.HasPrefix(r.Binding, deploymentHeader) {
+		return releaseContext{}, fmt.Errorf("invalid saved release for %s", s.Project)
+	}
+	b, err := r.parsedBinding()
+	if err != nil || b.Project != s.Project || b.Host != "" || b.EnvFile != ".env" ||
+		!slices.Equal(b.Files, []string{"compose.yaml"}) && !slices.Equal(b.Files, []string{"compose.yaml", "compose.override.yaml"}) {
+		return releaseContext{}, fmt.Errorf("invalid saved Compose binding for %s", s.Project)
+	}
+	if err := (composeDeployment{Binding: b}).validate(); err != nil {
+		return releaseContext{}, err
+	}
+	manifest, err := r.parsedManifest()
+	if err != nil {
+		return releaseContext{}, fmt.Errorf("read saved build references: %w", err)
+	}
+	bound.view = &releaseView{manifestText: r.Manifest, bindingText: r.Binding, manifest: manifest, binding: b}
+	if err := bound.bindImages(r, s.Artifacts, proofs); err != nil {
+		return releaseContext{}, err
+	}
+	return bound, nil
 }
 
 // parsedManifest shares read-only service definitions across status, routing
@@ -140,7 +179,11 @@ func (r deploymentRelease) checkInputs() error {
 
 // release captures exactly the generated inputs that will be handed to Compose.
 func (s deploymentStack) release(daemon string) (deploymentRelease, error) {
-	r := deploymentRelease{work: s.work, target: s.work.targetName(), ID: s.releaseID, Generation: s.generation, Daemon: daemon, Project: s.Name, Domain: s.Domain, Ingress: s.Ingress, Publish: s.Listeners.spec()}
+	r := deploymentRelease{
+		releaseContext: releaseContext{work: s.work, target: s.work.targetName()},
+		ID:             s.releaseID, Generation: s.generation, Daemon: daemon, Project: s.Name,
+		Domain: s.Domain, Ingress: s.Ingress, Publish: s.Listeners.spec(),
+	}
 	for name := range s.Apps {
 		r.Apps = append(r.Apps, name)
 	}
