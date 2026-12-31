@@ -2,7 +2,9 @@ package deploy
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,7 +48,7 @@ func TestManagedActivation(t *testing.T) {
 			if host != "" {
 				selector = "--host ssh://" + host
 			}
-			want := selector + " compose --project-name shop-production --env-file " + filepath.Join(h.work.dir, ".env") + " --project-directory " + h.work.dir + " --file - up --detach --wait"
+			want := selector + " compose --project-name shop-production --env-file " + filepath.Join(h.work.dir, ".env") + " --project-directory " + h.work.dir + " --file - up --detach --wait --no-build"
 			calls, err := os.ReadFile("docker.log")
 			if err != nil || !strings.Contains(string(calls), want) || strings.Contains(string(calls), "volume create") {
 				t.Fatalf("managed activation changed destination or acquired another lock: %v, %s", err, calls)
@@ -69,6 +71,74 @@ func TestManagedActivation(t *testing.T) {
 			r.Binding = "malformed: ["
 			if err := run(ctx, r, "deploy"); err == nil || errors.Is(err, errComposeExitUnconfirmed) {
 				t.Fatalf("unexpected invalid binding error: %v", err)
+			}
+		})
+	}
+}
+
+// TestRepeatActivation models builders that assign a new manifest ID on
+// every build. Verified images must survive a fresh deploy, while a database
+// still receives a new migration container and an independent exit check.
+func TestRepeatActivation(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		migrate, override, legacy bool
+	}{
+		{name: "verified"},
+		{name: "migration", migrate: true},
+		{name: "operator override", override: true},
+		{name: "legacy recipe", legacy: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := fakeHost(t, `"image inspect") echo "$IMAGE $LABEL" ;;
+"compose --project-name")
+case "$*" in
+ *" config --services") printf 'app\nmigrate_app\n';;
+ *" up --detach --no-build --force-recreate migrate_app") echo migration >> steps;;
+ *" ps --all --quiet migrate_app") echo migration-id;;
+ *" up --detach --wait --no-build"*) echo reuse >> steps;;
+ *" up --detach --wait --build") echo build >> steps;;
+ *) exit 99;;
+esac;;
+"wait migration-id") echo confirmed >> steps; echo 0;;`)
+			if err := h.workingFiles(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = h.work.close() })
+			r := h.record.History.Active
+			digest := fmt.Sprintf("%x", sha256.Sum256([]byte("app")))
+			recipe := imageRecipe("FROM scratch\n", digest)
+			if tc.legacy {
+				recipe = "FROM scratch\n"
+			}
+			saved := artifact{Binary: digest, Dockerfile: recipe}
+			name := fmt.Sprintf("image-%x", sha256.Sum256([]byte(recipe+"app")))
+			r.work.artifacts[name] = saved
+			tag := releaseImageName(r.Project, "app", "./"+name)
+			t.Setenv("IMAGE", tag)
+			t.Setenv("LABEL", saved.imageLabel())
+			r.Manifest = deploymentHeader + "services:\n  app: {build: ./" + name + ", image: " + tag + "}\n"
+			if tc.override {
+				r.Binding = strings.Replace(r.Binding, "[compose.yaml]", "[compose.yaml, compose.override.yaml]", 1)
+			}
+			want := "reuse\n"
+			if tc.migrate {
+				r.Migrates = true
+				r.Binding += "migrations: [migrate_app]\n"
+				r.Manifest += "  migrate_app: {image: " + tag + "}\n"
+				want = "migration\nconfirmed\nreuse\n"
+			} else if tc.legacy || tc.override {
+				want = "build\n"
+			}
+			ctx := compose.WithDockerContext(t.Context(), "fixture")
+			for range 2 {
+				if err := runOnHost("", false)(ctx, r, "deploy"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			steps, err := os.ReadFile("steps")
+			if err != nil || string(steps) != want+want {
+				t.Fatalf("repeat activation steps %q: %v", steps, err)
 			}
 		})
 	}

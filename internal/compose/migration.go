@@ -14,6 +14,8 @@ type MigrationPlan struct {
 	Inputs Inputs
 	// BuildServices limits builds when a migration shares its image with a runtime service.
 	BuildServices []string
+	// ImagesReady skips building only when the caller has verified the images under the host lock.
+	ImagesReady bool
 	// ShowLogs permits App output only after an explicit operator request.
 	ShowLogs bool
 	// LogsCommand identifies the destination for a separate, explicit log request.
@@ -51,8 +53,10 @@ func (plan MigrationPlan) Prepare(migrations, enabled []string) ([]string, error
 		return nil, err
 	}
 	run := func(args ...string) error { return plan.Run(plan.Compose(args...)) }
-	if err := run(append([]string{"build"}, plan.BuildServices...)...); err != nil {
-		return nil, fmt.Errorf("build release: %w", err)
+	if !plan.ImagesReady {
+		if err := run(append([]string{"build"}, plan.BuildServices...)...); err != nil {
+			return nil, fmt.Errorf("build release: %w", err)
+		}
 	}
 	for _, migration := range migrations {
 		if err := plan.Inputs.CheckEnvironment(); err != nil {

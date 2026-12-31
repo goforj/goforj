@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,7 +14,6 @@ import (
 	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/project"
-	"gopkg.in/yaml.v3"
 )
 
 // rollbackLabel distinguishes deployments of the same build without exposing production settings.
@@ -299,29 +297,15 @@ func (r deploymentRelease) prepareRollbackImages(ctx context.Context, host strin
 	if r.work == nil {
 		return nil, r.fetchBuilds(ctx)
 	}
-	override, err := optionalInput(filepath.Join(r.work.directory(), "compose.override.yaml"))
-	if err != nil {
-		return nil, err
-	}
-	if override != nil {
-		return nil, r.fetchBuilds(ctx)
-	}
-	var manifest releaseManifest
-	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
-		return nil, fmt.Errorf("read saved image references: %w", err)
-	}
-	images := r.managedImages(manifest, r.work.artifacts)
-	if len(images) == 0 {
-		return nil, r.fetchBuilds(ctx)
-	}
 	d, err := r.composeBinding(host)
 	if err != nil {
 		return nil, err
 	}
-	if err := r.repairManifestImages(ctx, d, manifest, io.Discard); err != nil {
-		return nil, err
+	images, err := r.prepareManagedImages(ctx, d, false)
+	if err == nil && len(images) == 0 {
+		return nil, r.fetchBuilds(ctx)
 	}
-	return images, nil
+	return images, err
 }
 
 // RollbackCmd restores the prior compatible release from the selected host.

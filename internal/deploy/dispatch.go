@@ -24,6 +24,7 @@ type composeDeployment struct {
 	compose.Binding
 	// generated records metadata provenance independently of deployment ownership.
 	generated     bool
+	imagesReady   bool // Verified or promoted by the controller under the host lock.
 	withdrawPorts bool
 	inputs        compose.Inputs
 	logsTarget    string

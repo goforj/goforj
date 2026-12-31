@@ -233,12 +233,6 @@ func (r deploymentRelease) repairImages(ctx context.Context, d composeDeployment
 	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
 		return fmt.Errorf("read saved image references: %w", err)
 	}
-	return r.repairManifestImages(ctx, d, manifest, out)
-}
-
-// repairManifestImages checks each managed image against the saved build
-// before fetching any binaries. Rollback already has the parsed manifest.
-func (r deploymentRelease) repairManifestImages(ctx context.Context, d composeDeployment, manifest releaseManifest, out io.Writer) error {
 	// Operator-owned build contexts travel with the saved Compose override.
 	// Their images follow that override's own build and pull policy.
 	var services []string
@@ -255,15 +249,48 @@ func (r deploymentRelease) repairManifestImages(ctx context.Context, d composeDe
 		return err
 	}
 	images := make([]handoffImage, len(services))
-	expected := make(map[string]string, len(services))
 	for i, service := range services {
-		tag := tags[i]
-		label := manifest.artifactLabel(service, r.work.artifacts)
-		if other, ok := expected[tag]; ok && other != label {
-			return fmt.Errorf("multiple saved builds use %s. Give each App a separate image in compose.override.yaml and deploy again", tag)
+		images[i] = handoffImage{service: service, tag: tags[i]}
+	}
+	return r.repairImageSet(ctx, d, manifest, images, func(cmd *exec.Cmd) error {
+		return runComposeChange(ctx, cmd, out)
+	})
+}
+
+// prepareManagedImages prevents identical builds from replacing healthy
+// containers. Builders can publish a new image ID even for identical layers.
+// Only generated, privately tagged images are eligible for this shortcut.
+func (r deploymentRelease) prepareManagedImages(ctx context.Context, d composeDeployment, verbose bool) ([]handoffImage, error) {
+	if r.work == nil || len(d.Files) != 1 {
+		return nil, nil
+	}
+	if _, err := os.Stat(filepath.Join(r.work.dir, "compose.override.yaml")); !os.IsNotExist(err) {
+		return nil, err
+	}
+	var manifest releaseManifest
+	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+		return nil, fmt.Errorf("read saved image references: %w", err)
+	}
+	images := r.managedImages(manifest, r.work.artifacts)
+	if len(images) == 0 {
+		return nil, nil
+	}
+	err := r.repairImageSet(ctx, d, manifest, images, func(cmd *exec.Cmd) error {
+		return activateDeployment(ctx, cmd, verbose)
+	})
+	return images, err
+}
+
+// repairImageSet rebuilds and rechecks only the unverified tags before Compose
+// can start a migration or replace an App. Resolve tag collisions before building.
+func (r deploymentRelease) repairImageSet(ctx context.Context, d composeDeployment, manifest releaseManifest, images []handoffImage, run func(*exec.Cmd) error) error {
+	expected := make(map[string]string, len(images))
+	for _, image := range images {
+		label := manifest.artifactLabel(image.service, r.work.artifacts)
+		if other, ok := expected[image.tag]; ok && other != label {
+			return fmt.Errorf("multiple saved builds use %s. Give each App a separate image in compose.override.yaml and deploy again", image.tag)
 		}
-		expected[tag] = label
-		images[i] = handoffImage{service: service, tag: tag}
+		expected[image.tag] = label
 	}
 	var rebuild, repaired []string
 	for _, image := range d.unverifiedImages(ctx, manifest, r.work.artifacts, images) {
@@ -284,7 +311,7 @@ func (r deploymentRelease) repairManifestImages(ctx context.Context, d composeDe
 	if err := r.work.fetchBuilds(ctx, names); err != nil {
 		return err
 	}
-	if err := runComposeChange(ctx, build, out); err != nil {
+	if err := run(build); err != nil {
 		return fmt.Errorf("rebuild the saved release before starting services: %w", err)
 	}
 	labels := d.imageLabels(ctx, repaired)

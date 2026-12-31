@@ -154,6 +154,16 @@ func runOnHost(host string, verbose bool) releaseRunner {
 		if err != nil {
 			return err
 		}
+		if action == "deploy" {
+			images, err := r.prepareManagedImages(ctx, d, verbose)
+			if err != nil {
+				return err
+			}
+			d.imagesReady = len(images) > 0
+		} else {
+			// Promotion and rollback have already prepared their exact images.
+			d.imagesReady = true
+		}
 		cmd, err := d.command(ctx, []string{action})
 		if err != nil {
 			return err
