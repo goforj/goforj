@@ -342,6 +342,7 @@ func TestQueryLayout(t *testing.T) {
 		"Query[Delivery]().\n    Filter(\n        Deliveries().Sent.Eq(0),\n        Deliveries().RetryAt.Lte(now),\n    ).\n    Limit(100).\n    All(ctx)",
 		"ticket, err := s.db.Query[Ticket]().ByID(ctx, id)",
 		"db.RawAs[Latest](ctx, query, departmentID)",
+		"db.Query[Post]().Listed().All(ctx)",
 		"-- orm:queries",
 		"db.Query[reports.Activity]().ByTicket(ctx)",
 		"ormgen sync -native -driver sqlite -dir internal/reports",

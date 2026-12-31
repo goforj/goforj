@@ -535,7 +535,7 @@ func TestDatabasePluginPinsBeforeTidy(t *testing.T) {
 		tidy := func(string) error {
 			called = true
 			versions := moduleRequirementsFixtureVersions(readModuleRequirementsFixture(t, root))
-			if versions["goforj.dev/orm"] != "v0.14.0" || versions["goforj.dev/orm/plugins/pgx"] != "v0.1.0" {
+			if versions["goforj.dev/orm"] != "v0.14.1" || versions["goforj.dev/orm/plugins/pgx"] != "v0.1.0" {
 				t.Fatalf("tidy saw unpinned PostgreSQL runtime: %v", versions)
 			}
 			return nil
