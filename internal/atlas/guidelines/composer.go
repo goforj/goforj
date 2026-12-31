@@ -40,7 +40,7 @@ func Compose(p project.Project) string {
 	out.WriteString("- Consult [Style Decisions](.goforj/go-style/decisions.md) for naming, interfaces, errors and formatting. Use [Best Practices](.goforj/go-style/best-practices.md) for examples, including testing and error handling.\n\n")
 
 	out.WriteString("## Framework Workflow\n\n")
-	out.WriteString("- `forj use` lists targets offline. Review any destination marked `!` before selecting it again. `forj use production` verifies and selects production for this user and checkout across terminals. `forj use local` returns to local development.\n")
+	out.WriteString("- `forj use` lists targets offline. Review any destination marked `!` before selecting it again. `forj use production` verifies and selects production for this user and checkout across terminals. `forj use local` returns to local development. With one target in `deploy.yaml`, `forj deploy` still defaults to it.\n")
 	out.WriteString("- Runtime commands such as `forj ps`, `forj about`, `forj logs -f` and `forj down` use the selected target. `forj use production ps` runs once without changing the selection. Check the target before changing services. Source commands such as `forj build`, `forj dev` and `forj make:controller` stay local. Framework backup commands use the checkout's configuration. Check `forj backup:plan` first.\n")
 	out.WriteString("- In local development, `forj up` starts the selected Compose services. `forj dev` runs the full development session. Use `forj use production --help` for offline runtime help.\n")
 	out.WriteString("- From the Project root, use `forj deploy --dry-run` to preview the target, App roles, databases, migrations and routing offline. Add `--json` for automation. Overrides can change the generated plan.\n")
