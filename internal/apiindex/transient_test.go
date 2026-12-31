@@ -74,7 +74,7 @@ func TestTransientBuildPreservesCheckout(t *testing.T) {
 			if got := git("status", "--porcelain", "--untracked-files=all"); !bytes.Equal(before, got) {
 				t.Fatalf("prepare changed checkout: before %q, after %q", before, got)
 			}
-			binary := filepath.Join(t.TempDir(), "app")
+			binary := filepath.Join(t.TempDir(), "app.exe")
 			args := []string{"build", "-overlay", prepared.CompilerOverlay, "-o", binary, "./cmd/app"}
 			if state == "failed build" {
 				args = append(args, "./missing")

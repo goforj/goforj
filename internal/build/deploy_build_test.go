@@ -44,7 +44,7 @@ func TestDeploymentBuildUsesTransientAPIIndex(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	binary := filepath.Join(t.TempDir(), "app")
+	binary := filepath.Join(t.TempDir(), "app.exe")
 	build := NewCmd(logger.NewSilentLogger(), apiindex.NewRunner(ActiveApp))
 	build.Root = root
 	build.Args = []string{"-o", binary, "-tags=timetzdata"}
