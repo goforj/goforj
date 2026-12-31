@@ -170,8 +170,8 @@ func TestDeliveryClaimLostResult(t *testing.T) {
 				}
 				return outcome.err
 			})
-			if (err != nil) != (outcome.err != nil && outcome.retained) {
-				t.Fatalf("wrong result: %v", err)
+			if err != nil {
+				t.Fatalf("a deployment outcome should not retry queue processing: %v", err)
 			}
 			created, pending, err := acceptDeliveryMarker(path)
 			if err != nil || created == outcome.retained || pending == outcome.retained {

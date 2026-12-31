@@ -43,11 +43,14 @@ func retryDeploymentQueue(ctx context.Context, drain func() error) error {
 			return err
 		}
 		err := drain()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err == nil || attempt == 3 {
 			return err
 		}
 		delay := time.Second << attempt
-		deploymentProgress.Warnf("Deployment queue: %v. Retrying in %s (%d/3)", err, delay, attempt+1)
+		deploymentProgress.Warnf("Deployment queue: %v. Retrying queue processing in %s (%d/3)", err, delay, attempt+1)
 		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
@@ -125,10 +128,10 @@ func (c *ListenCmd) processDeliveryWith(ctx context.Context, path, rev string, d
 		return fmt.Errorf("claim delivery %s: %w", rev, err)
 	}
 	if err := deliver(ctx, rev); err != nil {
-		if recoveryFor(err).keepDelivery {
-			return fmt.Errorf("deployment %s has no confirmed result. Retained its delivery claim: %w", rev, err)
-		}
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || recoveryFor(err).keepDelivery {
+			// The claim is already durable. Only a queue I/O error warrants
+			// another drain attempt. An operator must reconcile this result.
+			deploymentProgress.Errorf("Deployment %s has no confirmed result: %v. Check %s before retrying manually. Automatic retries and redelivery will skip this revision.", rev, err, deploymentCommand(c.Target, "deploy:status"))
 			return ctx.Err()
 		}
 		if removeErr := os.Remove(path); removeErr != nil {

@@ -490,7 +490,7 @@ func TestDeploymentQueueRetryFeedback(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	for _, want := range []string{"queue temporarily unavailable", "Retrying in 1s (1/3)"} {
+	for _, want := range []string{"queue temporarily unavailable", "Retrying queue processing in 1s (1/3)"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in %s", want, out.String())
 		}
@@ -554,5 +554,48 @@ func TestDeploymentQueueDirectorySyncFailure(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestUnconfirmedDeliveryFeedback keeps the queue retry banner out of a
+// response that requires operator review, including during listener shutdown.
+func TestUnconfirmedDeliveryFeedback(t *testing.T) {
+	var out strings.Builder
+	original := deploymentProgress
+	t.Cleanup(func() { deploymentProgress = original })
+	deploymentProgress = console.New(console.Config{Stdout: &out, Stderr: &out})
+	for _, shutdown := range []bool{false, true} {
+		out.Reset()
+		ctx, cancel := context.WithCancel(t.Context())
+		rev := strings.Repeat("a", 40)
+		path := filepath.Join(t.TempDir(), rev)
+		if _, _, err := acceptDeliveryMarker(path); err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		cmd := ListenCmd{Target: "stage-east"}
+		drains, deliveries := 0, 0
+		err := retryDeploymentQueue(ctx, func() error {
+			drains++
+			return cmd.processDeliveryWith(ctx, path, rev, func(context.Context, string) error {
+				deliveries++
+				if shutdown {
+					cancel()
+				}
+				return errDockerExitUnconfirmed
+			})
+		})
+		cancel()
+		if shutdown && !errors.Is(err, context.Canceled) || !shutdown && err != nil || drains != 1 || deliveries != 1 {
+			t.Fatalf("shutdown=%t, drains=%d, deliveries=%d, err=%v", shutdown, drains, deliveries, err)
+		}
+		if state, err := readDeliveryMarker(path); err != nil || state != deliveryInProgress {
+			t.Fatalf("claim lost: %q, %v", state, err)
+		}
+		for _, want := range []string{rev, errDockerExitUnconfirmed.Error(), "forj deploy:status --target stage-east", "redelivery will skip this revision"} {
+			if !strings.Contains(out.String(), want) || strings.Contains(out.String(), "Retrying") {
+				t.Fatalf("expected %q and no retry banner in %s", want, out.String())
+			}
+		}
 	}
 }
