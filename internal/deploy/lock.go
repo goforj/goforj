@@ -150,5 +150,6 @@ func unlockDeployment(project string, runErr error, unlock func() error) error {
 // deploymentOutcomeUnconfirmed keeps delivery claims for writes whose completion still needs reconciliation.
 func deploymentOutcomeUnconfirmed(err error) bool {
 	return errors.Is(err, errDockerExitUnconfirmed) || errors.Is(err, errAppExitUnconfirmed) ||
-		errors.Is(err, hoststate.ErrCleanupUnconfirmed) || errors.Is(err, errDeploymentResultUnconfirmed)
+		errors.Is(err, hoststate.ErrCleanupUnconfirmed) || errors.Is(err, errDeploymentResultUnconfirmed) ||
+		errors.Is(err, compose.ErrMigrationUnconfirmed)
 }

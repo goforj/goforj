@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"goforj.dev/internal/compose"
 	"goforj.dev/internal/deploy/hoststate"
 )
 
@@ -149,6 +150,7 @@ func TestDeliveryClaimLostResult(t *testing.T) {
 		{"App command", errAppExitUnconfirmed, true},
 		{"helper cleanup", hoststate.ErrCleanupUnconfirmed, true},
 		{"committed result", errDeploymentResultUnconfirmed, true},
+		{"detached migration", compose.ErrMigrationUnconfirmed, true},
 		{"child deadline", context.DeadlineExceeded, true},
 		{"child cancellation", context.Canceled, true},
 	} {

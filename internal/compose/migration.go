@@ -6,8 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 )
+
+// ErrMigrationUnconfirmed means Compose started a detached migration but
+// Docker did not provide a reliable exit status. Replaying it requires review.
+var ErrMigrationUnconfirmed = errors.New("migration started without a confirmed result")
 
 // MigrationPlan uses the caller's Docker destination, Compose files and progress policy.
 type MigrationPlan struct {
@@ -66,25 +71,21 @@ func (plan MigrationPlan) Prepare(migrations, enabled []string) ([]string, error
 		if err := run("up", "--detach", "--no-build", "--force-recreate", migration); err != nil {
 			return nil, fmt.Errorf("start migration %s: %w", migration, err)
 		}
-		id, err := plan.Compose("ps", "--all", "--quiet", migration).Output()
-		if err != nil || len(strings.Fields(string(id))) != 1 {
-			return nil, fmt.Errorf("expected one container for migration %s", migration)
-		}
-		status, err := plan.Docker("wait", strings.TrimSpace(string(id))).Output()
-		if err != nil {
-			return nil, fmt.Errorf("wait for migration %s: %w", migration, err)
-		}
-		if code := strings.TrimSpace(string(status)); code != "0" {
+		code, err := plan.migrationStatus(migration)
+		if err != nil || code != 0 {
+			logsCommand := plan.LogsCommand
+			if logsCommand == "" {
+				logsCommand = "forj logs"
+			}
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w. Check %s --tail 30 %s before retrying", ErrMigrationUnconfirmed, err, logsCommand, migration)
+			}
 			if plan.ShowLogs {
 				logs := plan.Compose("logs", "--tail", "30", migration)
 				logs.Stdout, logs.Stderr = os.Stderr, os.Stderr
 				_ = logs.Run()
 			}
-			logsCommand := plan.LogsCommand
-			if logsCommand == "" {
-				logsCommand = "forj logs"
-			}
-			return nil, fmt.Errorf("migration %s failed before App replacement: exit status %s. Check %s --tail 30 %s", migration, code, logsCommand, migration)
+			return nil, fmt.Errorf("migration %s failed before App replacement: exit status %d. Check %s --tail 30 %s", migration, code, logsCommand, migration)
 		}
 	}
 	if err := plan.Inputs.CheckEnvironment(); err != nil {
@@ -93,4 +94,26 @@ func (plan MigrationPlan) Prepare(migrations, enabled []string) ([]string, error
 	// Explicit service selection prevents Compose from scheduling a second migration.
 	args := []string{"up", "--detach", "--wait", "--no-build", "--no-deps"}
 	return append(args, runtime...), nil
+}
+
+// migrationStatus requires a single Linux container exit code. Losing either
+// observation cannot tell us whether a detached schema change already committed.
+func (plan MigrationPlan) migrationStatus(service string) (uint64, error) {
+	raw, err := plan.Compose("ps", "--all", "--quiet", service).Output()
+	if err != nil {
+		return 0, fmt.Errorf("expected one container for migration %s: %w", service, err)
+	}
+	ids := strings.Fields(string(raw))
+	if len(ids) != 1 {
+		return 0, fmt.Errorf("expected one container for migration %s", service)
+	}
+	status, err := plan.Docker("wait", ids[0]).Output()
+	if err != nil {
+		return 0, fmt.Errorf("wait for migration %s: %w", service, err)
+	}
+	code, err := strconv.ParseUint(strings.TrimSpace(string(status)), 10, 8)
+	if err != nil {
+		return 0, fmt.Errorf("invalid exit status for migration %s", service)
+	}
+	return code, nil
 }

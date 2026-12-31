@@ -561,8 +561,14 @@ case "$*" in
  *"config --services") [ "$MODE" != inspect ] || exit 1; printf '%s\n' "$SERVICES" ;;
  *build) [ "$MODE" != build ] || exit 2; if [ "$MODE" = edited ]; then echo DB_DSN=other >> .env; fi ;;
  *"--force-recreate migrate_app") [ "$MODE" != start ] || exit 1 ;;
- *"ps --all --quiet migrate_app") [ "$MODE" != missingID ] || exit 1; echo container ;;
- "wait container") [ "$MODE" != wait ] || exit 1; if [ "$MODE" = migrate ]; then echo 23; else echo 0; fi ;;
+ *"ps --all --quiet migrate_app") [ "$MODE" != missingID ] || exit 1; [ "$MODE" != extraID ] || echo another; echo container ;;
+ "wait container")
+   case "$MODE" in
+     wait) exit 255 ;;
+     invalid) echo invalid ;;
+     migrate) echo 23 ;;
+     *) echo 0 ;;
+   esac ;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(script), 0700); err != nil {
@@ -580,7 +586,9 @@ esac
 		{"edited", "api migrate_app", "changed during deployment"},
 		{"start", "api migrate_app", "start migration"},
 		{"missingID", "api migrate_app", "expected one container"},
+		{"extraID", "api migrate_app", "expected one container"},
 		{"wait", "api migrate_app", "wait for migration"},
+		{"invalid", "api migrate_app", "invalid exit status"},
 		{"migrate", "api migrate_app", "migration migrate_app failed"},
 		{"ready", "api migrate_app db", ""},
 	} {
@@ -602,6 +610,10 @@ esac
 				d.inputs = inputs
 			}
 			cmd, err := d.lifecycle(t.Context(), []string{"compose"}, []string{"deploy"})
+			unknown := slices.Contains([]string{"missingID", "extraID", "wait", "invalid"}, tc.mode)
+			if errors.Is(err, compose.ErrMigrationUnconfirmed) != unknown || deploymentOutcomeUnconfirmed(err) != unknown {
+				t.Fatalf("unexpected migration result: %v", err)
+			}
 			if tc.want != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.want) || cmd != nil {
 					t.Fatalf("unexpected result %v, %v", cmd, err)
