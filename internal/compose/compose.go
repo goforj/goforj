@@ -12,6 +12,10 @@ import (
 	"strings"
 )
 
+// AlpineImage pins the multi-platform index for the deployment helper and generated App images.
+// Updating this digest changes the recipe saved with new releases, leaving older releases reproducible.
+const AlpineImage = "alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2"
+
 // Environment keeps development profiles and project names out of production commands.
 // An explicit SSH destination also takes precedence over the caller's Docker context.
 func Environment(remote bool) []string {

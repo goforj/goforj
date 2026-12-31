@@ -21,7 +21,7 @@ import (
 	"goforj.dev/internal/compose"
 )
 
-const helperImage = "alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2"
+const helperImage = compose.AlpineImage
 
 // maxState accommodates active and pending settings, including two sets
 // of override files and the JSON encoding of their binary content.

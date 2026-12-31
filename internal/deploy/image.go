@@ -167,7 +167,7 @@ func packageDeploymentApp(ctx context.Context, dir, name, arch, source, buildPat
 		return "", fmt.Errorf("build %s: %w", name, err)
 	}
 	// Keep the chmod layer out of the final image without requiring BuildKit's COPY --chmod.
-	const dockerfile = `FROM alpine:3.23 AS runtime
+	const dockerfile = `FROM ` + compose.AlpineImage + ` AS runtime
 RUN mkdir -p /data/_data/sqlite /data/storage && chown -R 65532:65532 /data
 WORKDIR /data
 
