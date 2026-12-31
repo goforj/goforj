@@ -271,7 +271,40 @@ edge=$(docker create --name forj-ingress "${labels[@]}" \
 docker cp "$work/ingress" "$edge:/etc/"
 docker start "$edge" >/dev/null
 
+# reject_migration leaves the host with a real failed migration and no App replacement.
+reject_migration() {
+  local migration=migrations/migrate_cmd.go
+  sed '/streams := migrationPlan(c.Connection)/i\
+  if !c.DryRun { return fmt.Errorf("test migration failed") }
+' "$migration" >"$work/invalid-migration"
+  mv "$work/invalid-migration" "$migration"
+  if source_deploy --json >"$work/rejected" 2>"$work/error"; then
+    echo "Expected a failed migration" >&2
+    exit 1
+  fi
+  test ! -s "$work/rejected"
+  grep -F 'migration migrate_app failed before App replacement' "$work/error"
+}
+
 first_deploy=("--revision" "$revision")
+if $sqlite && [[ -z ${FORJ_RECOVERY_SOURCE_HOST:-} ]]; then
+  # A second checkout must recover the first credentials from the host alone.
+  git clone -q --local "$work/source" "$work/broken"
+  (cd "$work/broken" && reject_migration)
+  rm -rf -- "$work/broken"
+  if forj deploy:status --target production --json >"$work/unfinished.json" 2>"$work/unfinished.log"; then
+    echo 'Expected the first deployment to be unfinished' >&2
+    exit 1
+  fi
+  grep -Fq '"live_state":"unfinished"' "$work/unfinished.json"
+  grep -Fq 'forj deploy:settings --target production' "$work/unfinished.json"
+  forj deploy:settings --target production --out "$work/pending" >"$work/pending.log" 2>&1
+  grep -Fq 'Saved pending first deployment settings' "$work/pending.log"
+  grep -Eq '^APP_KEY=.{16}' "$work/pending/.env"
+  cp "$work/pending/.env" "$work/corrected.env"
+  printf '\nFORJ_TEST_RECOVERY=corrected\n' >>"$work/corrected.env"
+  first_deploy+=(--env-file "$work/corrected.env")
+fi
 if ! $sqlite; then
   cat >"$work/app-settings.env" <<'ENV'
 APP_NAME="Shop"
@@ -289,6 +322,11 @@ cat "$work/first.log" >&2
 test ! -e "$bundle"
 docker volume inspect "forj-deploy-state-$project" >/dev/null
 forj use production </dev/null
+if [[ -f $work/corrected.env ]]; then
+  forj deploy:settings --target production --out "$work/recovered"
+  cmp "$work/corrected.env" "$work/recovered/.env"
+  echo 'Verified a fresh checkout recovered pending first-deployment credentials and applied corrected settings.'
+fi
 if [[ -n ${FORJ_RECOVERY_SOURCE_HOST:-} ]]; then
   recovery_verify_destination
 fi
@@ -557,17 +595,13 @@ app_tag=$(docker inspect -f '{{.Config.Image}}' "$serving")
 app_image=$(docker image inspect -f '{{.Id}}' "$app_tag")
 if $sqlite; then
   # Reject a migration before a candidate can take traffic or replace the active image.
-  migration=migrations/migrate_cmd.go
-  sed '/streams := migrationPlan(c.Connection)/i\
-  if !c.DryRun { return fmt.Errorf("test migration failed") }
-' "$migration" >"$work/invalid-migration"
-  mv "$work/invalid-migration" "$migration"
-  if source_deploy --json >"$work/rejected" 2>"$work/error"; then
-    echo "Expected a failed migration" >&2
+  reject_migration
+  if forj deploy:settings --target production --out "$work/ambiguous" >"$work/ambiguous.log" 2>&1; then
+    echo 'Expected settings export to refuse an active release with a pending update' >&2
     exit 1
   fi
-  test ! -s "$work/rejected"
-  grep -F 'migration migrate_app failed before App replacement' "$work/error"
+  grep -Fq 'finish recovery before saving settings' "$work/ambiguous.log"
+  test ! -e "$work/ambiguous"
   forj deploy:status --target production --json >"$work/failed-update.json"
   grep -Fq '"live_state":"current"' "$work/failed-update.json"
   grep -Fq '"operation":"deploy"' "$work/failed-update.json"
@@ -579,7 +613,7 @@ if $sqlite; then
   forj use production --no-interaction up
   test "$(service_id)" = "$serving"
   test "$(read_app)" = 'Second release'
-  git show "$revision:$migration" >"$migration"
+  git show "$revision:migrations/migrate_cmd.go" >migrations/migrate_cmd.go
 elif [[ "$owner" == go-v1 ]]; then
   # Reject the build after Docker writes its images, then reject promotion after the admin tag moves.
   mkdir "$work/reject"
