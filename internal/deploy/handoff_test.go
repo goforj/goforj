@@ -18,7 +18,7 @@ import (
 func handoffStack() deploymentStack {
 	s := newDeploymentStack("shop")
 	s.Domain = "shop.example.com"
-	s.addApp(descriptor.App{Name: project.DefaultAppName, Runtimes: []descriptor.Runtime{{DefaultPort: 3000}}}, project.Components{WebAPI: true})
+	s.addApp(descriptor.App{Name: project.DefaultAppName, Runtimes: []descriptor.Runtime{{DefaultPort: 3000}}}, project.Components{WebAPI: true}, nil)
 	s.setImage("app", "./image", "amd64")
 	return s
 }
@@ -158,6 +158,7 @@ case "$*" in
  step drain
  if [ "$FAIL" = final-drain ] && [ -e "$ROOT/published" ]; then exit 1; fi;;
 "ps -q "*) step recover; echo "$HEALTHY";;
+"container inspect "*" $ID") echo 65;;
 "stop $ID") step stop;;
 "rm $ID") step remove; /bin/rm "$ROOT/exists";;
 *) echo "Unexpected $*" >&2; exit 2;;
@@ -271,8 +272,8 @@ esac`
 			stack := handoffStack()
 			stack.Name = projectName
 			if strings.Contains(tc.mode, "multiple") {
-				stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true})
-				stack.addApp(descriptor.App{Name: "scheduler"}, project.Components{Scheduler: true})
+				stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true}, nil)
+				stack.addApp(descriptor.App{Name: "scheduler"}, project.Components{Scheduler: true}, nil)
 			}
 			if strings.Contains(tc.mode, "ports") {
 				if err := stack.publishPorts([]string{previous.Publish}); err != nil {
@@ -428,7 +429,7 @@ echo "$REPORT"
 	}
 	for report, want := range map[string]bool{
 		"failed": false, "invalid": false, "{}": false,
-		`{"app":"other","build":{"components":["http"]}}`:                                   false,
+		`{"app":"Team Shop","build":{"components":["http"]}}`:                               true,
 		`{"app":"app","build":{"components":["jobs"]}}`:                                     false,
 		`{"app":"app","build":{"components":["http","jobs"]}}`:                              false,
 		`{"app":"app","build":{"components":["scheduler","http"]}}`:                         false,
@@ -439,8 +440,17 @@ echo "$REPORT"
 		t.Setenv("REPORT", report)
 		stack := newDeploymentStack("shop")
 		stack.Domain = "shop.test"
+		stack.Services["app"] = map[string]any{"environment": map[string]string{"FORJ_APP": "app"}}
 		if got := stack.checkRollbackApp(t.Context(), nil, "candidate", nil); got != want || (stack.handoffExclusion(false) == "") != want || (stack.rollbackState != nil && stack.rollbackState.image == "candidate") != want {
 			t.Errorf("expected overlap %v for %s, got %v", want, report, got)
+		}
+	}
+	t.Setenv("REPORT", `{"app":"app","build":{"components":["http"]}}`)
+	for _, selector := range []string{"", "worker"} {
+		stack := handoffStack()
+		stack.Services["app"]["environment"] = map[string]string{"FORJ_APP": selector}
+		if stack.checkRollbackApp(t.Context(), nil, "candidate", nil) {
+			t.Fatalf("display name authorized an unverified process %q", selector)
 		}
 	}
 }

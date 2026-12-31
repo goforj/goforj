@@ -271,7 +271,17 @@ edge=$(docker create --name forj-ingress "${labels[@]}" \
 docker cp "$work/ingress" "$edge:/etc/"
 docker start "$edge" >/dev/null
 
-if ! source_deploy "${https[@]}" --revision "$revision" --json >"$work/first.json" 2>"$work/first.log"; then
+first_deploy=("--revision" "$revision")
+if ! $sqlite; then
+  cat >"$work/app-settings.env" <<'ENV'
+APP_NAME="Shop"
+ADMIN_APP_NAME="Shop Console"
+APP_SHUTDOWN_TIMEOUT=90s
+ADMIN_APP_SHUTDOWN_TIMEOUT=45s
+ENV
+  first_deploy+=(--env-file "$work/app-settings.env")
+fi
+if ! source_deploy "${https[@]}" "${first_deploy[@]}" --json >"$work/first.json" 2>"$work/first.log"; then
   cat "$work/first.log" >&2
   exit 1
 fi
@@ -373,7 +383,13 @@ expect_original_app() {
 if ! $sqlite; then
   test "$(read_admin)" = 'Hello, World!'
   forj use production admin about --json >"$work/admin.json"
-  grep -Eq '"app":[[:space:]]*"admin"' "$work/admin.json"
+  grep -Eq '"app":[[:space:]]*"Shop"' "$work/selected-about.json"
+  grep -Eq '"app":[[:space:]]*"Shop Console"' "$work/admin.json"
+  test "$(docker inspect --format '{{.Config.StopTimeout}}' "$first")" = 185
+  test "$(docker inspect --format '{{.Config.StopTimeout}}' "$(service_id "$project" admin)")" = 95
+  echo "Verified base and named App display names and shutdown budgets."
+else
+  test "$(docker inspect --format '{{.Config.StopTimeout}}' "$first")" = 65
 fi
 # host_snapshot keeps private settings out of terminal output and compares active releases.
 # The state file starts with a length and checksum header, followed by the JSON record.

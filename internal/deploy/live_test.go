@@ -20,7 +20,7 @@ import (
 func liveStack() deploymentStack {
 	s := newDeploymentStack("shop")
 	s.Domain = "shop.example.com"
-	s.addApp(descriptor.App{Name: project.DefaultAppName, Runtimes: []descriptor.Runtime{{DefaultPort: 3000}}}, project.Components{WebAPI: true})
+	s.addApp(descriptor.App{Name: project.DefaultAppName, Runtimes: []descriptor.Runtime{{DefaultPort: 3000}}}, project.Components{WebAPI: true}, nil)
 	s.setImage("app", "./image", "amd64")
 	return s
 }
@@ -121,7 +121,7 @@ func TestPortableLifecycle(t *testing.T) {
 	}
 	appBuild := func() string { return stack.Services["app"]["labels"].(map[string]string)[deploymentBuildLabel] }
 	t.Setenv("BUILD", appBuild())
-	stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true})
+	stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true}, nil)
 	if err := stack.labelBuilds("portable:app,worker"); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestDeploymentBuildLabels(t *testing.T) {
 	prepare := func(active deploymentRelease, build, setting string) (deploymentRelease, map[string]string) {
 		t.Helper()
 		stack := liveStack()
-		stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true})
+		stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true}, nil)
 		stack.setImage("worker", "./worker", "amd64")
 		stack.setImage("app", build, "amd64")
 		if err := stack.publishPorts([]string{"9000:3000/tcp"}); err != nil {
@@ -350,7 +350,7 @@ func TestDeploymentRetiredApps(t *testing.T) {
 	planned := []string{"app", "new-worker"}
 	original := []string{"app", "scheduler"}
 	stack := newDeploymentStack("shop")
-	stack.addApp(descriptor.App{Name: "scheduler"}, project.Components{Scheduler: true})
+	stack.addApp(descriptor.App{Name: "scheduler"}, project.Components{Scheduler: true}, nil)
 	portable := stack.Services["scheduler"]["labels"].(map[string]string)[deploymentBuildLabel]
 	for _, tc := range []struct {
 		name, service, state, label string

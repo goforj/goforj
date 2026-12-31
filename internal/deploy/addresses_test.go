@@ -138,7 +138,7 @@ func TestSSHContextAccess(t *testing.T) {
 	t.Setenv("DOCKER_CONTEXT", "workstation")
 	ctx := compose.WithDockerContext(t.Context(), "fixture")
 	stack := newDeploymentStack(h.project)
-	stack.addApp(descriptor.App{Name: "app", Runtimes: []descriptor.Runtime{{DefaultPort: 3000}}}, project.Components{WebAPI: true})
+	stack.addApp(descriptor.App{Name: "app", Runtimes: []descriptor.Runtime{{DefaultPort: 3000}}}, project.Components{WebAPI: true}, nil)
 	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
 		t.Fatal(err)
 	}

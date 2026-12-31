@@ -516,6 +516,12 @@ func handoffLogs(ctx context.Context, args []string, id string) error {
 
 // checkRollbackApp asks the saved binary which processes it starts before allowing a second instance.
 func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, image string, retained []handoffImage) bool {
+	// The about report's "app" field is an operator-defined display name.
+	// The generated service pins FORJ_APP to the process whose roles we need.
+	env, _ := s.Services[project.DefaultAppName]["environment"].(map[string]string)
+	if env["FORJ_APP"] != project.DefaultAppName {
+		return false
+	}
 	options := []string{"--progress", "quiet", "run"}
 	if len(retained) > 0 {
 		options = append(options, "--pull", "never")
@@ -526,10 +532,9 @@ func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, i
 	cmd := s.handoffCommand(ctx, args, []handoffImage{{project.DefaultAppName, image}}, options...)
 	raw, err := cmd.Output()
 	var report struct {
-		App   string
 		Build struct{ Components []string }
 	}
-	if err != nil || json.Unmarshal(raw, &report) != nil || report.App != project.DefaultAppName || !slices.Contains(report.Build.Components, "http") {
+	if err != nil || json.Unmarshal(raw, &report) != nil || !slices.Contains(report.Build.Components, "http") {
 		return false
 	}
 	for _, component := range report.Build.Components {
@@ -571,10 +576,19 @@ func stopHandoff(ctx context.Context, args []string, id string) error {
 	if !validDockerID(id) {
 		return errors.New("expected one handoff container")
 	}
-	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 50*time.Second)
+	ctx = context.WithoutCancel(ctx)
+	timeout, err := handoffStopTimeout(ctx, args, id)
+	if err != nil {
+		return err
+	}
+	clean, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	_, err := proxyDocker(clean, args, "stop", id)
-	return err
+	cmd := compose.Docker(clean, args, "stop", id)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("stop temporary App: %w: %s", composeChangeResult(clean, cmd, err), strings.TrimSpace(string(output)))
+	}
+	return nil
 }
 
 // waitHandoff runs the App's readiness check before allowing ingress to reach the candidate.

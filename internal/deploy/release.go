@@ -50,10 +50,11 @@ type deploymentHistory struct {
 // releaseManifest reads the generated service settings without requiring today's Project source.
 type releaseManifest struct {
 	Services map[string]struct {
-		Build       string
-		Image       string
-		Labels      map[string]string
-		Environment map[string]string
+		Build           string
+		Image           string
+		Labels          map[string]string
+		Environment     map[string]string
+		StopGracePeriod time.Duration `yaml:"stop_grace_period"`
 	}
 }
 
@@ -174,7 +175,7 @@ func (r deploymentRelease) restore(ctx context.Context, args []string, images []
 	}
 	// Recovery holds the host lock. Give both the download and activation a
 	// single bounded window, even if the original deployment was canceled.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.recoveryTimeout())
 	defer cancel()
 	// Portable bundles retain their local artifact checks even when original images survived.
 	if r.work == nil {

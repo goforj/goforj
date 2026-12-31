@@ -25,7 +25,7 @@ func TestDatabaseConnectionOverrides(t *testing.T) {
 	}
 	stack := newDeploymentStack("shop")
 	c := project.Components{DatabaseSQLite: true, WebAPI: true}
-	stack.addApp(descriptor.App{Name: "admin"}, c)
+	stack.addApp(descriptor.App{Name: "admin"}, c, nil)
 	if err := stack.database("admin", c, nil, settings); err != nil {
 		t.Fatal(err)
 	}

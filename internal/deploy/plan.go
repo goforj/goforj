@@ -197,7 +197,7 @@ func planTargetInputs(source, name string, work *releaseWork, envFile string) (*
 		}
 		plan.apps = append(plan.apps, app.Name)
 		plan.localDefaults[app.Name] = deploymentDefaults(components)
-		stack.addApp(app, components)
+		stack.addApp(app, components, settings)
 		if err := stack.database(app.Name, components, requirements, settings); err != nil {
 			return nil, err
 		}

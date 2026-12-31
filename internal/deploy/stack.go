@@ -64,7 +64,7 @@ func newDeploymentStack(name string) deploymentStack {
 }
 
 // addApp keeps enabled roles together so process-local queues continue to work.
-func (s *deploymentStack) addApp(app descriptor.App, c project.Components) {
+func (s *deploymentStack) addApp(app descriptor.App, c project.Components, settings map[string]string) {
 	service := app.Name
 	var roles []string
 	if len(app.Runtimes) > 0 {
@@ -83,9 +83,8 @@ func (s *deploymentStack) addApp(app descriptor.App, c project.Components) {
 	spec := map[string]any{
 		"restart": "unless-stopped",
 		// Rendering replaces this ownership marker with the service's build ID.
-		"labels": map[string]string{deploymentBuildLabel: "portable"},
-		// Allow the default 30-second App shutdown budget plus process exit time.
-		"stop_grace_period": "35s",
+		"labels":            map[string]string{deploymentBuildLabel: "portable"},
+		"stop_grace_period": appStopGracePeriod(app.Name, settings),
 		"environment":       env,
 		"env_file":          []string{".env"},
 		"volumes":           []string{volume + ":/data"},
@@ -104,10 +103,11 @@ func (s *deploymentStack) addApp(app descriptor.App, c project.Components) {
 		migration := "migrate_" + service
 		s.Migrations = append(s.Migrations, migration)
 		s.Services[migration] = map[string]any{
-			"command":     []string{"migrate"},
-			"environment": env,
-			"env_file":    spec["env_file"],
-			"volumes":     spec["volumes"],
+			"command":           []string{"migrate"},
+			"environment":       env,
+			"env_file":          spec["env_file"],
+			"volumes":           spec["volumes"],
+			"stop_grace_period": spec["stop_grace_period"],
 		}
 		spec["depends_on"] = map[string]any{migration: map[string]string{"condition": "service_completed_successfully"}}
 		if c.DatabaseSQLite {

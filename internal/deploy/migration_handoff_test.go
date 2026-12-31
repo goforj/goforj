@@ -17,7 +17,7 @@ func migratedHTTPStack() deploymentStack {
 	s := newDeploymentStack("shop")
 	s.Domain = "shop.example.com"
 	s.nativeProxy = true
-	s.addApp(descriptor.App{Name: project.DefaultAppName, Runtimes: []descriptor.Runtime{{DefaultPort: 3000}}}, project.Components{WebAPI: true, DatabaseSQLite: true})
+	s.addApp(descriptor.App{Name: project.DefaultAppName, Runtimes: []descriptor.Runtime{{DefaultPort: 3000}}}, project.Components{WebAPI: true, DatabaseSQLite: true}, nil)
 	s.setImage("app", "./image", "amd64")
 	return s
 }
@@ -50,7 +50,7 @@ func TestMigratedHandoffEligibility(t *testing.T) {
 		t.Fatal("the shortened handoff alias must also work with migrations")
 	}
 	for _, change := range []func(*deploymentStack){
-		func(s *deploymentStack) { s.addApp(descriptor.App{Name: "other"}, project.Components{}) },
+		func(s *deploymentStack) { s.addApp(descriptor.App{Name: "other"}, project.Components{}, nil) },
 		func(s *deploymentStack) { s.Migrations = []string{"migrate_other"} },
 		func(s *deploymentStack) { s.Migrations = append(s.Migrations, "migrate_other") },
 		func(s *deploymentStack) { delete(s.Services, "migrate_app") },
@@ -116,6 +116,7 @@ case "$*" in
  step recover;;
 "image rm --force --no-prune forj.local/handoff:"*)
  /usr/bin/grep -Fq "\"image\":\"$5\"" "$ROOT/service";step untag;;
+"container inspect "*" $ID") echo 65;;
 "stop $ID") step stop;;
 "rm $ID") step remove;;
 *) echo "Unexpected $*" >&2;exit 2;;

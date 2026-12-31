@@ -269,7 +269,7 @@ esac`
 	}
 	active := deploymentRelease{Daemon: "docker", Project: "shop", Domain: "shop.test", Binding: deploymentHeader, Manifest: deploymentHeader + "active"}
 	h := deploymentHistory{Active: active, Previous: active}
-	h.Previous.Manifest = deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"
+	h.Previous.Manifest = deploymentHeader + "services: {app: {environment: {FORJ_APP: app, API_HTTP_PORT: '3000'}}}"
 	committed := false
 	commit := func(context.Context) error { committed = true; return nil }
 	if err := h.rollback(t.Context(), "", nil, rollbackSwitch{}, commit); err == nil || !strings.Contains(err.Error(), "ingress unavailable") {
@@ -451,6 +451,7 @@ case "$*" in
 "container inspect "*" forj-ingress") echo go-v1;;
 "exec forj-ingress ingress drain --domain shop.test") test "$MODE" = finished || exit 1;;
 "ps -a "*) printf '{"service":"app","state":"running","status":"Up (healthy)","build":"%s"}\n' "$BUILD";;
+"container inspect "*" $CANDIDATE") echo 65;;
 "stop $CANDIDATE"|"rm $CANDIDATE") echo "$1" >>retired;;
 *) echo "$*" >>unexpected;exit 1;;
 esac`
@@ -655,6 +656,7 @@ case "$*" in
 "compose -p shop -f compose.yaml up --detach --wait --no-build --no-recreate --pull never")
   : > ../../waited
   test "$FAIL" != unhealthy;;
+"container inspect "*" $CANDIDATE") echo 65;;
 "stop $CANDIDATE") : > stopped;;
 "rm $CANDIDATE")
   test -f stopped || exit 3
@@ -782,7 +784,7 @@ func TestPromotedRollbackWithoutBuildDownload(t *testing.T) {
  drain) :;;
  *) exit 64;;
  esac;;
-"container inspect") echo go-v1;;
+"container inspect") case "$*" in *StopTimeout*) echo 65;; *) echo go-v1;; esac;;
 "stop "*|"rm "*) :;;
 `)
 	active := h.record.History.Active

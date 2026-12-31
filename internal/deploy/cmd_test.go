@@ -21,7 +21,7 @@ import (
 func TestDeploymentPrivateURL(t *testing.T) {
 	for _, webUI := range []bool{false, true} {
 		stack := newDeploymentStack("shop")
-		stack.addApp(descriptor.App{Name: "app", Runtimes: []descriptor.Runtime{{DefaultPort: 3000}}}, project.Components{WebAPI: true, WebUI: webUI})
+		stack.addApp(descriptor.App{Name: "app", Runtimes: []descriptor.Runtime{{DefaultPort: 3000}}}, project.Components{WebAPI: true, WebUI: webUI}, nil)
 		app := stack.Roles["app"]
 		app.Address = "127.0.0.1:42001"
 		want := "http://" + app.Address
@@ -43,7 +43,7 @@ func TestDeploymentManagedAppEnvironment(t *testing.T) {
 	for _, name := range []string{"app", "admin", "customer-portal"} {
 		t.Run(name, func(t *testing.T) {
 			stack := newDeploymentStack("shop")
-			stack.addApp(descriptor.App{Name: name, Runtimes: []descriptor.Runtime{{DefaultPort: 3007}}}, project.Components{WebAPI: true, DatabaseSQLite: true})
+			stack.addApp(descriptor.App{Name: name, Runtimes: []descriptor.Runtime{{DefaultPort: 3007}}}, project.Components{WebAPI: true, DatabaseSQLite: true}, nil)
 			env := stack.Services[name]["environment"].(map[string]string)
 			want := map[string]string{
 				"FORJ_APP": name, "APP_ENV": "production", "APP_DEBUG": "0", "LIGHTHOUSE_ENABLED": "false",
@@ -81,7 +81,7 @@ func TestDeploymentManagedAppEnvironment(t *testing.T) {
 	}
 
 	stack := newDeploymentStack("shop")
-	stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true})
+	stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true}, nil)
 	env := stack.Services["worker"]["environment"].(map[string]string)
 	if env["FORJ_APP"] != "worker" || env["WORKER_APP_ENV"] != "production" || env["WORKER_APP_DEBUG"] != "0" {
 		t.Fatal("worker App overlays can change the generated production policy")
@@ -115,13 +115,13 @@ func TestDeploymentBundle(t *testing.T) {
 	cfg := &project.Config{Render: project.RenderConfig{Components: project.Components{WebAPI: true, DatabaseSQLite: true}}, Apps: map[string]project.AppConfig{"worker": {Components: project.Components{Jobs: true}}}}
 	apps := descriptor.Apps(cfg, []project.App{project.DefaultApp(), project.AppForName("worker")})
 	for _, app := range apps {
-		stack.addApp(app, descriptor.AppComponents(cfg, app.Name))
+		stack.addApp(app, descriptor.AppComponents(cfg, app.Name), nil)
 		stack.setImage(app.Name, "./build", "arm64")
 	}
 	if strings.Join(stack.Roles["worker"].Roles, ",") != "worker" || strings.Join(stack.Roles["app"].Roles, ",") != "http" {
 		t.Fatal("unexpected deployment roles")
 	}
-	if stack.Services["worker"]["stop_grace_period"] != "35s" {
+	if stack.Services["worker"]["stop_grace_period"] != "65s" {
 		t.Fatal("worker grace is shorter than the default App shutdown budget")
 	}
 	if stack.Services["app"]["healthcheck"] == nil || stack.Services["migrate_app"] == nil || stack.Services["worker"]["healthcheck"] != nil || stack.Services["worker"]["ports"] != nil {
@@ -171,7 +171,7 @@ func TestDeploymentDatabase(t *testing.T) {
 			dir := t.TempDir()
 			stack := newDeploymentStack("test-production")
 			c := project.Components{WebAPI: true, DatabasePostgres: driver == "postgres", DatabaseMySQL: driver == "mysql"}
-			stack.addApp(descriptor.App{Name: "app"}, c)
+			stack.addApp(descriptor.App{Name: "app"}, c, nil)
 			stack.setImage("app", "./image", "amd64")
 			port := 5432
 			if driver == "mysql" {
@@ -315,7 +315,7 @@ func TestDeploymentExternalDatabase(t *testing.T) {
 			t.Helper()
 			settings := envfile.Values(strings.Split(strings.ReplaceAll(values, "DB_", prefix+"DB_"), "\n"))
 			stack := newDeploymentStack("fixture")
-			stack.addApp(descriptor.App{Name: name}, c)
+			stack.addApp(descriptor.App{Name: name}, c, nil)
 			stack.setImage(name, "./app", "amd64")
 			err := stack.database(name, c, []descriptor.ServiceRequirement{req}, settings)
 			return stack, err

@@ -119,6 +119,7 @@ case "$*" in
 "exec forj-ingress ingress register "*shop-web:3000)
  test -e "$ROOT/restored"
  echo main > "$ROOT/route";;
+"container inspect "*" $ID") echo 65;;
 "stop $ID")
  test "$(/bin/cat "$ROOT/route")" = main;;
 "rm $ID") /bin/rm "$ROOT/candidate";;
@@ -188,8 +189,8 @@ esac
 			write("docker", docker)
 			stack := handoffStack()
 			stack.nativeProxy = true
-			stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true})
-			stack.addApp(descriptor.App{Name: "scheduler"}, project.Components{Scheduler: true})
+			stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true}, nil)
+			stack.addApp(descriptor.App{Name: "scheduler"}, project.Components{Scheduler: true}, nil)
 			active := deploymentRelease{
 				Daemon: "daemon", Project: stack.Name, Domain: stack.Domain, Inputs: fixtureReleaseInputs(t),
 				Apps: []string{"app", "worker", "scheduler"}, Binding: deploymentHeader + "old binding",
