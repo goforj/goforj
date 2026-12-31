@@ -243,7 +243,7 @@ func checkServiceBuilds(raw []byte, services []serviceStatus) error {
 // releaseMismatch names the safe recovery path without recommending a stale restore.
 func (r deploymentRelease) releaseMismatch(id, state string) error {
 	if state != "" || r.ID == "" {
-		return fmt.Errorf("cannot verify the live release of %s. Check %s and restore any missing services with %s up", r.Project, deploymentCommand(r.target, "deploy:status"), runtimePrefix(r.target))
+		return fmt.Errorf("cannot verify the live release of %s. Check %s and inspect services with %s ps -a", r.Project, deploymentCommand(r.target, "deploy:status"), runtimePrefix(r.target))
 	}
 	if id != r.ID {
 		return fmt.Errorf("the host is running %.12s but the recorded release is %.12s. Inspect %s and verify the deployment state volume before retrying", id, r.ID, deploymentCommand(r.target, "deploy:status"))

@@ -387,20 +387,20 @@ YAML
 forj deploy:render --arch "$arch" --publish "$port:3000/tcp" --publish "$port:7000/udp"
 project=portable$name-production
 select_project="label=com.docker.compose.project=$project"
-(cd "$bundle" && forj deploy)
+(cd "$bundle" && forj --confirm "$project" deploy)
 probe_ports 10
 (
   cd "$work/private-bundle"
   for operation in up deploy; do
-    expect_refusal 'forj deploy --publish none' forj "$operation"
+    expect_refusal 'forj deploy --publish none' forj --confirm "$project" "$operation"
   done
-  forj deploy --publish none
+  forj --confirm "$project" deploy --publish none
   check_withdrawal
   forj about --json >"$work/bundle-about"
   grep -Eq '"environment":[[:space:]]*"production"' "$work/bundle-about"
 )
-(cd "$bundle" && forj deploy)
+(cd "$bundle" && forj --confirm "$project" deploy)
 probe_ports 10
-(cd "$work/private-bundle" && forj deploy --publish none)
+(cd "$work/private-bundle" && forj --confirm "$project" deploy --publish none)
 check_withdrawal
 echo "Verified host-backed publication, conflicts, restart, fresh-checkout recovery, settings preservation, source withdrawal, and portable publication and withdrawal."

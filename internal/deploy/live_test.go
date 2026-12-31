@@ -51,6 +51,7 @@ case "$1 $2" in
   "volume create") test "${BUSY:-}" != yes || exit 9; echo "${4#*=}" >owner;;
   "volume inspect") read -r value <owner; echo "$value";;
   "volume rm") /bin/rm owner;;
+  "volume ls") test -f owner;;
   "ps -aq") test -f owner;;
   "ps -a")
     test -f owner || exit 10
@@ -129,7 +130,7 @@ func TestPortableLifecycle(t *testing.T) {
 	}
 	portable := func(args ...string) error {
 		t.Helper()
-		cmd, handled, err := Dispatch(args, io.Discard)
+		cmd, handled, err := Dispatch(append([]string{"--confirm", stack.Name}, args...), io.Discard)
 		if !handled || cmd != nil {
 			t.Fatalf("portable action escaped the host lock")
 		}
@@ -478,12 +479,15 @@ func TestInterruptedMigration(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "migration migrate_app") || unlock != nil {
 			t.Fatalf("managed deployment accepted %s migration: %v", state, err)
 		}
-		for _, op := range []string{"deploy", "up", "down"} {
-			d := selectedDeployment{composeDeployment: composeDeployment{Binding: binding}, args: []string{op}}
-			if err := d.runLocked(ctx, io.Discard); err == nil || !strings.Contains(err.Error(), "migration migrate_app") {
-				t.Fatalf("portable %s accepted %s migration: %v", op, state, err)
+		t.Run("portable-"+state, func(t *testing.T) {
+			portableAppFixture(t, `"ps -a") case "$4" in name=*) exit 0;; esac; echo "$FORJ_TEST_SERVICES" ;;`)
+			for _, op := range []string{"deploy", "up", "down"} {
+				_, _, err := Dispatch([]string{"--confirm", binding.Project, op}, io.Discard)
+				if err == nil || !strings.Contains(err.Error(), "migration migrate_app") {
+					t.Fatalf("portable %s accepted %s migration: %v", op, state, err)
+				}
 			}
-		}
+		})
 	}
 	if _, err := os.Stat("changes"); !os.IsNotExist(err) {
 		t.Fatal("Compose changed a service during migration")

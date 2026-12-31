@@ -19,6 +19,37 @@ import (
 // fixtureContainerID exercises the full Docker ID check before an App receives arguments.
 const fixtureContainerID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
+// TestDeploymentLogTail keeps explicit limits intact and applies the default
+// to both managed and operator-owned Compose invocations.
+func TestDeploymentLogTail(t *testing.T) {
+	fakeHost(t, "")
+	if err := os.MkdirAll("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("deploy/custom.yml", []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"production", "custom"} {
+		for _, tc := range []struct{ line, want string }{
+			{"logs", "logs --tail=100"}, {"logs -f app", "logs -f app --tail=100"},
+			{"logs --tail 0 app", "logs --tail 0 app"}, {"logs --tail=7", "logs --tail=7"},
+			{"logs --tail all", "logs --tail all"}, {"logs app --tail=all", "logs app --tail=all"},
+		} {
+			args := append([]string{"use", target}, strings.Fields(tc.line)...)
+			cmd, handled, err := Dispatch(args, io.Discard)
+			if err != nil || !handled || cmd == nil || !strings.HasSuffix(strings.Join(cmd.Args, " "), " "+tc.want) {
+				t.Errorf("%v: %v, %v", args, cmd, err)
+			}
+		}
+	}
+	for _, tail := range []string{"-1", "ALL", "10.5", "18446744073709551616"} {
+		cmd, _, err := Dispatch([]string{"use", "production", "logs", "--tail=" + tail}, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "--tail") || cmd != nil {
+			t.Errorf("accepted invalid tail %q: %v, %v", tail, cmd, err)
+		}
+	}
+}
+
 // fixtureAppDocker returns the service requested by the final Docker label filter.
 const fixtureAppDocker = `#!/bin/sh
 test "$1" = ps || exit 11
@@ -206,6 +237,9 @@ func TestHostInspectionDuringEdits(t *testing.T) {
 			continue
 		}
 		want := "--context fixture compose --project-name shop-production --env-file " + os.DevNull + " --file - " + strings.Join(args, " ")
+		if args[0] == "logs" {
+			want += " --tail=100"
+		}
 		if cmd.Stdin == nil || strings.Join(cmd.Args[1:], " ") != want {
 			t.Fatalf("read local files: %v", cmd.Args)
 		}

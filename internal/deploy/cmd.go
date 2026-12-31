@@ -44,7 +44,8 @@ func (c *RenderCmd) Define(cmd *command.Command) {
   forj deploy:render --arch amd64
 
 Copy the listed files from deploy/production privately, including .env.
-In that directory on the host, run forj deploy. Direct Compose commands skip GoForj's volume checks.
+In the copied directory, run forj deploy and confirm the Compose project name.
+Scripts can use forj --confirm PROJECT deploy. Direct Compose commands skip GoForj's volume checks.
 To close previous TCP and UDP ports, run forj deploy --publish none in the new bundle without mappings.
 To update a managed HTTPS deployment, run forj deploy from the Project root.`)
 	cmd.Flag(&c.Ingress).Default("loopback").In("loopback", "external").Help("Use loopback ports or leave routing to an external proxy")
@@ -92,7 +93,8 @@ func (c *RenderCmd) Run(ctx context.Context) error {
 			fmt.Fprintln(os.Stderr, "          "+path)
 		}
 	}
-	deploymentProgress.Infof("In the copied directory, run forj deploy")
+	deploymentProgress.Infof("In the copied directory, run forj deploy and confirm %s", plan.Name)
+	deploymentProgress.Infof("For scripts, use forj --confirm %s deploy", plan.Name)
 	return nil
 }
 
@@ -221,7 +223,7 @@ func (c *Cmd) deployTo(ctx context.Context, d destination) (runErr error) {
 		return fmt.Errorf("choose a deployment destination before continuing. Run forj deploy interactively, pass --host USER@HOST, or set targets.%s.context in deploy.yaml and use --target %s --no-interaction", d.name, d.name)
 	}
 	approve := func(host string) error {
-		return approveOperation(d.name, d.project, host, requested.Target != "", requested.NoInteraction, deployWarning)
+		return approveOperation(d.name, d.project, host, requested.Target != "", requested.NoInteraction, deployWarning, deploymentCommand(d.name, "deploy")+" --no-interaction")
 	}
 	unattended := requested.Target != "" && requested.NoInteraction
 	confirmed := false

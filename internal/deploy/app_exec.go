@@ -11,33 +11,7 @@ import (
 	"time"
 
 	"goforj.dev/internal/compose"
-	"goforj.dev/internal/deploy/hoststate"
 )
-
-// writePortableApp excludes other writers until the replica confirms completion.
-func (d selectedDeployment) writePortableApp(ctx context.Context, app string, argv []string, out io.Writer) (runErr error) {
-	ctx, stop := deploymentSignals(ctx)
-	defer stop()
-	unlock, err := lockDeploymentHost(ctx, nil, d.Project, lockRuntime)
-	if err != nil {
-		return err
-	}
-	defer func() { runErr = unlockDeployment(d.Project, runErr, unlock) }()
-	// A bundle cannot verify the active and pending releases in managed state.
-	// Refuse its writes even when its local migration list or builds match.
-	managed, err := (hoststate.Store{Project: d.Project}).Exists(ctx)
-	if err != nil {
-		return fmt.Errorf("check managed deployment state: %w", err)
-	}
-	if managed {
-		return fmt.Errorf("%s has managed deployment state on this host. Run App commands through its source Project with forj use NAME COMMAND", d.Project)
-	}
-	run, err := d.execApp(ctx, app, argv, nil)
-	if err != nil {
-		return err
-	}
-	return run.write(ctx, nil, out)
-}
 
 // appExecution binds completion to one invocation on the selected replica.
 type appExecution struct {
@@ -51,7 +25,12 @@ const appReceiptScript = `receipt=$1
 if [ ! -w "${receipt%/*}" ]; then receipt=/tmp/${receipt##*/}; fi
 `
 
-// appWriteScript runs only in generated Alpine images under the Project lock.
+// saveReceiptScript publishes a complete marker or leaves the last one intact.
+const saveReceiptScript = `umask 077
+(set -C; printf '%s:%s' "$0" "$status" > "$receipt.$0") && /bin/mv -fT "$receipt.$0" "$receipt"
+`
+
+// appWriteScript runs under the Project lock.
 // Docker can lose an exec session while the process keeps running. Record its
 // exit independently, keeping every user argument out of the shell program.
 // A terminal interrupt reaches both processes. The shell must stay alive
@@ -60,12 +39,30 @@ const appWriteScript = appReceiptScript + `shift
 trap ':' INT QUIT HUP TERM
 "$@"
 status=$?
-umask 077
-(set -C; printf '%s:%s' "$0" "$status" > "$receipt.$0") && /bin/mv -fT "$receipt.$0" "$receipt"
-exit "$status"`
+` + saveReceiptScript + `exit "$status"`
 
 // appReadScript bounds the data returned by the replica and ignores symlinks.
 const appReadScript = appReceiptScript + `if [ -f "$receipt" ] && [ ! -L "$receipt" ]; then /usr/bin/head -c 64 "$receipt"; fi`
+
+// appProbeScript exercises the actual receipt contract before a custom image
+// can run a writer. A probe token can never confirm the App's exit.
+const appProbeScript = appReceiptScript + "status=ready\n" + saveReceiptScript + appReadScript
+
+// checkReceipt tests the same replica and filesystem the write will use.
+// Once the real command starts, even exit 127 cannot prove it never ran.
+func (run appExecution) checkReceipt(ctx context.Context, d composeDeployment) error {
+	check, cancel := context.WithTimeout(ctx, appExitTimeout)
+	defer cancel()
+	token := "probe-" + run.token
+	output, err := d.docker(check, "exec", run.container, "/bin/sh", "-c", appProbeScript, token, run.receiptPath()).Output()
+	if err == nil && string(output) != token+":ready" {
+		err = errors.New("could not read the test receipt")
+	}
+	if err != nil {
+		return fmt.Errorf("App command did not start in %.12s. Check the custom image for /bin/sh, /bin/mv -fT, /usr/bin/head -c and writable /dev/shm or /tmp: %w", run.container, errors.Join(err, check.Err()))
+	}
+	return nil
+}
 
 // receiptPath keeps only the latest token and exit status for each replica.
 func (run appExecution) receiptPath() string {

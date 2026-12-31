@@ -596,10 +596,73 @@ func TestConfirmProjectRequiresCompleteLine(t *testing.T) {
 func TestUseImplicitUnattendedApprovalRequiresTarget(t *testing.T) {
 	for _, explicit := range []bool{false, true} {
 		_, stderr, err := captureUseOutput(t, func() error {
-			return approveOperation("production", "shop", `Docker context "fixture"`, explicit, true, "Running restart can interrupt service")
+			return approveOperation("production", "shop", `Docker context "fixture"`, explicit, true, "Running restart can interrupt service", "forj use production --no-interaction restart")
 		})
 		if (err == nil) != explicit || !strings.Contains(stderr, `[production] shop · Docker context "fixture"`) {
 			t.Fatalf("explicit=%v: stderr=%q, error=%v", explicit, stderr, err)
+		}
+	}
+}
+
+// TestSelectionStatus resolves stale selections offline, including malformed or missing targets.
+func TestSelectionStatus(t *testing.T) {
+	h := fakeHost(t, "")
+	pin := targets.Selection{Name: h.name, Project: h.project, Context: h.shared.Context, Daemon: h.engine.id}
+	if selected, err := SelectionStatus(); err != nil || selected.Name != "" {
+		t.Fatalf("unexpected default: %+v, %v", selected, err)
+	}
+	if err := targets.Select(pin); err != nil {
+		t.Fatal(err)
+	}
+	if selected, err := SelectionStatus(); err != nil || selected != pin {
+		t.Fatalf("unrecognized destination: %+v, %v", selected, err)
+	}
+	for _, data := range []string{"targets: {production: {context: elsewhere}}", "targets: {staging: {context: fixture}}", "targets: ["} {
+		if err := os.WriteFile("deploy.yaml", []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if selected, err := SelectionStatus(); err == nil || selected != pin {
+			t.Fatalf("stale pin lost or accepted: %+v, %v", selected, err)
+		}
+	}
+	t.Setenv("CI", "true")
+	if selected, err := SelectionStatus(); err != nil || selected.Name != "" {
+		t.Fatalf("CI observed personal selection: %+v, %v", selected, err)
+	}
+	if _, err := os.Stat("docker.log"); !os.IsNotExist(err) {
+		t.Fatalf("target help contacted Docker: %v", err)
+	}
+}
+
+// TestSelectedConsentSyntax keeps service and App syntax distinct from source deployment flags.
+func TestSelectedConsentSyntax(t *testing.T) {
+	h := fakeHost(t, "")
+	if err := targets.Select(targets.Selection{Name: h.name, Project: h.project, Context: h.shared.Context, Daemon: h.engine.id}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ line, hint string }{
+		{"down", "forj use production --no-interaction down"},
+		{"use production down --no-interaction", "forj use production --no-interaction COMMAND"},
+		{"down --target production --no-interaction", "forj use production --no-interaction COMMAND"},
+		{"restart app", "forj use production --no-interaction COMMAND"},
+		{"app down --private=unlisted", "forj use production --no-interaction COMMAND"},
+	} {
+		_, stderr, err := captureUseOutput(t, func() error {
+			_, _, err := Dispatch(strings.Fields(tc.line), io.Discard)
+			return err
+		})
+		if err == nil || !strings.Contains(err.Error(), tc.hint) || strings.Contains(err.Error()+stderr, "unlisted") {
+			t.Fatalf("incorrect automation guidance for %q: %s, %v", tc.line, stderr, err)
+		}
+	}
+	var help strings.Builder
+	if _, _, err := Dispatch([]string{"down", "--help"}, &help); err != nil || !strings.Contains(help.String(), "forj use production --no-interaction down") {
+		t.Fatalf("missing approval example in offline help: %s, %v", help.String(), err)
+	}
+	for _, op := range []string{"deploy:rollback", "deploy:unroute"} {
+		_, _, err := captureUseOutput(t, func() error { return h.approve(op, "", false, "Check destination") })
+		if err == nil || !strings.Contains(err.Error(), "forj "+op+" --target production --no-interaction") {
+			t.Fatalf("invalid source hint for %s: %v", op, err)
 		}
 	}
 }
@@ -636,7 +699,7 @@ func TestSelectedCommandScope(t *testing.T) {
 		{[]string{"about", "--help"}, " /app about --help"},
 		{[]string{"-x", "ps"}, " --file - ps"},
 		{[]string{"--x=true", "ps"}, " --file - ps"},
-		{[]string{"--dev", "logs", "-f"}, " --file - logs -f"},
+		{[]string{"--dev", "logs", "-f"}, " --file - logs -f --tail=100"},
 		{[]string{"--dev=false", "use", "production", "ps"}, " --file - ps"},
 	} {
 		cmd, handled, err := Dispatch(tc.args, io.Discard)
@@ -802,7 +865,7 @@ func TestOneShotLiveRecovery(t *testing.T) {
 	}
 	for _, op := range []string{"restart", "migrate"} {
 		cmd, handled, err := Dispatch([]string{"use", "production", "--no-interaction", op}, io.Discard)
-		if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "forj deploy:status --target production") || !strings.Contains(err.Error(), "forj use production up") {
+		if cmd != nil || !handled || err == nil || !strings.Contains(err.Error(), "forj deploy:status --target production") || !strings.Contains(err.Error(), "forj use production ps -a") || strings.Contains(err.Error(), "forj use production up") {
 			t.Fatalf("lost one-shot target for %s: %v, %v, %v", op, cmd, handled, err)
 		}
 	}

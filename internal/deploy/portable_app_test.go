@@ -6,12 +6,77 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"goforj.dev/internal/compose"
 )
+
+// TestBundleOwnership covers every stack change even when the bundle's
+// manifest and the live service have the same build identifier.
+func TestBundleOwnership(t *testing.T) {
+	for _, operation := range []string{"deploy", "deploy --publish none", "up", "start", "stop", "restart", "down", "migrate"} {
+		t.Run(operation, func(t *testing.T) {
+			portableAppFixture(t, "")
+			t.Setenv("PORTABLE_STATE", "present")
+			args := append([]string{"--confirm", "shop-production"}, strings.Fields(operation)...)
+			cmd, handled, err := Dispatch(args, io.Discard)
+			if err == nil || !handled || cmd != nil || !strings.Contains(err.Error(), "has managed deployment state") {
+				t.Fatalf("managed release allowed %s: %v, %v", operation, cmd, err)
+			}
+			log, err := os.ReadFile("docker.log")
+			trace := string(log)
+			lock, check, unlock := strings.Index(trace, "volume create"), strings.Index(trace, "volume ls"), strings.Index(trace, "volume rm")
+			if err != nil || lock < 0 || check <= lock || unlock <= check || strings.Contains(trace, " compose ") ||
+				strings.Contains(trace, " exec ") || strings.Contains(trace, " ps ") {
+				t.Fatalf("unexpected actions during ownership refusal: %s, %v", log, err)
+			}
+			if _, err := os.Stat("owner"); !os.IsNotExist(err) {
+				t.Fatalf("ownership refusal left a lock: %v", err)
+			}
+		})
+	}
+}
+
+// TestBundleConfirmation keeps unattended consent bound to the Project,
+// before taking the lock or starting a command named by the App.
+func TestBundleConfirmation(t *testing.T) {
+	portableAppFixture(t, "")
+	t.Setenv("DOCKER_CONTEXT", "fixture")
+	for _, line := range []string{"--confirm", "--confirm shop-production", "--confirm=wrong down", "--confirm shop-staging restart"} {
+		if cmd, handled, err := Dispatch(strings.Fields(line), io.Discard); !handled || cmd != nil || err == nil || !strings.Contains(err.Error(), "forj --confirm shop-production COMMAND") {
+			t.Fatalf("did not reject %q: %v, %v", line, cmd, err)
+		}
+	}
+	for _, line := range []string{"deploy", "up", "restart", "down", "app migrate", "custom:write --private=unlisted"} {
+		_, stderr, err := captureUseOutput(t, func() error {
+			_, _, err := Dispatch(strings.Fields(line), io.Discard)
+			return err
+		})
+		if err == nil || !strings.Contains(err.Error(), "For automation use forj --confirm shop-production ") ||
+			!strings.Contains(stderr, `[bundle] shop-production · Docker context "fixture"`) || strings.Contains(stderr+err.Error(), "unlisted") {
+			t.Fatalf("unexpected approval for %s: %q, %v", line, stderr, err)
+		}
+	}
+	var help strings.Builder
+	if _, _, err := Dispatch([]string{"down", "--help"}, &help); err != nil || !strings.Contains(help.String(), "forj --confirm shop-production down") {
+		t.Fatalf("missing unattended syntax: %s, %v", help.String(), err)
+	}
+	for _, tc := range []struct{ words, want string }{
+		{"", "--confirm"}, {"--confirm", "shop-production"}, {"--confirm shop-production", "restart"},
+		{"--confirm=shop-production up", "--build"}, {"--confirm wrong", ""},
+	} {
+		got, handled := Completions(strings.Fields(tc.words))
+		if !handled || tc.want == "" && len(got) > 0 || tc.want != "" && !slices.Contains(got, tc.want) {
+			t.Errorf("completion for %q: %v, %v", tc.words, got, handled)
+		}
+	}
+	if _, err := os.Stat("docker.log"); !os.IsNotExist(err) {
+		t.Fatalf("confirmation or help contacted Docker: %v", err)
+	}
+}
 
 // portableAppFixture serves a generated bundle without managed host state.
 func portableAppFixture(t *testing.T, extra string) {
@@ -69,7 +134,7 @@ func TestPortableAppWriteGuards(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			cmd, handled, err := Dispatch([]string{"migrate"}, io.Discard)
+			cmd, handled, err := Dispatch([]string{"--confirm", "shop-production", "migrate"}, io.Discard)
 			if !handled || cmd != nil || err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("guard failed: %v, %v, %v", cmd, handled, err)
 			}
@@ -107,7 +172,7 @@ func TestPortableAppWriteCompletion(t *testing.T) {
  if test "$RESULT" = unknown || test "$RESULT" = disconnect; then exit 9; fi
  /bin/cat token ;;`)
 				t.Setenv("RESULT", result)
-				cmd, handled, err := Dispatch(command, io.Discard)
+				cmd, handled, err := Dispatch(append([]string{"--confirm=shop-production"}, command...), io.Discard)
 				if !handled || cmd != nil {
 					t.Fatalf("write escaped coordination: %v, %v, %v", cmd, handled, err)
 				}
@@ -192,7 +257,7 @@ func TestPortableAppInterrupt(t *testing.T) {
  if test "$CONFIRMED" = false; then exit 9; fi
  /bin/cat token ;;`)
 			t.Setenv("CONFIRMED", map[bool]string{true: "true", false: "false"}[confirmed])
-			_, _, err := Dispatch([]string{"migrate"}, io.Discard)
+			_, _, err := Dispatch([]string{"--confirm", "shop-production", "migrate"}, io.Discard)
 			var exit ExitError
 			if !errors.As(err, &exit) || exit.ExitCode() != -1 {
 				t.Fatalf("lost interrupted exit: %v", err)

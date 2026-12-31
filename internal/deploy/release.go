@@ -635,7 +635,7 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 	if err := history.checkRollback(target); err != nil {
 		return err
 	}
-	if err := h.approve(c.Target, c.NoInteraction, "Restore release "+history.Previous.summary().ID); err != nil {
+	if err := h.approve("deploy:rollback", c.Target, c.NoInteraction, "Restore release "+history.Previous.summary().ID); err != nil {
 		return err
 	}
 	ctx, stop := deploymentSignals(ctx)

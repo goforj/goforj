@@ -197,7 +197,12 @@ echo 'Developer A: deploy two independent Projects to the same host.'
 mkdir -p "$work/a-shop/deploy/production"
 printf 'services:\n  app:\n    env_file: ./operator.env\n' >"$work/a-shop/deploy/production/compose.override.yaml"
 printf 'FORJ_TEAM_MARKER=host-only\n' >"$work/a-shop/deploy/production/operator.env"
-(cd "$work/a-shop" && forj deploy --target production --no-interaction --json >"$work/a-shop.json")
+(
+  cd "$work/a-shop"
+  before=$(git status --porcelain --untracked-files=all)
+  forj deploy --target production --no-interaction --json >"$work/a-shop.json"
+  test "$(git status --porcelain --untracked-files=all)" = "$before"
+)
 (
   cd "$work/a-ledger"
   if [[ $destination_key == host ]]; then
@@ -276,6 +281,7 @@ clone "$shop" "$work/ci-shop"
   git -c core.hooksPath=/dev/null -c user.name=Fixture -c user.email=fixture@example.com \
     commit --no-gpg-sign -qm 'test: change the team API response'
   forj deploy --target production --revision "$(git rev-parse HEAD)" --no-interaction --json >"$work/ci.json"
+  test -z "$(git status --porcelain --untracked-files=all)"
 )
 ci_revision=$(git -C "$work/ci-shop" rev-parse HEAD)
 updated=$(sed -n 's/.*"release":"\([0-9a-f]*\)".*/\1/p' "$work/ci.json")
@@ -287,6 +293,30 @@ publish "$shop" "$work/ci-shop"
 expect_body "$shop" 'CI team release'
 expect_body "$ledger" 'Untouched ledger'
 test "$(app_id "$ledger")" = "$ledger_before"
+
+# A copied bundle with the actual settings and older source still cannot take
+# ownership of the managed release. Check before discarding both checkouts.
+(
+  cd "$work/a-shop"
+  current=$(app_id "$shop")
+  forj deploy:settings --target production --out "$work/private-inputs"
+  cp "$work/private-inputs/.env" deploy/production/.env
+  forj deploy:render --arch "$(docker version --format '{{.Server.Arch}}')" --ingress external
+  for action in deploy up restart down; do
+    if (cd deploy/production && forj --confirm "$shop-production" "$action") >"$work/blocked-$action.log" 2>&1; then
+      echo "Portable $action changed a managed deployment" >&2
+      exit 1
+    fi
+    grep -Fq 'has managed deployment state' "$work/blocked-$action.log"
+  done
+  test "$(app_id "$shop")" = "$current"
+  expect_body "$shop" 'CI team release'
+  forj deploy:status --target production --json >"$work/after-bundle.json"
+  grep -Fq '"live_state":"current"' "$work/after-bundle.json"
+  grep -Fq "\"live_release\":\"$updated\"" "$work/after-bundle.json"
+  rm -rf -- "$work/private-inputs"
+  echo 'Verified an older bundle with matching settings cannot replace the CI release.'
+)
 
 # Delete both previous identities, including every ignored artifact and user selection.
 rm -rf -- "$work/a-shop" "$work/a-ledger" "$work/ci-shop" "$work/settings-a" "$work/settings-ci"
@@ -330,6 +360,7 @@ SH
   test "$(app_id "$shop")" = "$shop_before"
   echo 'Verified healthy startup reused the running image without a binary download.'
   expect_refusal redirected-down forj down
+  grep -Fq 'forj use production --no-interaction down' "$work/redirected-down.log"
   expect_refusal ci-down env CI=true forj down
   expect_refusal ci-clear env CI=true forj use local
   grep -F 'CI cannot change personal selections' "$work/ci-clear.log" >/dev/null
@@ -432,10 +463,10 @@ forj new --name "$bundle" --module "example.com/$bundle" --path "$work/$bundle" 
   cd "$work/$bundle"
   forj deploy:render --arch "$(docker version --format '{{.Server.Arch}}')" --ingress external
   cd deploy/production
-  forj deploy
+  forj --confirm "$bundle-production" deploy
   docker volume create --label "dev.goforj.deploy.owner=$bundle" --label dev.goforj.deploy.operation=deploy "$bundle_lock" >/dev/null
   fixture_lock
-  if forj migrate >"$work/busy-migrate.log" 2>&1; then
+  if forj --confirm "$bundle-production" migrate >"$work/busy-migrate.log" 2>&1; then
     echo 'A portable migration ran while another operation held the deployment lock' >&2
     exit 1
   fi
@@ -443,7 +474,14 @@ forj new --name "$bundle" --module "example.com/$bundle" --path "$work/$bundle" 
   expect_environment production "$work/portable-about.json"
   fixture_lock
   docker volume rm "$bundle_lock" >/dev/null
-  forj migrate
+  forj --confirm "$bundle-production" migrate
+  if forj down </dev/null >"$work/portable-down.log" 2>&1; then
+    echo 'A portable teardown accepted redirected input' >&2
+    exit 1
+  fi
+  grep -Fq "forj --confirm $bundle-production down" "$work/portable-down.log"
+  expect_environment production "$work/portable-still-running.json"
+  forj --confirm "$bundle-production" down
   test -z "$(docker volume ls -q --filter "name=^$bundle_lock$")"
   echo 'Verified portable inspection, write exclusion, successful retry and lock release.'
 )

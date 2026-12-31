@@ -55,6 +55,7 @@ type deploymentStatus struct {
 	Listeners         deploymentListeners `json:"listeners,omitempty"`
 	liveID            string
 	imageMismatch     bool
+	canRestoreMissing bool
 	rollingBack       bool
 	rollbackCheckErr  error
 	noHTTP            bool
@@ -367,6 +368,8 @@ func inspectDeploymentServices(ctx context.Context, args []string, project strin
 // observeRelease compares running containers with the release recorded on their Docker host.
 func (s *deploymentStatus) observeRelease(active deploymentRelease) {
 	id, state := active.identifyRelease(s.Services)
+	// Only suggest up if that operation would accept the surviving replicas.
+	s.canRestoreMissing = state == "incomplete" && active.verifyServices(s.Services) == nil
 	if state == "unverified" {
 		// Only up can repair a moved image when the deployment still owns
 		// every container. A different build set needs operator inspection.
@@ -619,22 +622,26 @@ func (s deploymentStatus) printRecovery(out io.Writer, apps []string) {
 	if s.Pending != nil || s.rollingBack || s.rollbackCheckErr != nil {
 		return
 	}
-	if s.LiveState == "different" {
-		fmt.Fprintf(out, "Repair   %s  (reconcile the host release)\n", deploymentCommand(s.Target, "deploy"))
-		if s.Ingress == "managed" {
-			fmt.Fprintln(out, "         If a deployment is still switching traffic, wait for active requests to finish before retrying.")
-		}
+	if s.imageMismatch {
+		fmt.Fprintf(out, "Repair   %s up  (restore the saved images)\n", s.runtimePrefix())
+		return
+	}
+	if s.canRestoreMissing {
+		fmt.Fprintf(out, "Start    %s up  (restore missing services)\n", s.runtimePrefix())
+		return
+	}
+	switch s.LiveState {
+	case "different", "incomplete", "mixed", "unverified":
+		fmt.Fprintf(out, "Check    %s ps -a\n", s.runtimePrefix())
+		fmt.Fprintln(out, "         Wait for any active deployment to finish. Verify which release owns the containers")
+		fmt.Fprintf(out, "         and the state volume forj-deploy-state-%s before changing services.\n", s.Project)
 		return
 	}
 	if s.routeHint != "" {
 		fmt.Fprintln(out, "HTTPS   ", s.routeHint)
 		return
 	}
-	if s.imageMismatch {
-		fmt.Fprintf(out, "Repair   %s up  (restore the saved images)\n", s.runtimePrefix())
-		return
-	}
-	if s.needsRouteRepair() || s.LiveState == "incomplete" || s.LiveState == "mixed" || s.LiveState == "unverified" {
+	if s.needsRouteRepair() {
 		fmt.Fprintf(out, "Repair   %s  (after any in-progress deployment finishes)\n", deploymentCommand(s.Target, "deploy"))
 		return
 	}

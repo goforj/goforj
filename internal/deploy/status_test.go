@@ -214,11 +214,11 @@ func TestDeploymentStatusHistory(t *testing.T) {
 // TestDeploymentRecoveryAcrossCheckouts avoids suggesting startup when the live guard will refuse it.
 func TestDeploymentRecoveryAcrossCheckouts(t *testing.T) {
 	for _, tc := range []struct{ state, reason, hint string }{
-		{"different", "a different live release", "Repair   forj deploy"},
-		{"incomplete", "all services match one release", "Repair   forj deploy"},
-		{"mixed", "all services match one release", "Repair   forj deploy"},
+		{"different", "a different live release", "Check    forj use production ps -a"},
+		{"incomplete", "all services match one release", "Check    forj use production ps -a"},
+		{"mixed", "all services match one release", "Check    forj use production ps -a"},
 		{"missing", "without a live release", "Start    forj use production up"},
-		{"unverified", "could not be verified", "Repair   forj deploy"},
+		{"unverified", "could not be verified", "Check    forj use production ps -a"},
 	} {
 		status := deploymentStatus{LiveState: tc.state, Previous: &releaseStatus{}, Services: []serviceStatus{{Service: "app", State: "missing"}}}
 		status.RollbackReason = status.rollbackReason(deploymentHistory{}, deploymentTarget{})
@@ -232,14 +232,38 @@ func TestDeploymentRecoveryAcrossCheckouts(t *testing.T) {
 	}
 }
 
+// TestStatusMissingServices recommends startup only when every surviving build still belongs to the saved release.
+func TestStatusMissingServices(t *testing.T) {
+	build := strings.Repeat("a", 64)
+	active := deploymentRelease{
+		ID: strings.Repeat("c", 64), Apps: []string{"app", "worker"},
+		Manifest: "services:\n  app:\n    labels:\n      dev.goforj.build: " + build + "\n",
+	}
+	for _, tc := range []struct{ surviving, want, avoid string }{
+		{build, "forj use staging up", "ps -a"},
+		{strings.Repeat("b", 64), "forj use staging ps -a", "staging up"},
+	} {
+		status := deploymentStatus{Target: "staging", Services: []serviceStatus{
+			{Service: "app", State: "running", build: tc.surviving},
+			{Service: "worker", State: "missing"},
+		}}
+		status.observeRelease(active)
+		var out strings.Builder
+		status.printRecovery(&out, active.Apps)
+		if got := out.String(); status.LiveState != "incomplete" || !strings.Contains(got, tc.want) || strings.Contains(got, tc.avoid) {
+			t.Errorf("state %s, surviving %.12s: %s", status.LiveState, tc.surviving, got)
+		}
+	}
+}
+
 // TestDeploymentRecoveryAfterSwitch covers interruptions on either side of moving HTTPS back to the main App.
 func TestDeploymentRecoveryAfterSwitch(t *testing.T) {
 	for _, upstream := range []string{"shop-handoff:3000", "shop-web:3000"} {
 		s := deploymentStatus{Project: "shop", Domain: "shop.test", Ingress: "managed", Upstream: upstream, LiveState: "different"}
 		var out strings.Builder
 		s.printRecovery(&out, []string{"app"})
-		if got := out.String(); !strings.Contains(got, "reconcile the host release") ||
-			!strings.Contains(got, "switching traffic") || !strings.Contains(got, "active requests to finish") || strings.Contains(got, "checkout") {
+		if got := out.String(); strings.Contains(got, "forj deploy") ||
+			!strings.Contains(got, "forj-deploy-state-shop") || !strings.Contains(got, "any active deployment") || strings.Contains(got, "checkout") {
 			t.Errorf("%s: %s", upstream, got)
 		}
 		s.rollingBack = true
@@ -260,8 +284,8 @@ func TestDeploymentStatusTargetHints(t *testing.T) {
 	}{
 		{"rollback", deploymentStatus{RollbackAvailable: true}, "Rollback forj deploy:rollback --target staging"},
 		{"resume rollback", deploymentStatus{RollbackAvailable: true, rollingBack: true}, "forj deploy:rollback --target staging  (finish the interrupted rollback)"},
-		{"different live release", deploymentStatus{LiveState: "different"}, "Repair   forj deploy --target staging"},
-		{"repair", deploymentStatus{LiveState: "mixed"}, "Repair   forj deploy --target staging"},
+		{"different live release", deploymentStatus{LiveState: "different"}, "Check    forj use staging ps -a"},
+		{"repair", deploymentStatus{LiveState: "mixed"}, "Check    forj use staging ps -a"},
 		{"stopped", deploymentStatus{Services: []serviceStatus{{Service: "app", State: "exited"}}}, "Start    forj use staging up"},
 		{"restarting", deploymentStatus{Services: []serviceStatus{{Service: "app", State: "restarting"}}}, "Logs     forj use staging logs -f app"},
 		{"logs", deploymentStatus{Services: []serviceStatus{{Service: "app", ID: "one", State: "running"}}}, "Logs     forj deploy:status --target staging --logs"},

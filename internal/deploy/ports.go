@@ -297,58 +297,6 @@ func checkBundlePorts(ctx context.Context, projectName string, data []byte, with
 	return nil
 }
 
-// startBundle checks the live stack under the same host lock as source deploys.
-func (d selectedDeployment) startBundle(ctx context.Context, activate func() error) (runErr error) {
-	if !d.withdrawPorts && os.Getenv(deploymentParent) == strconv.Itoa(os.Getppid()) {
-		// The source controller already holds the lock through this child process.
-		return activate()
-	}
-	unlock, err := lockDeploymentHost(ctx, nil, d.Project, lockBundle)
-	if err != nil {
-		return err
-	}
-	defer func() { runErr = errors.Join(runErr, unlock()) }()
-	raw, err := os.ReadFile(d.Files[0])
-	if err != nil {
-		return err
-	}
-	if err := checkBundlePorts(ctx, d.Project, raw, d.withdrawPorts); err != nil {
-		return err
-	}
-	if err := checkPrivateRoute(ctx, nil, d.Project, ""); err != nil {
-		return err
-	}
-	services, err := inspectForMutation(ctx, nil, d.Binding)
-	if err != nil {
-		return err
-	}
-	var planned []string
-	for _, app := range d.Apps {
-		planned = append(planned, app.Service)
-	}
-	if err := checkRetiredApps(services, planned, nil); err != nil {
-		return err
-	}
-	if d.args[0] == "up" {
-		// Only deploy deliberately replaces a different release and runs migrations.
-		if err := checkServiceBuilds(raw, services); err != nil {
-			return err
-		}
-	}
-	if d.EnvFile != "" {
-		if err := checkBundleVolumes(ctx, nil, d.Project, ".", string(raw)); err != nil {
-			return err
-		}
-	}
-	if err := activate(); err != nil || !d.withdrawPorts {
-		return err
-	}
-	if err := removePortProxy(ctx, nil, d.Project); err != nil {
-		return fmt.Errorf("check the published ports and retry forj deploy --publish none: %w", err)
-	}
-	return nil
-}
-
 // removePortProxy withdraws this Project's transport service and network without removing unrelated Compose orphans.
 func removePortProxy(ctx context.Context, args []string, projectName string) error {
 	ids, err := portProxyIDs(ctx, args, projectName)

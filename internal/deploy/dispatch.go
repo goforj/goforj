@@ -100,6 +100,12 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 			return nil, true, err
 		}
 		if d != nil {
+			if err := d.bundleConfirmation(); err != nil {
+				return nil, true, err
+			}
+			if d.unattended && len(d.args) == 0 {
+				return nil, true, fmt.Errorf("missing bundle command. Use forj --confirm %s COMMAND", d.Project)
+			}
 			cmd, err := d.dispatch(ctx, out, nil, nil)
 			return cmd, true, err
 		}
@@ -185,7 +191,7 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 		pinned = &deploymentRelease{Project: d.Project, Daemon: choice.Daemon}
 	}
 	approve := func(app string, argv []string) error {
-		return approveOperation(name, d.Project, deploymentDockerChoice(ctx, d.Host), explicit, unattended, d.operationWarning(app, argv))
+		return approveOperation(name, d.Project, deploymentDockerChoice(ctx, d.Host), explicit, unattended, d.operationWarning(app, argv), d.changeHint())
 	}
 	cmd, err := d.dispatch(ctx, out, pinned, approve)
 	return cmd, true, err
@@ -217,9 +223,18 @@ func (d selectedDeployment) preflight(out io.Writer, label string) (bool, error)
 	}
 	err := d.validateOperation(d.args)
 	if err != nil && op != "deploy" {
+		if d.target != "" && changesStack(op) && slices.ContainsFunc(d.args[1:], misplacedTargetFlag) {
+			return true, fmt.Errorf("%w. For unattended changes, use %s", err, d.automationHint(""))
+		}
 		return true, fmt.Errorf("%w. Run %s %s --help", err, d.prefix, op)
 	}
 	return err != nil, err
+}
+
+// misplacedTargetFlag spots source flags accidentally passed to a service command.
+func misplacedTargetFlag(arg string) bool {
+	flag, _, _ := strings.Cut(arg, "=")
+	return flag == "--target" || flag == "--no-interaction"
 }
 
 // dispatch runs portable bundles and operator-owned Compose bindings.
@@ -238,21 +253,17 @@ func (d selectedDeployment) dispatch(ctx context.Context, out io.Writer, pinned 
 			return nil, err
 		}
 	}
-	locked := changesStack(args[0]) && d.portable(d.prefix)
-	appWrite := app != "" && d.portable(d.prefix) && !appInspection(argv)
+	bundleWrite := d.portable(d.prefix) && d.operationWarning(app, argv) != ""
 	migrating := args[0] == "deploy" && len(d.Migrations) > 0
 	// A single unverified Compose command has no gap between subprocesses to protect.
-	if pinned == nil && (locked || app != "" || migrating) {
+	if pinned == nil && (bundleWrite || app != "" || migrating) {
 		ctx, err = pinDockerContext(ctx, d.Host)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if locked {
-		return nil, d.runLocked(ctx, out)
-	}
-	if appWrite {
-		return nil, d.writePortableApp(ctx, app, argv, out)
+	if bundleWrite {
+		return nil, d.runBundle(ctx, app, argv, out)
 	}
 	if pinned != nil {
 		target := deploymentTarget{Project: d.Project, Host: d.Host}
@@ -282,39 +293,6 @@ func changesStack(operation string) bool {
 		return true
 	}
 	return false
-}
-
-// runLocked keeps the host lock until Compose has finished changing the selected services.
-func (d selectedDeployment) runLocked(ctx context.Context, out io.Writer) error {
-	ctx, stop := deploymentSignals(ctx)
-	defer stop()
-	activate := func() error {
-		cmd, err := d.command(ctx, d.args)
-		if err != nil {
-			return err
-		}
-		return runDeploymentCommand(cmd, out)
-	}
-	if d.args[0] != "deploy" && d.args[0] != "up" {
-		unlock, err := lockDeploymentHost(ctx, nil, d.Project, lockBundle)
-		if err != nil {
-			return err
-		}
-		_, err = d.inspectBundle(ctx)
-		if err == nil {
-			err = activate()
-		}
-		return errors.Join(err, unlock())
-	}
-	d.withdrawPorts = withdrawBundlePorts(d.args)
-	if d.withdrawPorts {
-		d.args = d.args[:1]
-	}
-	err := d.startBundle(ctx, activate)
-	if err == nil && d.withdrawPorts {
-		fmt.Fprintf(out, "Removed the previous TCP and UDP mappings for %s.\n", d.Project)
-	}
-	return err
 }
 
 // docker uses the active Docker context unless the deployment selects an SSH host.
@@ -364,6 +342,11 @@ func (d composeDeployment) validate() error {
 func (d selectedDeployment) invocation() (string, []string, error) {
 	args := d.args
 	if isDeploymentOperation(args[0]) {
+		if args[0] == "logs" && !slices.ContainsFunc(args[1:], func(arg string) bool {
+			return arg == "--tail" || strings.HasPrefix(arg, "--tail=")
+		}) {
+			args = append(slices.Clip(args), "--tail="+compose.DefaultLogTail)
+		}
 		return "", args, nil
 	}
 	prefix := d.prefix
@@ -485,6 +468,9 @@ func (d selectedDeployment) validateOperation(args []string) error {
 			}
 			if value == "" || strings.HasPrefix(value, "-") {
 				return fmt.Errorf("%s requires a value", flag)
+			}
+			if flag == "--tail" && !compose.ValidLogTail(value) {
+				return errors.New("--tail requires a non-negative integer or all")
 			}
 		}
 	}
@@ -637,6 +623,13 @@ func (d selectedDeployment) execApp(ctx context.Context, name string, args []str
 	execution = append(execution, id)
 	if write {
 		run.token = rand.Text()
+		// Generated images provide the receipt tools. Only an override can
+		// replace that image or change the writer's filesystem permissions.
+		if len(d.Files) > 1 {
+			if err := run.checkReceipt(ctx, d.composeDeployment); err != nil {
+				return appExecution{}, err
+			}
+		}
 		execution = append(execution, "/bin/sh", "-c", appWriteScript, run.token, run.receiptPath())
 	}
 	execution = append(execution, app.Binary)

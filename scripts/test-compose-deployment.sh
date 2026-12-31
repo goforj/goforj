@@ -209,14 +209,14 @@ expect_missing_environment() {
 expect_offline_refusal() {
   forj deploy:render --arch "$(docker version --format '{{.Server.Arch}}')"
   cp deploy/production/.env "$work/offline.env"
-  # The portable build can refresh generated source. Exercise the ordinary deploy retry.
+  # The portable build must leave an ordinary source deployment usable.
   if source_deploy --json >"$work/offline.json" 2>"$work/offline.log"; then
     echo "A render bypassed the existing volume check" >&2
     exit 1
   fi
   test ! -s "$work/offline.json"
   grep -F "already has data volumes for $project" "$work/offline.log" || { cat "$work/offline.log" >&2; exit 1; }
-  if (cd deploy/production && forj deploy) >"$work/copied.log" 2>&1; then
+  if (cd deploy/production && forj --confirm "$project" deploy) >"$work/copied.log" 2>&1; then
     echo "A copied bundle replaced existing credentials" >&2
     exit 1
   fi
@@ -316,6 +316,8 @@ web=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["upstream"].split
 
 first=$(service_id)
 test -n "$first"
+docker exec "$first" sh -c 'test "$APP_URL" = https://shop.lab.test'
+echo "Verified the generated App uses its managed HTTPS origin."
 # Distinguish a missing container from image or configuration churn on a repeat deploy.
 service_fingerprint() {
   docker inspect --format '{{.Id}} {{.Image}} {{index .Config.Labels "com.docker.compose.config-hash"}} {{index .Config.Labels "dev.goforj.build"}}' "$1"
@@ -767,11 +769,11 @@ if ! $sqlite; then
   forj use production --no-interaction up
   test "$(service_id)" = "$running"
   test "$(read_app)" = 'Runner release'
-  if (cd "$bundle" && forj up --build) >"$work/stale-bundle.log" 2>&1; then
+  if (cd "$bundle" && forj --confirm "$project" up --build) >"$work/stale-bundle.log" 2>&1; then
     echo "An old portable bundle replaced the CI release" >&2
     exit 1
   fi
-  grep -Fq 'already serves https://shop.lab.test' "$work/stale-bundle.log"
+  grep -Fq 'has managed deployment state' "$work/stale-bundle.log"
   test "$(service_id)" = "$running"
   test "$(read_app)" = 'Runner release'
   echo "Verified host runtime commands, confirmation and portable bundle protection after CI deployment."

@@ -45,7 +45,7 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 	if target.Project != history.Active.Project || target.Domain != "" && target.Domain != domain {
 		return errors.New("the saved route differs from the last deployment")
 	}
-	if err := h.approve(c.Target, c.NoInteraction, "Remove public HTTPS for "+domain); err != nil {
+	if err := h.approve("deploy:unroute", c.Target, c.NoInteraction, "Remove public HTTPS for "+domain); err != nil {
 		return err
 	}
 	ctx, stop := deploymentSignals(ctx)

@@ -332,29 +332,28 @@ func operationFlagsForTarget(cmd *command.Command, name *string, unattended *boo
 	cmd.Flag(unattended).Name("no-interaction").Help("Confirm the operation for the explicit --target without prompting")
 }
 
-// approve names the destination on stderr, keeping stdout usable by pipelines.
-func (h *hostDeployment) approve(explicit string, unattended bool, reason string) error {
-	return approveOperation(h.name, h.project, h.label(), explicit != "", unattended, reason)
+// approve names the source operation so a refusal gives the correct automation syntax.
+func (h *hostDeployment) approve(op, explicit string, unattended bool, reason string) error {
+	return approveOperation(h.name, h.project, h.label(), explicit != "", unattended, reason, deploymentCommand(h.name, op)+" --no-interaction")
 }
 
-// approveOperation never treats EOF, redirected input or an implicit selection
-// as consent. Scripts must name the target and request unattended operation.
-func approveOperation(name, project, host string, explicit, unattended bool, reason string) error {
+// approveOperation keeps destination cues on stderr so stdout remains machine-readable.
+func approveOperation(name, project, host string, explicit, unattended bool, reason, hint string) error {
 	fmt.Fprintf(os.Stderr, "[%s] %s · %s\n", name, strings.TrimSuffix(project, "-"+name), host)
-	if reason == "" {
+	return confirmChange(project, reason, hint, explicit, unattended)
+}
+
+// confirmChange never treats redirected input, an implicit destination or an
+// incomplete line as consent.
+func confirmChange(project, reason, hint string, explicit, unattended bool) error {
+	if reason == "" || explicit && unattended {
 		return nil
 	}
-	if unattended && explicit {
-		return nil
-	}
-	if !deploymentTerminal() || unattended {
-		return fmt.Errorf("%s. Confirmation required for %s. For automation specify the target and --no-interaction", reason, project)
+	if unattended || !deploymentTerminal() {
+		return fmt.Errorf("%s. Confirmation required for %s. For automation use %s", reason, project, hint)
 	}
 	fmt.Fprintf(os.Stderr, "%s.\nType %s to continue: ", reason, project)
-	if err := confirmProject(os.Stdin, project); err != nil {
-		return err
-	}
-	return nil
+	return confirmProject(os.Stdin, project)
 }
 
 // confirmProject requires the complete Compose project name on one input line.

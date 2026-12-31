@@ -13,6 +13,60 @@ import (
 	"time"
 )
 
+// TestCustomImageReceipts distinguishes a failed capability check from a lost
+// Docker session after launch, even when both return status 127.
+func TestCustomImageReceipts(t *testing.T) {
+	const docker = `"exec BBBB")
+ test -f owner
+ case "$6" in
+ probe-*)
+   test "$3 $4 $7" = '/bin/sh -c /dev/shm/.forj-exit-BBBB'
+   case "$SCENARIO" in
+   missing) exit 127 ;;
+   unwritable) exit 1 ;;
+   stale) printf 'previous:ready' ;;
+   *) printf '%s:ready' "$6" ;;
+   esac ;;
+ check)
+   if test "$SCENARIO" = disconnect; then exit 127; fi
+   /bin/cat token ;;
+ *) exit 9 ;;
+ esac ;;
+"exec -i")
+ test -f owner
+ printf '%s:0' "$7" > token
+ if test "$SCENARIO" = disconnect; then exit 127; fi ;;`
+	for _, scenario := range []string{"missing", "unwritable", "stale", "ready", "disconnect"} {
+		t.Run(scenario, func(t *testing.T) {
+			h := fakeHost(t, docker)
+			t.Setenv("SCENARIO", scenario)
+			r := &h.record.History.Active
+			r.Binding = strings.Replace(r.Binding, "[compose.yaml]", "[compose.yaml, compose.override.yaml]", 1)
+			h.record.Override = []byte("services: {}\n")
+			r.Inputs = settingsDigest(h.record.Environment, h.record.Override, nil)
+			writeFakeHost(t, h)
+			_, _, err := Dispatch([]string{"use", "production", "--no-interaction", "migrate"}, io.Discard)
+			_, lock := os.Stat("owner")
+			_, launched := os.Stat("token")
+			switch scenario {
+			case "ready":
+				if err != nil || launched != nil || !os.IsNotExist(lock) {
+					t.Fatalf("valid image rejected or left locked: %v, %v, %v", err, launched, lock)
+				}
+			case "disconnect":
+				if !errors.Is(err, errAppExitUnconfirmed) || launched != nil || lock != nil {
+					t.Fatalf("unconfirmed writer lost the lock: %v, %v, %v", err, launched, lock)
+				}
+			default:
+				if err == nil || !strings.Contains(err.Error(), "did not start") || !strings.Contains(err.Error(), "/bin/sh") ||
+					!os.IsNotExist(launched) || !os.IsNotExist(lock) || errors.Is(err, errAppExitUnconfirmed) {
+					t.Fatalf("expected preflight refusal before launch: %v, %v, %v", err, launched, lock)
+				}
+			}
+		})
+	}
+}
+
 // TestAppWriteScript exercises the Linux runtime's shell contract directly.
 // The App alone interprets its arguments and stdin, including literal shell syntax.
 func TestAppWriteScript(t *testing.T) {
@@ -26,6 +80,9 @@ read -r line || exit 12
 printf '%s\n%s' "$line" "$1"
 exit "$2"`
 	path := filepath.Join(t.TempDir(), "receipt")
+	if got, err := exec.CommandContext(t.Context(), "/bin/sh", "-c", appProbeScript, "probe", path).Output(); err != nil || string(got) != "probe:ready" {
+		t.Fatalf("probe failed: %q, %v", got, err)
+	}
 	for _, status := range []string{"0", "42"} {
 		token := "current" + status
 		cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", appWriteScript, token, path, "/bin/sh", "-c", app, "app", argument, status)

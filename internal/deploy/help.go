@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"goforj.dev/internal/clioutput"
+	"goforj.dev/internal/compose"
 	"goforj.dev/internal/deploy/targets"
 	"goforj.dev/project"
 )
@@ -18,7 +19,7 @@ var deploymentOperations = []struct{ name, summary, usage string }{
 	{"up", "Start services in the background and wait for readiness", "[SERVICE...] [--build] [--pull POLICY] [--scale SERVICE=N] [--wait-timeout SECONDS]"},
 	{"deploy", "Rebuild and start the stack, running configured migrations first", ""},
 	{"ps", "Show service status and published ports", "[--all] [--format json] [--quiet]"},
-	{"logs", "Read or follow service logs", "[SERVICE...] [--tail N] [--since TIME] [-f]"},
+	{"logs", "Read or follow service logs (last " + compose.DefaultLogTail + " lines per service by default)", "[SERVICE...] [--tail N|all] [--since TIME] [-f]"},
 	{"restart", "Restart services", "[SERVICE...]"},
 	{"stop", "Stop services and keep their containers", "[SERVICE...]"},
 	{"start", "Start stopped services", "[SERVICE...]"},
@@ -121,6 +122,29 @@ func deploymentHelpRequest(args []string) (string, bool) {
 	return args[0], isDeploymentOperation(args[0]) && (slices.Contains(args[1:], "--help") || slices.Contains(args[1:], "-h"))
 }
 
+// changeHint never echoes App arguments or turns a scoped service change into
+// an instruction to change the entire stack.
+func (d selectedDeployment) changeHint() string {
+	if len(d.args) == 1 && changesStack(d.args[0]) {
+		return d.automationHint(d.args[0])
+	}
+	return d.automationHint("")
+}
+
+// automationHint uses the same command order for offline help and active prompts.
+func (d selectedDeployment) automationHint(operation string) string {
+	if operation == "" {
+		operation = "COMMAND"
+	}
+	if d.saved && operation == "deploy" {
+		return deploymentCommand(d.target, operation) + " --no-interaction"
+	}
+	if d.target == "" {
+		return "forj --confirm " + d.Project + " " + operation
+	}
+	return runtimePrefix(d.target) + " --no-interaction " + operation
+}
+
 // help shares operation descriptions across scripts and bundles.
 func (d selectedDeployment) help(out io.Writer, operation, label string) error {
 	var b strings.Builder
@@ -166,8 +190,8 @@ func (d selectedDeployment) help(out io.Writer, operation, label string) error {
 	if operation == "" || operation == "deploy" || operation == "up" {
 		d.writeReleaseHelp(&b, operation, prefix)
 	}
-	if strings.HasPrefix(d.prefix, "forj use ") && (operation == "" || changesStack(operation)) {
-		fmt.Fprintf(&b, "For unattended changes, run %s --no-interaction COMMAND.\n", d.prefix)
+	if (d.target != "" || d.portable(d.prefix)) && (operation == "" || changesStack(operation)) {
+		fmt.Fprintf(&b, "For unattended changes, run %s.\n", d.automationHint(operation))
 	}
 	_, err := io.WriteString(out, b.String())
 	return err

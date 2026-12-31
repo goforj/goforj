@@ -68,7 +68,7 @@ func (h *hostDeployment) runtime(ctx context.Context, d selectedDeployment, out 
 		return nil, err
 	}
 	reason := d.operationWarning(app, argv)
-	if err := approveOperation(h.name, h.project, h.label(), d.explicit, d.unattended, reason); err != nil {
+	if err := approveOperation(h.name, h.project, h.label(), d.explicit, d.unattended, reason, d.changeHint()); err != nil {
 		return nil, err
 	}
 	if reason != "" {

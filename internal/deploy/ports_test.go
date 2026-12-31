@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"goforj.dev/internal/commandtest"
-	"goforj.dev/internal/compose"
 	"goforj.dev/internal/deploy/targets"
 	"gopkg.in/yaml.v3"
 )
@@ -263,26 +262,24 @@ func TestDeploymentPrivateStart(t *testing.T) {
 	}
 }
 
-// TestDeploymentControllerPortCheck confines the redundant probe exemption to the immediate child.
+// TestDeploymentControllerPortCheck confines inheritance to a plain activation by the immediate child.
 func TestDeploymentControllerPortCheck(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-	binding := compose.Binding{Project: "shop", Files: []string{"missing"}}
-	d := selectedDeployment{composeDeployment: composeDeployment{Binding: binding}, args: []string{"deploy"}}
-	started := false
-	activate := func() error { started = true; return nil }
 	t.Setenv(deploymentParent, strconv.Itoa(os.Getppid()))
-	if err := d.startBundle(t.Context(), activate); err != nil || !started {
-		t.Fatalf("controller could not start its child: %v", err)
-	}
-	started = false
-	d.withdrawPorts = true
-	if err := d.startBundle(t.Context(), activate); err == nil || started {
-		t.Fatalf("unexpected explicit withdrawal: %v", err)
+	for _, tc := range []struct {
+		args string
+		want bool
+	}{
+		{"deploy", true}, {"up", true}, {"deploy --publish none", false}, {"up --build", false},
+		{"down", false}, {"restart", false}, {"app migrate", false},
+	} {
+		d := selectedDeployment{args: strings.Fields(tc.args)}
+		if d.controllerActivation() != tc.want {
+			t.Fatalf("unexpected controller privileges for %q", tc.args)
+		}
 	}
 	t.Setenv(deploymentParent, strconv.Itoa(os.Getpid()))
-	d.withdrawPorts = false
-	if err := d.startBundle(t.Context(), activate); err == nil || started {
-		t.Fatalf("stale marker bypassed verification: %v", err)
+	if (selectedDeployment{args: []string{"deploy"}}).controllerActivation() {
+		t.Fatal("stale marker bypassed verification")
 	}
 }
 

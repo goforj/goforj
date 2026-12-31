@@ -29,6 +29,17 @@ func Completions(args []string) ([]string, bool) {
 			return nil, true
 		}
 		if d != nil {
+			if d.portable(d.prefix) {
+				if len(args) == 0 {
+					return append(d.completions(), "--confirm"), true
+				}
+				if len(args) == 1 && args[0] == "--confirm" {
+					return []string{d.Project}, true
+				}
+				if err := d.bundleConfirmation(); err != nil {
+					return nil, true
+				}
+			}
 			return d.completions(), true
 		}
 		if len(args) == 0 || !runtimeCommand(args) {

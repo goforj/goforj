@@ -34,6 +34,7 @@ case "$1 $2" in
 "volume create") [ "$MODE" != busy ] || exit 2; echo "${4#*=}" >owner ;;
 "volume inspect") read -r owner <owner; echo "$owner" ;;
 "volume rm") /bin/rm owner ;;
+"volume ls") test -f owner ;;
 "ps -a") echo "$ROUTE" ;;
 "exec forj-ingress") echo '[{"project":"shop","domain":"shop.test","upstream":"shop-web:3000"}]' ;;
 "ps -aq") [ "$MODE" != unavailable ] || exit 3; if [ "$MODE" != fresh ]; then echo proxy; fi ;;
@@ -65,33 +66,33 @@ esac
 	if options, ok := Completions([]string{"deploy"}); !ok || !slices.Contains(options, "--publish=none") {
 		t.Fatalf("missing port withdrawal option: %v", options)
 	}
-	if _, _, err := Dispatch([]string{"up"}, io.Discard); !errors.Is(err, os.ErrNotExist) {
+	if _, _, err := Dispatch([]string{"--confirm", "shop", "up"}, io.Discard); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected missing manifest, got %v", err)
 	}
 	write("compose.yaml", compose.GeneratedHeader+"services:\n  forj-ports:\n    labels:\n      dev.goforj.ports: shop\n")
-	if _, _, err := Dispatch([]string{"deploy", "--publish", "none"}, io.Discard); err == nil || !strings.Contains(err.Error(), "deploy:render") {
+	if _, _, err := Dispatch([]string{"--confirm", "shop", "deploy", "--publish", "none"}, io.Discard); err == nil || !strings.Contains(err.Error(), "deploy:render") {
 		t.Fatalf("accepted a bundle with ports: %v", err)
 	}
-	if cmd, _, err := Dispatch([]string{"up"}, io.Discard); err != nil || cmd != nil {
+	if cmd, _, err := Dispatch([]string{"--confirm", "shop", "up"}, io.Discard); err != nil || cmd != nil {
 		t.Fatalf("published bundle should start normally: %v", err)
 	}
 	t.Setenv("ROUTE", "running forj-ingress go-v1")
-	if _, _, err := Dispatch([]string{"deploy"}, io.Discard); err == nil || !strings.Contains(err.Error(), "shop.test") {
+	if _, _, err := Dispatch([]string{"--confirm", "shop", "deploy"}, io.Discard); err == nil || !strings.Contains(err.Error(), "shop.test") {
 		t.Fatalf("missed existing HTTPS route: %v", err)
 	}
 	t.Setenv("ROUTE", "")
 	write("compose.yaml", compose.GeneratedHeader+"services: {app: {image: demo}}\n")
 	for _, op := range []string{"up", "deploy"} {
-		if cmd, _, err := Dispatch([]string{op}, io.Discard); cmd != nil || err == nil || !strings.Contains(err.Error(), "forj deploy --publish none") {
+		if cmd, _, err := Dispatch([]string{"--confirm", "shop", op}, io.Discard); cmd != nil || err == nil || !strings.Contains(err.Error(), "forj deploy --publish none") {
 			t.Errorf("expected %s to stop with a recovery command: %v", op, err)
 		}
 	}
 	t.Setenv("MODE", "unavailable")
-	if _, _, err := Dispatch([]string{"deploy"}, io.Discard); err == nil || !strings.Contains(err.Error(), "proxy ps") {
+	if _, _, err := Dispatch([]string{"--confirm", "shop", "deploy"}, io.Discard); err == nil || !strings.Contains(err.Error(), "proxy ps") {
 		t.Fatalf("inconclusive port check: %v", err)
 	}
 	t.Setenv("MODE", "fresh")
-	if cmd, _, err := Dispatch([]string{"deploy"}, io.Discard); cmd != nil || err != nil {
+	if cmd, _, err := Dispatch([]string{"--confirm", "shop", "deploy"}, io.Discard); cmd != nil || err != nil {
 		t.Fatalf("new private stack blocked: %v", err)
 	}
 	for _, tc := range []struct{ mode, args, problem string }{
@@ -107,7 +108,7 @@ esac
 			t.Setenv("MODE", tc.mode)
 			write("calls", "")
 			var out strings.Builder
-			cmd, handled, err := Dispatch(strings.Fields(tc.args), &out)
+			cmd, handled, err := Dispatch(append([]string{"--confirm", "shop"}, strings.Fields(tc.args)...), &out)
 			var exit ExitError
 			if errors.As(err, &exit) != (tc.mode == "failed") || tc.mode == "failed" && exit.ExitCode() != 4 {
 				t.Fatalf("incorrect Compose exit status: %v", err)
@@ -139,7 +140,7 @@ esac
 	}
 	write("forj.deploy.yml", binding+"migrations: [migrate_app]\n")
 	write("calls", "")
-	if _, _, err := Dispatch([]string{"deploy", "--publish=none"}, io.Discard); err == nil || !strings.Contains(err.Error(), "migration service") {
+	if _, _, err := Dispatch([]string{"--confirm", "shop", "deploy", "--publish=none"}, io.Discard); err == nil || !strings.Contains(err.Error(), "migration service") {
 		t.Fatalf("missing migration did not block withdrawal: %v", err)
 	}
 	log, err := os.ReadFile("calls")
