@@ -137,7 +137,9 @@ If deployment or rollback stops during HTTPS handoff, do not remove either App c
 
 If the host is replaced, restore production settings, override inputs, App data volumes, and required Ingress state from private backups before deploying. Keep the original Compose project name. The host deployment volume contains release metadata but does not back up App data or restore a Docker daemon. A replacement daemon starts new history and cannot use the old host's rollback record.
 
-Deployments and runtime mutations use a host-side lock named `forj-deploy-lock-<compose-project>`. If GoForj reports a lock, check other operators, CI jobs, and running containers before retrying. If a client died and left the lock behind, verify no deployment is active and check the lock volume's `dev.goforj.deploy.owner` label before removing that exact lock volume. Never remove the deployment state or App data volumes as lock cleanup.
+An App command such as `forj migrate` can finish in the container after your terminal disconnects. Check its result before retrying. GoForj waits up to 30 seconds for the container to confirm that the command exited. If it cannot confirm the exit, the error names the container and the lock that GoForj kept.
+
+To investigate a lock, run `docker top <container-id> -eo pid,comm` on the target host. Check with other operators and CI before removing a stale `forj-deploy-lock-<compose-project>` volume. Verify that no command or deployment is active and check the lock's `dev.goforj.deploy.owner` label. Keep the deployment state and App data volumes.
 
 ## Route traffic
 
@@ -150,7 +152,7 @@ curl -fsS https://shop.example.com/-/ready
 
 For an eligible HTTP-only default App, GoForj starts the replacement, checks readiness and switches HTTPS through GoForj Ingress before retiring the old container. A single generated HTTP App with a migration can use the same handoff. Keep schema changes compatible with both versions. A custom override, combined worker or scheduler roles, and raw port listeners need their own availability plan.
 
-Use `--ingress external` when an existing container proxy connects to the Project network. The App listens on its internal port, which deployment output reports. Use `--ingress loopback` for private host access. An existing managed domain stays public until you run `forj deploy:unroute`. This leaves the App running.
+Use `--ingress external` when an existing container proxy connects to the Project network. The App listens on its internal port, which deployment output reports. Use `--ingress loopback` for private host access. An existing managed domain stays public until you run `forj deploy:unroute`. This leaves the App running. If the command times out while requests are draining, rerun it after those requests finish, even if you plan to change the domain.
 
 Publish raw TCP or UDP ports with one `--publish` flag per mapping. A named App in a mapping must fit Docker's 63-character DNS label limit. The public listener uses all IPv4 interfaces. The App owns authentication and encryption for these connections. Published HTTP ports do not use managed HTTPS. An explicit list replaces the target's saved mappings. Use `none` to clear them. If your override customizes `forj-ports`, remove that service from the override in the same deployment.
 
@@ -218,7 +220,7 @@ apps:
   admin: {service: staff, binary: /admin}
 ```
 
-Use the custom binding by naming the target before the command. `forj use qa deploy` deploys its Compose stack, while `forj use qa admin about` runs the `admin` App command. Custom bindings own their Compose lifecycle and do not use generated deployment history or migrations.
+Run `forj use qa` in the directory containing `deploy/qa.yml`, then use `forj ps` or `forj admin about`. This works without a GoForj source checkout. Run `forj use local` to clear the selection. For a single command, use `forj use qa deploy`. Custom bindings own their Compose lifecycle and do not use generated deployment history or migrations.
 
 ## Validate deployment behavior
 
