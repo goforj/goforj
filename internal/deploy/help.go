@@ -9,54 +9,9 @@ import (
 	"strings"
 
 	"goforj.dev/internal/clioutput"
-	"goforj.dev/internal/compose"
 	"goforj.dev/internal/deploy/targets"
 	"goforj.dev/project"
 )
-
-// deploymentOperations is shared by dispatch and help so the advertised commands stay executable.
-var deploymentOperations = []struct{ name, summary, usage string }{
-	{"up", "Start services in the background and wait for readiness", "[SERVICE...] [--build] [--pull POLICY] [--scale SERVICE=N] [--wait-timeout SECONDS]"},
-	{"deploy", "Rebuild and start the stack, running configured migrations first", ""},
-	{"ps", "Show service status and published ports", "[--all] [--format json] [--quiet]"},
-	{"logs", "Read or follow service logs (last " + compose.DefaultLogTail + " lines per service by default)", "[SERVICE...] [--tail N|all] [--since TIME] [-f]"},
-	{"restart", "Restart services", "[SERVICE...]"},
-	{"stop", "Stop services and keep their containers", "[SERVICE...]"},
-	{"start", "Start stopped services", "[SERVICE...]"},
-	{"down", "Remove the stack and keep named volumes", ""},
-}
-
-// operationFlags keeps completion and validation on the same per-command allowlist.
-func operationFlags(op string) []string {
-	switch op {
-	case "logs":
-		return []string{"-f", "--follow", "--tail", "--since"}
-	case "ps":
-		return []string{"-a", "--all", "--format", "-q", "--quiet"}
-	case "up", "deploy":
-		return []string{"--build", "--pull", "--scale", "--wait-timeout"}
-	}
-	return nil
-}
-
-// operationFlagTakesValue keeps option values out of the service names seen by completion.
-func operationFlagTakesValue(flag string) bool {
-	switch flag {
-	case "--pull", "--scale", "--wait-timeout", "--tail", "--since", "--format":
-		return true
-	}
-	return false
-}
-
-// isDeploymentOperation reserves only stack commands, leaving other names available to Apps.
-func isDeploymentOperation(name string) bool {
-	for _, op := range deploymentOperations {
-		if name == op.name {
-			return true
-		}
-	}
-	return false
-}
 
 // reservedAppName keeps help and completion consistent when the CLI owns the same name.
 func reservedAppName(prefix, name string) bool {

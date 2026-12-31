@@ -288,11 +288,8 @@ type ExitError struct{ *exec.ExitError }
 
 // changesStack separates Compose mutations from inspection and commands delegated to Apps.
 func changesStack(operation string) bool {
-	switch operation {
-	case "deploy", "up", "start", "restart", "stop", "down":
-		return true
-	}
-	return false
+	op, _ := operationPolicy(operation)
+	return op.mutates
 }
 
 // docker uses the active Docker context unless the deployment selects an SSH host.

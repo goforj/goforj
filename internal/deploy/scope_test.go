@@ -404,3 +404,56 @@ func TestSelectedAppDeploymentNames(t *testing.T) {
 		}
 	}
 }
+
+// TestDeploymentCommandPolicy pins ownership exceptions independently of the shared metadata.
+func TestDeploymentCommandPolicy(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, tc := range []struct {
+		name                         string
+		operation, source, appOwned  bool
+		mutates, explicitSourceLocal bool
+	}{
+		{"up", true, false, true, true, false},
+		{"deploy", true, true, true, true, false},
+		{"ps", true, false, true, false, false},
+		{"logs", true, false, true, false, false},
+		{"restart", true, false, true, true, false},
+		{"stop", true, false, true, true, false},
+		{"start", true, false, true, true, false},
+		{"down", true, false, false, true, false},
+		{"use", false, true, true, false, false},
+		{"host:provision", false, true, true, false, true},
+		{"deploy:render", false, true, true, false, true},
+		{"deploy:status", false, true, true, false, true},
+		{"deploy:settings", false, true, true, false, true},
+		{"deploy:listen", false, true, true, false, true},
+		{"deploy:ci", false, true, true, false, true},
+		{"deploy:rollback", false, true, true, false, true},
+		{"deploy:unroute", false, true, true, false, true},
+		{"deploy:future", false, true, false, false, true},
+		{"build", false, true, false, false, true},
+		{"completion", false, true, false, false, false},
+		{"__complete", false, true, false, false, false},
+		{"about", false, false, false, false, false},
+		{"UP", false, false, false, false, false},
+		{"", false, false, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isDeploymentOperation(tc.name); got != tc.operation {
+				t.Errorf("operation = %v, want %v", got, tc.operation)
+			}
+			if got := sourceCommand(tc.name); got != tc.source {
+				t.Errorf("source = %v, want %v", got, tc.source)
+			}
+			if got := AppOwnedCommand(tc.name); got != tc.appOwned {
+				t.Errorf("App ownership = %v, want %v", got, tc.appOwned)
+			}
+			if got := changesStack(tc.name); got != tc.mutates {
+				t.Errorf("mutation = %v, want %v", got, tc.mutates)
+			}
+			if got := explicitSourceName(tc.name); got != tc.explicitSourceLocal {
+				t.Errorf("explicit source = %v, want %v", got, tc.explicitSourceLocal)
+			}
+		})
+	}
+}

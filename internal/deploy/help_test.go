@@ -621,3 +621,43 @@ func TestSavedDeploymentRecoveryHints(t *testing.T) {
 		}
 	}
 }
+
+// TestDeploymentOperationPolicyOptions keeps advertised options executable and unknown commands unprivileged.
+func TestDeploymentOperationPolicyOptions(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		flags []string
+	}{
+		{"up", []string{"--build", "--pull", "--scale", "--wait-timeout"}},
+		{"deploy", []string{"--build", "--pull", "--scale", "--wait-timeout"}},
+		{"ps", []string{"-a", "--all", "--format", "-q", "--quiet"}},
+		{"logs", []string{"-f", "--follow", "--tail", "--since"}},
+		{"restart", nil}, {"stop", nil}, {"start", nil}, {"down", nil}, {"about", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := operationFlags(tc.name); !slices.Equal(got, tc.flags) {
+				t.Fatalf("options = %q, want %q", got, tc.flags)
+			}
+			d := selectedDeployment{}
+			for _, flag := range tc.flags {
+				args := []string{tc.name, flag}
+				if operationFlagTakesValue(flag) {
+					args = append(args, "1")
+				}
+				if err := d.validateOperation(args); err != nil {
+					t.Errorf("advertised option %q: %v", args, err)
+				}
+			}
+			if got := d.completions(); isDeploymentOperation(tc.name) && !slices.Contains(got, tc.name) {
+				t.Errorf("operation missing from completion: %q", got)
+			}
+		})
+	}
+	seen := make(map[string]bool)
+	for _, op := range deploymentOperations {
+		if seen[op.name] || op.summary == "" {
+			t.Errorf("duplicate or undocumented operation %q", op.name)
+		}
+		seen[op.name] = true
+	}
+}

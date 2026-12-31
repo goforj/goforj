@@ -6,19 +6,93 @@ import (
 	"slices"
 	"strings"
 
+	"goforj.dev/internal/compose"
 	"goforj.dev/project"
 )
+
+// deploymentOperation keeps stack ownership and safeguards beside the advertised command.
+// source selects the checkout workflow. appOwned preserves existing App selectors.
+type deploymentOperation struct {
+	name, summary, usage string
+	flags                []string
+	mutates              bool
+	source               bool
+	appOwned             bool
+}
+
+// activationFlags keeps deploy and up on the same Compose option allowlist.
+var activationFlags = []string{"--build", "--pull", "--scale", "--wait-timeout"}
+
+// deploymentOperations is shared by routing, validation, help and completion.
+// down predates deployment support and keeps its framework ownership after an App selector.
+var deploymentOperations = []deploymentOperation{
+	{
+		name: "up", summary: "Start services in the background and wait for readiness",
+		usage: "[SERVICE...] [--build] [--pull POLICY] [--scale SERVICE=N] [--wait-timeout SECONDS]",
+		flags: activationFlags, mutates: true, appOwned: true,
+	},
+	{
+		name: "deploy", summary: "Rebuild and start the stack, running configured migrations first",
+		flags: activationFlags, mutates: true, source: true, appOwned: true,
+	},
+	{
+		name: "ps", summary: "Show service status and published ports", usage: "[--all] [--format json] [--quiet]",
+		flags: []string{"-a", "--all", "--format", "-q", "--quiet"}, appOwned: true,
+	},
+	{
+		name: "logs", summary: "Read or follow service logs (last " + compose.DefaultLogTail + " lines per service by default)",
+		usage: "[SERVICE...] [--tail N|all] [--since TIME] [-f]",
+		flags: []string{"-f", "--follow", "--tail", "--since"}, appOwned: true,
+	},
+	{name: "restart", summary: "Restart services", usage: "[SERVICE...]", mutates: true, appOwned: true},
+	{name: "stop", summary: "Stop services and keep their containers", usage: "[SERVICE...]", mutates: true, appOwned: true},
+	{name: "start", summary: "Start stopped services", usage: "[SERVICE...]", mutates: true, appOwned: true},
+	{name: "down", summary: "Remove the stack and keep named volumes", mutates: true},
+}
+
+// operationPolicy resolves exact names so unknown App commands acquire no stack privileges.
+func operationPolicy(name string) (deploymentOperation, bool) {
+	for _, op := range deploymentOperations {
+		if op.name == name {
+			return op, true
+		}
+	}
+	return deploymentOperation{}, false
+}
+
+// operationFlags keeps completion and validation on the same per-command allowlist.
+func operationFlags(name string) []string {
+	op, _ := operationPolicy(name)
+	return op.flags
+}
+
+// operationFlagTakesValue keeps option values out of the service names seen by completion.
+func operationFlagTakesValue(flag string) bool {
+	switch flag {
+	case "--pull", "--scale", "--wait-timeout", "--tail", "--since", "--format":
+		return true
+	}
+	return false
+}
+
+// isDeploymentOperation reserves only stack commands, leaving other names available to Apps.
+func isDeploymentOperation(name string) bool {
+	_, ok := operationPolicy(name)
+	return ok
+}
+
+// deploymentSourceCommands lists checkout commands introduced by deployment support.
+// An App selector gives these names back to the App, just like the new stack commands.
+var deploymentSourceCommands = []string{
+	"use", "host:provision", "deploy:render", "deploy:status", "deploy:settings",
+	"deploy:listen", "deploy:ci", "deploy:rollback", "deploy:unroute",
+}
 
 // AppOwnedCommand preserves App ownership of command names introduced by deployment support.
 // These names belong to the framework only when no App selector precedes them.
 func AppOwnedCommand(name string) bool {
-	switch name {
-	case "up", "ps", "logs", "start", "stop", "restart", "use", "deploy", "host:provision",
-		"deploy:render", "deploy:status", "deploy:settings", "deploy:listen", "deploy:ci", "deploy:rollback", "deploy:unroute":
-		return true
-	default:
-		return false
-	}
+	op, _ := operationPolicy(name)
+	return op.appOwned || slices.Contains(deploymentSourceCommands, name)
 }
 
 // scopedRuntimeCommand resolves new framework names as App commands after an App selector.
@@ -70,8 +144,7 @@ func runtimeCommand(args []string) bool {
 	if sourceCommand(args[0]) {
 		return false
 	}
-	switch args[0] {
-	case "up", "down", "ps", "logs", "start", "stop", "restart":
+	if isDeploymentOperation(args[0]) {
 		return true
 	}
 	if len(args) > 1 && scopeApp(args[0]) {
@@ -85,8 +158,14 @@ func runtimeCommand(args []string) bool {
 
 // sourceCommand lists authoring commands independently of an App's runtime grammar.
 func sourceCommand(name string) bool {
+	if op, ok := operationPolicy(name); ok {
+		return op.source
+	}
+	if slices.Contains(deploymentSourceCommands, name) {
+		return true
+	}
 	switch name {
-	case "dev", "build", "new", "generate", "render", "run", "use", "deploy", "host:provision",
+	case "dev", "build", "new", "generate", "render", "run",
 		"completion", "__complete", "help", "openapi:validate", "resources:list", "resources:show", "resources:migrate",
 		"test:render", "test:renders", "test:integration", "test:console", "test:openapi":
 		return true
