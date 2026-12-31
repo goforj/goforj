@@ -96,12 +96,16 @@ func TestUsePersistsVerifiedContext(t *testing.T) {
 // TestUseListsTargetsOffline keeps selection discovery available with an unreachable daemon.
 func TestUseListsTargetsOffline(t *testing.T) {
 	fakeHost(t, "")
+	t.Setenv("PATH", t.TempDir())
+	var first bytes.Buffer
+	if err := listTargets(&first); err != nil || !strings.Contains(first.String(), "forj use NAME ps") {
+		t.Fatalf("no one-off example for a new checkout: %q, %v", first.String(), err)
+	}
 	if err := targets.Select(targets.Selection{Name: "production", Project: "shop-production", Context: "fixture", Daemon: "prod"}); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", t.TempDir())
 	stdout, _, err := captureUseOutput(t, func() error { return (&UseCmd{}).Run(t.Context()) })
-	if err != nil || !strings.Contains(stdout, "* production") || !strings.Contains(stdout, `Docker context "fixture"`) || !strings.Contains(stdout, "local") {
+	if err != nil || !strings.Contains(stdout, "* production") || !strings.Contains(stdout, `Docker context "fixture"`) || !strings.Contains(stdout, "forj use local") || !strings.Contains(stdout, "forj ps") {
 		t.Fatalf("offline targets: %q, %v", stdout, err)
 	}
 	if _, err := os.Stat("docker.log"); !os.IsNotExist(err) {

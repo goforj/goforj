@@ -27,7 +27,7 @@ func TestDeploymentCommandHelp(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 	for name, examples := range map[string][]string{
-		"use":             {"forj use production", "forj ps", "forj use staging about", "forj use local"},
+		"use":             {"forj use production", "forj ps", "forj use staging about", "forj use local", "forj deploy:status", "forj deploy --target staging --dry-run", "forj use staging --no-interaction restart", "forj deploy --target staging --no-interaction"},
 		"deploy":          {"forj deploy --dry-run", "forj use --help", "forj use production --help", "--publish 9000:7000/udp", "choices: loopback, external", "forj deploy:unroute"},
 		"deploy:render":   {"forj deploy:render --arch amd64", "deploy/production", ".env", "run forj deploy and confirm", "forj --confirm PROJECT deploy", "volume checks"},
 		"deploy:status":   {"forj deploy:status --json", "forj deploy:status --logs"},

@@ -39,18 +39,17 @@ func printTargetHelp(out io.Writer) string {
 	if err != nil {
 		fmt.Fprintln(out, "  WARNING: selected destination unavailable or changed. Run forj use to inspect and select it again.")
 	}
-	fmt.Fprintln(out, "  Runtime: up, down, ps, logs, start, stop, restart and App commands")
-	fmt.Fprintln(out, "  App examples: about, route:list, migrate")
+	fmt.Fprintln(out, "  Runtime: ps, logs, up, down, start, stop, restart and App commands such as about and route:list")
 	fmt.Fprintln(out, "  Always local: dev, build, run, make:*, env:*, backup:*, project:*, atlas:*")
 	if selection.Name == "" && err == nil {
 		fmt.Fprintln(out, "  List targets with forj use. Select one with forj use NAME.")
-		fmt.Fprintln(out, "  Deploy to a shared target with forj deploy --target NAME.")
+		fmt.Fprintln(out, "  Preview with forj deploy --dry-run or inspect once with forj use NAME ps.")
 		return ""
 	}
-	fmt.Fprintln(out, "  Run forj use NAME COMMAND once or switch back with forj use local.")
+	fmt.Fprintln(out, "  Inspect once with forj use NAME ps or switch back with forj use local.")
 	if selection.Binding == "" && err == nil {
 		fmt.Fprintln(out, "  Selected target: deploy, deploy:status, deploy:settings, deploy:unroute, deploy:rollback")
-		fmt.Fprintln(out, "  Pass --target NAME to choose another.")
+		fmt.Fprintln(out, "  Preview another target with forj deploy --target NAME --dry-run.")
 	}
 	if err != nil && selection.Name == "" {
 		return "NAME"

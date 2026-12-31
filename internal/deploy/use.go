@@ -29,15 +29,21 @@ func (c *UseCmd) Define(cmd *command.Command) {
   forj use                    List targets and show the active selection
   forj use production         Verify and select production for this checkout
   forj ps                     Inspect the selected services
-  forj use staging about      Run once without changing the selection
+  forj deploy:status          Check the selected release
   forj use local              Return to local development
 
-The selection persists across terminals for this user and Project checkout.
-Runtime commands such as about, ps, logs and down use that target.
-Development commands such as build, dev and make:controller stay local.
-CI ignores personal selections and cannot set or clear them.
-For unattended changes, name the target and confirm the operation with
---no-interaction, for example forj use staging --no-interaction restart.`)
+Run once without switching
+  forj use staging about                 Run an App command
+  forj use staging logs -f               Follow service logs
+  forj deploy --target staging --dry-run  Preview a source deployment
+
+Your selection persists across terminals for this checkout. It applies to
+App commands, service operations and managed releases. Development commands
+such as build, dev and make:controller stay local.
+
+CI ignores personal selections. Name the target for each operation.
+  forj use staging --no-interaction restart
+  forj deploy --target staging --no-interaction`)
 }
 
 // Run records a choice only after a successful connection. Clearing a stale
@@ -207,9 +213,13 @@ func listTargets(w io.Writer) error {
 	case changed:
 		fmt.Fprintf(w, "\nReview the destination, then run forj use %s again or return with forj use local.\n", active.Name)
 	case ci:
-		fmt.Fprintln(w, "\nCI ignores personal selections. Run forj use NAME COMMAND for one target.")
+		fmt.Fprintln(w, "\nCI ignores personal selections. Use forj use NAME COMMAND or forj deploy --target NAME --dry-run.")
 	case len(names) == 0:
 		fmt.Fprintln(w, "\nRun forj deploy to create the first deployment.")
+	case active.Name == "":
+		fmt.Fprintln(w, "\nSelect with forj use NAME or inspect once with forj use NAME ps.")
+	default:
+		fmt.Fprintln(w, "\nInspect with forj ps or return to development with forj use local.")
 	}
 	return nil
 }
