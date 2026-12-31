@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"slices"
-	"strings"
 
 	"goforj.dev/command"
 	"goforj.dev/internal/provision"
@@ -320,22 +318,6 @@ func (c Cmd) activateStaged(ctx context.Context, stack *deploymentStack, h *host
 		return err
 	}
 	return h.finish(ctx)
-}
-
-// activateDeployment keeps the default output short while retaining Docker diagnostics on failure.
-func activateDeployment(ctx context.Context, cmd *exec.Cmd, verbose bool) (err error) {
-	defer func() { err = composeChangeResult(ctx, cmd, err) }()
-	if verbose {
-		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-		return cmd.Run()
-	}
-	cmd.Stderr = nil
-	_, err = cmd.Output()
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return fmt.Errorf("Docker Compose failed: %w\n%s", err, strings.TrimSpace(string(exit.Stderr)))
-	}
-	return err
 }
 
 // requireDeploymentProject keeps source commands out of unrelated directories.

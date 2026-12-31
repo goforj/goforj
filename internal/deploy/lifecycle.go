@@ -94,7 +94,7 @@ func (d composeDeployment) lifecycle(ctx context.Context, base, args []string) (
 	switch args[0] {
 	case "up", "deploy":
 		options := []string{"up", "--detach", "--wait"}
-		if d.imagesReady {
+		if d.activation != nil && d.activation.imagesReady {
 			options = append(options, "--no-build")
 		} else if args[0] == "deploy" {
 			options = append(options, "--build")
@@ -109,13 +109,17 @@ func (d composeDeployment) lifecycle(ctx context.Context, base, args []string) (
 func (d composeDeployment) migrateBeforeReplace(ctx context.Context, base, enabled []string) (*exec.Cmd, error) {
 	plan := compose.MigrationPlan{
 		Inputs:      d.inputs,
-		ImagesReady: d.imagesReady,
 		LogsCommand: runtimePrefix(d.logsTarget) + " logs",
 		Compose:     func(args ...string) *exec.Cmd { return d.docker(ctx, append(base, args...)...) },
 		Docker:      func(args ...string) *exec.Cmd { return d.docker(ctx, args...) },
 		Run: func(cmd *exec.Cmd) error {
 			return runComposeChange(ctx, cmd, os.Stderr)
 		},
+	}
+	if activation := d.activation; activation != nil {
+		plan.ImagesReady = activation.imagesReady
+		plan.ShowLogs = activation.verbose
+		plan.Run = func(cmd *exec.Cmd) error { return activateDeployment(ctx, cmd, activation.verbose) }
 	}
 	args, err := plan.Prepare(d.Migrations, enabled)
 	if err != nil {

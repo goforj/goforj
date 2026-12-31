@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"goforj.dev/internal/atomicfile"
-	"goforj.dev/internal/compose"
 	"gopkg.in/yaml.v3"
 )
 
@@ -140,49 +139,6 @@ func (r deploymentRelease) sameTarget(next deploymentRelease) bool {
 	return r.Daemon != "" && r.Daemon == next.Daemon && r.Project == next.Project && r.Domain == next.Domain && r.Ingress == next.Ingress &&
 		r.Publish == next.Publish && r.Migrates == next.Migrates && r.Inputs == next.Inputs && slices.Equal(r.Apps, next.Apps) &&
 		strings.HasPrefix(r.Manifest, deploymentHeader) && strings.HasPrefix(r.Binding, deploymentHeader)
-}
-
-// releaseRunner pins both promotion and recovery to a verified destination.
-// Each invocation receives the exact release whose services it will start.
-type releaseRunner func(ctx context.Context, release deploymentRelease, action string) error
-
-// runOnHost runs Compose in the controller's critical section. A managed
-// activation never re-enters CLI dispatch or delegates approval to a child.
-func runOnHost(host string, verbose bool) releaseRunner {
-	return func(ctx context.Context, r deploymentRelease, action string) error {
-		d, err := r.composeBinding(host)
-		if err != nil {
-			return err
-		}
-		if action == "deploy" {
-			images, err := r.prepareManagedImages(ctx, d, verbose)
-			if err != nil {
-				return err
-			}
-			d.imagesReady = len(images) > 0
-		} else {
-			// Promotion and rollback have already prepared their exact images.
-			d.imagesReady = true
-		}
-		cmd, err := d.command(ctx, []string{action})
-		if err != nil {
-			return err
-		}
-		return activateDeployment(ctx, cmd, verbose)
-	}
-}
-
-// composeBinding pins generated settings and migration diagnostics to the
-// requested release, even when recovery starts in another checkout.
-func (r deploymentRelease) composeBinding(host string) (composeDeployment, error) {
-	binding, err := compose.ParseBinding([]byte(r.Binding))
-	if err != nil {
-		return composeDeployment{}, err
-	}
-	binding.Host = host
-	d := composeDeployment{Binding: binding, generated: true, logsTarget: r.target}
-	d.bindWorkspace(r)
-	return d, nil
 }
 
 // descriptors limits rollback and retry checks to the generated files that identify this release.

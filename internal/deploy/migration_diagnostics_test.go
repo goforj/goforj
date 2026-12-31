@@ -83,6 +83,7 @@ esac
 		{name: "portable"},
 		{name: "CI portable", ci: "true"},
 		{name: "managed", target: "stage"},
+		{name: "verbose managed", target: "stage", verbose: true},
 		{name: "CI managed", ci: "true", target: "stage"},
 		{name: "handoff", handoff: true},
 		{name: "CI handoff", ci: "true", handoff: true},
@@ -105,6 +106,9 @@ esac
 			os.Stderr = output
 			t.Cleanup(func() { os.Stderr = previous; _ = output.Close() })
 			d := composeDeployment{Binding: compose.Binding{Project: "shop", Migrations: []string{"migrate_app"}}, logsTarget: tc.target}
+			if tc.target != "" {
+				d.activation = &releaseActivation{verbose: tc.verbose}
+			}
 			if tc.handoff {
 				stack := migratedHTTPStack()
 				stack.work = &releaseWork{dir: root, target: "stage"}

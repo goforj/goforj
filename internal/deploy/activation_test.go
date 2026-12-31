@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -141,5 +143,48 @@ esac;;
 				t.Fatalf("repeat activation steps %q: %v", steps, err)
 			}
 		})
+	}
+}
+
+// TestActivationDiagnostics bounds quiet progress, preserves failed commands
+// and verifies that verbose mode streams the complete build transcript.
+func TestActivationDiagnostics(t *testing.T) {
+	var diagnostics composeDiagnostics
+	for _, chunk := range []string{strings.Repeat("a", 40000), strings.Repeat("b", 6000), "failure"} {
+		if n, err := diagnostics.Write([]byte(chunk)); err != nil || n != len(chunk) {
+			t.Fatalf("diagnostic write = %d, %v", n, err)
+		}
+	}
+	if got := diagnostics.tail.String(); len(got) != 32<<10 || !strings.HasSuffix(got, strings.Repeat("b", 6000)+"failure") {
+		t.Fatal("bounded diagnostics lost the latest output")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX output fixture")
+	}
+	f, err := os.CreateTemp(t.TempDir(), "progress")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := os.Stderr
+	os.Stderr = f
+	t.Cleanup(func() { os.Stderr = previous; _ = f.Close() })
+	run := func(script string, verbose bool) error {
+		cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", script)
+		cmd.Stderr = os.Stderr
+		return activateDeployment(t.Context(), cmd, verbose)
+	}
+	if err := run("echo hidden; echo progress >&2", false); err != nil {
+		t.Fatal(err)
+	}
+	err = run("echo failed >&2; exit 12", false)
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 12 || !strings.Contains(err.Error(), "failed: exit status 12\nfailed") {
+		t.Fatalf("missing failure diagnostics: %v", err)
+	}
+	if err := run("echo verbose; echo details >&2", true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(f.Name()); err != nil || string(got) != "verbose\ndetails\n" {
+		t.Fatalf("unexpected progress transcript %q: %v", got, err)
 	}
 }
