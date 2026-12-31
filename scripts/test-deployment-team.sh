@@ -270,6 +270,21 @@ echo 'Developer B: select production and inspect and roll back using only host s
   test ! -e deploy
   expect_body "$shop" 'CI team release'
   shop_before=$(app_id "$shop")
+  # A verified restart needs no binary download, even with a saved override.
+  mkdir "$work/no-download"
+  command -v docker >"$work/no-download/executable"
+  cat >"$work/no-download/docker" <<'SH'
+#!/bin/sh
+case "$*" in
+  *'dd iflag=fullblock if="$p"'*) echo "Unexpected build download" >&2; exit 1;;
+esac
+IFS= read -r executable <"${0%/*}/executable"
+exec "$executable" "$@"
+SH
+  chmod 700 "$work/no-download/docker"
+  PATH="$work/no-download:$PATH" forj use production --no-interaction up app
+  test "$(app_id "$shop")" = "$shop_before"
+  echo 'Verified healthy startup reused the running image without a binary download.'
   expect_refusal redirected-down forj down
   expect_refusal ci-down env CI=true forj down
   expect_refusal ci-clear env CI=true forj use local
@@ -280,6 +295,35 @@ echo 'Developer B: select production and inspect and roll back using only host s
   APP_ENV=local expect_environment local "$work/b-local-about.json"
   forj use production </dev/null >"$work/b-reselect.log"
   expect_environment production "$work/b-reselected-about.json"
+
+  # Reproduce an image tag moved to the other Project's executable. Keep
+  # the shop's original Compose build label to exercise artifact verification.
+  tag=$(docker inspect -f '{{.Config.Image}}' "$shop_before")
+  [[ $tag == forj.local/release:* ]]
+  build=$(docker inspect -f '{{index .Config.Labels "dev.goforj.build"}}' "$shop_before")
+  docker image tag "$(docker inspect -f '{{.Image}}' "$ledger_before")" "$tag"
+  docker compose -p "$shop-production" -f - up --detach --no-build --pull never --force-recreate app <<YAML
+services:
+  app:
+    image: "$tag"
+    labels:
+      dev.goforj.build: "$build"
+YAML
+  forj deploy:status --json >"$work/wrong-image.json"
+  grep -Fq '"live_state":"unverified"' "$work/wrong-image.json"
+  grep -Fq '"rollback_available":false' "$work/wrong-image.json"
+  if forj use production --no-interaction restart app >"$work/wrong-restart.log" 2>&1; then
+    echo "Restart accepted a different Project's image" >&2
+    exit 1
+  fi
+  grep -Fq 'cannot verify the live release' "$work/wrong-restart.log"
+  forj use production --no-interaction up --build=false app
+  forj deploy:status --json >"$work/repaired.json"
+  grep -Fq '"live_state":"current"' "$work/repaired.json"
+  grep -Fq "\"live_release\":\"$updated\"" "$work/repaired.json"
+  expect_body "$shop" 'CI team release'
+  test "$(app_id "$ledger")" = "$ledger_before"
+  echo 'Verified wrong-image detection and repair from a fresh checkout without touching the other Project.'
 )
 (
   cd "$work/b-ledger"
