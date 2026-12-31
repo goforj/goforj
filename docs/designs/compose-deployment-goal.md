@@ -21,6 +21,9 @@ On the Linux amd64 SSH node, a later run confirmed that `--host` can start a new
 
 | Requirement | Commits | Reproducible check |
 | --- | --- | --- |
+| Everyday commands | `8720d77d`, `73db9a2e`, `5d8e6c71` | [Scope tests](../../internal/deploy/scope_test.go) check command ownership. [Inspection tests](../../internal/deploy/inspection_cost_test.go) count four Docker calls for `ps` and `logs`, including daemon and volume checks. |
+| Verified rollback and HTTPS | `1520f7fd`, `8e1081aa`, `5ff75dd7` | [Image tests](../../internal/deploy/rollback_images_test.go) distinguish reuse, repair and rebuild. The [traffic jobs](../../.github/workflows/test.yml) run HTTPS, SQLite and TCP/UDP fixtures on separate runners. |
+| Delivery recovery and lock ownership | `a1f5c13e`, `ac56dc97` | [Queue tests](../../internal/deploy/queue_test.go) exercise concurrent delivery, sync failures and recovery. [Lock tests](../../internal/deploy/lock_test.go) check safe GitHub run IDs and preserve locks owned by other operations. |
 | Bundle ownership and recovery | `24570c0a` | [Bundle tests](../../internal/deploy/portable_app_test.go) reject all independent writers on a managed Project. [Status tests](../../internal/deploy/status_test.go) check the recommended command against surviving services. [App execution tests](../../internal/deploy/app_exec_test.go) distinguish unsupported custom images from unconfirmed writes. |
 | Build isolation and public URLs | `1cf3a616`, `63ed2006` | [Build tests](../../internal/build/deploy_build_test.go) read the compiled OpenAPI document without changing the source. [Origin tests](../../internal/deploy/origin_test.go) cover domain changes, explicit origins and retries. |
 | CI identity and webhook recovery | `cb5c8a9d` | [CI tests](../../internal/deploy/ci_targets_test.go) recognize a renamed job after shell edits. [Queue tests](../../internal/deploy/queue_test.go) cover temporary failures, concurrent deliveries and unconfirmed results. |
@@ -149,6 +152,12 @@ PATH="$LAB_BIN/developer:$PATH" FORJ_TEAM_CLI="$LAB_BIN/as-user" \
 The temporary directory holds the CLI, wrappers and symlinks to the SSH profiles. Remove that directory after the run.
 
 </details>
+
+The [inspection benchmark](../../internal/deploy/inspection_cost_test.go) measures command preparation on the client. It excludes Docker and SSH. Run the accompanying call-count test to detect additional remote work.
+
+```sh
+go test ./internal/deploy -run '^TestSelectedInspectionBudget$' -bench '^BenchmarkInspectionCommand$' -benchmem
+```
 
 ## Review findings resolved
 

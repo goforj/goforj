@@ -149,6 +149,8 @@ A healthy container can run the wrong executable if someone moves its Docker ima
 
 In the JSON report, `"route_state": "connected"` means the proxy and the running App share a Docker network. It does not verify public DNS or the response from your App. If you see `wrong-port`, the proxy points to a different port than the live release declares. Run `forj deploy:status` without `--json` and follow the recovery command for that target.
 
+The host pulls a pinned Alpine image for generated Apps and the helper that reads deployment state. Keep this image cached on hosts without registry access.
+
 The host stores deployment settings, saved Compose inputs, release metadata, and recovery artifacts in a Docker volume named `forj-deploy-state-<compose-project>`. Keep this volume when you remove containers or replace a runner. App data volumes and the Ingress data volume remain separate and need their own backups. Release recovery requires the same Project and daemon, compatible production settings, and available release artifacts. The CLI checks the daemon identity before it uses saved history.
 
 ### Change one production setting
@@ -182,6 +184,8 @@ Check `rollback_available` and `rollback_reason`. For a compatible release, conf
 forj deploy:rollback
 ```
 
+GoForj checks the previous release's images on the host. For a generated stack without overrides, it reuses verified images and restores missing or mismatched ones from saved build inputs. A Compose override can require a full rebuild.
+
 **A generated database App runs a migration service even for code-only updates.** Migration services block both automatic rollback and `forj deploy:rollback`. Choose a known-good commit compatible with the current schema. If the database needs repair, follow your database recovery plan first.
 
 Set `GOOD_REVISION` to the compatible commit. Start from a clean checkout and verify the destination after switching commits. `--revision` checks that Git already has the requested commit checked out.
@@ -210,7 +214,7 @@ If deployment or rollback stops during HTTPS handoff, do not remove either App c
 
 An App command such as `forj migrate` can finish in the container after your terminal disconnects. Check its result before retrying. GoForj waits up to 30 seconds for the container to confirm that the command exited. If it cannot confirm the exit, the error names the container and the lock that GoForj kept.
 
-Lock errors include the operation and creation time when available. Age alone cannot establish that a lock is stale. On the target host, run `docker top <container-id> -eo pid,comm`. Check with other operators and CI before removing a stale `forj-deploy-lock-<compose-project>` volume. Verify that no command or deployment is active and check the lock's `dev.goforj.deploy.owner` label. Keep the deployment state and App data volumes.
+Lock errors show the operation, creation time and GitHub Actions run ID when available. Check the run before removing a CI lock. Age alone cannot establish that a lock is stale. On the target host, run `docker top <container-id> -eo pid,comm`. Check with other operators and CI before removing a stale `forj-deploy-lock-<compose-project>` volume. Verify that no command or deployment is active and check the lock's `dev.goforj.deploy.owner` label. Keep the deployment state and App data volumes.
 
 If Docker cannot start the helper that reads state, check access to that daemon. When the pinned Alpine image is missing, use the `docker pull` command in the error on that same target. Registry access is required to fetch it.
 
@@ -241,7 +245,9 @@ curl -fsS https://shop.example.com/-/ready
 
 GoForj sets `APP_URL` on the default HTTP App to the managed HTTPS URL. Password reset links and OAuth callbacks follow the domain on the next deployment. For a separate frontend, set `APP_URL` in the target settings or Compose override. An explicit value takes precedence. Withdrawing a route leaves the running App's environment unchanged.
 
-For an eligible HTTP-only default App, GoForj starts the replacement, checks readiness and switches HTTPS through GoForj Ingress before retiring the old container. A single generated HTTP App with a migration can use the same handoff. Keep schema changes compatible with both versions. A custom override, combined worker or scheduler roles, and raw port listeners need their own availability plan.
+For an eligible HTTP-only default App, GoForj starts the replacement, checks readiness and switches HTTPS through GoForj Ingress before retiring the old container. A single generated HTTP App with a migration can use the same handoff. Keep schema changes compatible with both versions.
+
+Check `forj deploy --dry-run` for handoff eligibility. The preview works offline, so the actual deploy checks the active route and any saved override on the host. **Any Compose override disables the handoff**, even one that only supplies `env_file`. Compose can stop the old container before the new one is ready. The CLI warns before replacement. Plan for an interruption with combined worker or scheduler roles, external proxies and raw ports.
 
 Use `--ingress external` when an existing container proxy connects to the Project network. The App listens on its internal port, which deployment output reports. Use `--ingress loopback` for private host access. An existing managed domain stays public until you run `forj deploy:unroute`. This leaves the App running. If the command times out while requests are draining, rerun it after those requests finish, even if you plan to change the domain.
 
@@ -294,7 +300,9 @@ The listener verifies `X-Hub-Signature-256` before it accepts events. It default
 
 The listener fixes its destination at startup. If you omit `--target`, it uses the selection or the only shared target. A change to the SSH address, Docker context, daemon, Project name or Go module stops deployment. Review the change before restarting the listener. Do not use developer or runner shell variables for Compose override interpolation. Store required production values in the saved target settings, and keep transport credentials in the Docker or SSH client configuration.
 
-After a queue error, the listener retries after 1, 2 and 4 seconds. Redeliver the event to wake a pending revision. Completed revisions stay skipped. If the listener reports an unconfirmed deployment, check `forj deploy:status` and any migrations before retrying manually. Redelivery cannot replay an unconfirmed deployment.
+At startup the listener reports pending, handled and unconfirmed deliveries. It retries queue errors after 1, 2 and 4 seconds. Redeliver the event to wake a pending revision. Completed revisions stay skipped. If the listener reports an unconfirmed deployment, check `forj deploy:status` and any migrations before retrying manually. Redelivery skips unconfirmed deployments.
+
+On Windows, a power loss can interrupt queue updates even after the listener has acknowledged an event. Check release history before redelivery.
 
 The listener runs in the foreground. GitHub Actions works without it. For a persistent listener, run one supervised process per checkout. Keep the checkout and its `_data/forj/hooks` queue across restarts.
 
