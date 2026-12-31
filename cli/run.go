@@ -238,7 +238,7 @@ func initializeParsedEnvironment(args []string, root *cmd.RootCmd, inGeneratedAp
 	projectRoot := "."
 	switch command {
 	case "build":
-		if os.Getenv(deploy.BuildEnv) == "1" {
+		if os.Getenv(build.DeployBuildEnv) == "1" {
 			return nil
 		}
 		projectRoot = root.RootCmd.BuildCmd.Root

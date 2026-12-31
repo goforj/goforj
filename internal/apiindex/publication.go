@@ -23,6 +23,8 @@ type fileSnapshot struct {
 
 // preparedCandidate keeps validated candidates isolated until the final build step proves they are safe to expose.
 type preparedCandidate struct {
+	transient             bool
+	overlayPath           string
 	buildLock             artifactPublicationLock
 	embedPath             string
 	previousEmbed         fileSnapshot
@@ -289,6 +291,9 @@ func (p *preparedCandidate) Publish() error {
 
 // publish serializes the complete compare-and-swap transaction with direct webindex publishers.
 func (p *preparedCandidate) publish() (err error) {
+	if p.transient {
+		return nil
+	}
 	if p.buildLock != nil {
 		if err := p.publishLocked(); err != nil {
 			return err
@@ -660,4 +665,14 @@ func readFileSnapshot(path string) (fileSnapshot, error) {
 		return fileSnapshot{}, err
 	}
 	return fileSnapshot{content: content, exists: true}, nil
+}
+
+// prepareOverlay supplies the generated document without replacing a source file, including uncommitted edits.
+func (p *preparedCandidate) prepareOverlay(document string) error {
+	raw, err := json.Marshal(struct{ Replace map[string]string }{Replace: map[string]string{document: p.stagedPaths.openAPI}})
+	if err != nil {
+		return err
+	}
+	p.overlayPath = filepath.Join(p.stagingDir, "overlay.json")
+	return os.WriteFile(p.overlayPath, raw, 0600)
 }

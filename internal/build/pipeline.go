@@ -29,6 +29,7 @@ type Step struct {
 
 // Pipeline coordinates source generation, indexing, and the caller's final build or launch step.
 type Pipeline struct {
+	useOverlay    func(path string)
 	logger        *logger.AppLogger
 	apiIndex      apiindex.Preparer
 	prepareAssets func(root string, assets []appassets.Asset) (string, error)
@@ -296,9 +297,12 @@ func runFinalAndPublishAPIIndex(root string, final Step, pending apiindex.Candid
 
 // prepareAPIIndex applies the command's diagnostics policy while keeping pipeline status formatting centralized.
 func (p Pipeline) prepareAPIIndex(root string, strict bool, buildTags ...string) (apiindex.Preparation, error) {
-	preparation, err := p.apiIndex.Prepare(apiindex.Options{Root: root, Strict: strict, BuildTags: append([]string(nil), buildTags...)})
+	preparation, err := p.apiIndex.Prepare(apiindex.Options{Transient: p.useOverlay != nil, Root: root, Strict: strict, BuildTags: append([]string(nil), buildTags...)})
 	if err != nil {
 		return preparation, fmt.Errorf("%s: %w", preparation.Status, err)
+	}
+	if p.useOverlay != nil {
+		p.useOverlay(preparation.CompilerOverlay)
 	}
 	return preparation, nil
 }
