@@ -86,7 +86,7 @@ The CLI records the selected target together with its transport, Compose project
 
 With production selected, `forj stop app` stops the existing App container. Use `forj start app` to start it again or `forj restart app` to restart it. Neither command runs the generated migration. `forj down` removes the containers and networks and keeps named volumes.
 
-Use `forj up` to recreate missing services from the saved release and wait for readiness. Compose can run a migration dependency again. After an interrupted deployment, GoForj checks the saved image tags and rebuilds images it cannot verify before starting services. Use `forj deploy` from the Project root to ship source changes.
+Use `forj up` to recreate missing services from the saved release and wait for readiness. Compose can run a migration dependency again. GoForj checks the generated images on the host and downloads build inputs only for images that need repair. Use `forj deploy` from the Project root to ship source changes.
 
 Use `--revision` to build a full Git commit from a clean checkout. GoForj stages the build in a temporary worktree and checks the original checkout again before activation.
 
@@ -106,6 +106,8 @@ forj deploy:status --logs
 
 Check service state and health, live release identity, route status, and rollback availability. `--logs` includes the last 20 lines per container. Logs can contain private data. JSON output cannot be combined with `--logs`.
 
+A healthy container can run the wrong executable if someone moves its Docker image tag. GoForj checks the generated image against the saved build. If status reports `unverified` and suggests `up`, run the suggested command and check status again. The live release ID should match the saved release. An override that supplies its own Dockerfile controls that image's contents.
+
 In the JSON report, `"route_state": "connected"` means the proxy and the running App share a Docker network. It does not verify public DNS or the response from your App. If you see `wrong-port`, the proxy points to a different port than the live release declares. Run `forj deploy:status` without `--json` and follow the recovery command for that target.
 
 The host stores deployment settings, saved Compose inputs, release metadata, and recovery artifacts in a Docker volume named `forj-deploy-state-<compose-project>`. Keep this volume when you remove containers or replace a runner. App data volumes and the Ingress data volume remain separate and need their own backups. Release recovery requires the same Project and daemon, compatible production settings, and available release artifacts. The CLI checks the daemon identity before it uses saved history.
@@ -124,7 +126,9 @@ forj deploy:rollback
 
 If you press Ctrl+C or CI sends SIGTERM during activation, let the CLI finish cleanup. It can take up to three minutes to fetch and restart the last compatible release. The interrupted command still exits with an error. Check the live release with `forj deploy:status`. Force-killing the process can leave a lock behind.
 
-A migration can keep running after the CLI exits. GoForj blocks changes to that deployment until the migration finishes. During first-time setup, the CLI records the SSH host or named Docker context in `deploy.yaml` once the host saves the release for activation. You can inspect a failed migration even if no release has finished yet.
+A migration can keep running after the CLI exits. GoForj blocks changes to that deployment until the migration finishes. During first-time setup, the CLI records the SSH host or named Docker context in `deploy.yaml` once the host saves the release for activation.
+
+If a migration fails, the CLI reports the service and exit code. App logs stay out of the default deployment output. To inspect the default App's migration on production, run these commands even if the first deployment failed.
 
 ```sh
 forj use production ps -a
