@@ -507,13 +507,25 @@ if forj use production deploy </dev/null >"$work/unapproved-deploy.log" 2>&1; th
   exit 1
 fi
 grep -Fq "Confirmation required for $project" "$work/unapproved-deploy.log"
+# A portable settings example is reviewable source. A pinned release must
+# reject it until the checkout is clean, even with explicit approval.
+one_off_deploy() {
+  forj use production --no-interaction deploy --revision "$revision" --json
+}
+if one_off_deploy >"$work/dirty.json" 2>"$work/dirty.log"; then
+  echo "A pinned deployment accepted untracked settings" >&2
+  exit 1
+fi
+grep -Fq 'deployment source has local changes' "$work/dirty.log"
+mv "$bundle/.env.example" "$work/portable.env.example"
 host_snapshot "$work/after-refusal"
 cmp "$work/before-refusal.json" "$work/after-refusal.json"
 test "$(service_id)" = "$first"
 if $sqlite; then
   test "$(docker inspect --format '{{.State.StartedAt}}' "$migration_id")" = "$migrated_at"
 fi
-forj use production --no-interaction deploy --revision "$revision" --json >"$work/one-off.json"
+one_off_deploy >"$work/one-off.json"
+mv "$work/portable.env.example" "$bundle/.env.example"
 grep -Fq "\"revision\":\"$revision\"" "$work/one-off.json"
 expect_original_app
 cmp "$bundle/compose.yaml" "$work/portable.yaml"
