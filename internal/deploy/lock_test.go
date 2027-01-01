@@ -53,7 +53,8 @@ func TestDeploymentInterrupt(t *testing.T) {
 	ctx := compose.WithDockerContext(t.Context(), "fixture")
 	_, err := h.runtime(ctx, h.managedCommand([]string{"stop"}, true, true), io.Discard)
 	var exit ExitError
-	if _, statErr := os.Stat("interrupted"); statErr != nil || !errors.As(err, &exit) || exit.ExitCode() != -1 {
+	// CommandContext kills the Docker child when the controller receives the signal.
+	if _, statErr := os.Stat("interrupted"); statErr != nil || !errors.As(err, &exit) || exit.ExitCode() != 137 {
 		t.Fatalf("expected interruption inside the host lock: %v, %v", statErr, err)
 	}
 	if _, statErr := os.Stat("owner"); statErr != nil || !errors.Is(err, errDockerExitUnconfirmed) {
@@ -66,7 +67,7 @@ func TestDeploymentInterrupt(t *testing.T) {
 		t.Fatalf("interrupt left production files on disk: %v", err)
 	}
 	_, err = h.runtime(ctx, h.managedCommand([]string{"migrate"}, true, true), io.Discard)
-	if _, statErr := os.Stat("confirmed"); statErr != nil || !errors.As(err, &exit) || exit.ExitCode() != -1 {
+	if _, statErr := os.Stat("confirmed"); statErr != nil || !errors.As(err, &exit) || exit.ExitCode() != 137 {
 		t.Fatalf("interrupt skipped confirmation on the pinned replica: %v, %v", statErr, err)
 	}
 	if _, err := os.Stat("owner"); !os.IsNotExist(err) {

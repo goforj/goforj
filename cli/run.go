@@ -60,9 +60,8 @@ func Run() {
 		}
 		deployment.Stdout = os.Stdout
 		if err := deployment.Run(); err != nil {
-			var exit *exec.ExitError
-			if errors.As(err, &exit) {
-				exitAppCommand(args, true, exit.ExitCode())
+			if code, ok := build.ProcessExitCode(err); ok {
+				exitAppCommand(args, true, code)
 			}
 			console.Fatalf("%v", err)
 		}

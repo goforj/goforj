@@ -260,7 +260,8 @@ func TestPortableAppInterrupt(t *testing.T) {
 			t.Setenv("CONFIRMED", map[bool]string{true: "true", false: "false"}[confirmed])
 			_, _, err := Dispatch([]string{"--confirm", "shop-production", "migrate"}, io.Discard)
 			var exit ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() != -1 {
+			// CommandContext kills the client, while the receipt determines lock release.
+			if !errors.As(err, &exit) || exit.ExitCode() != 137 {
 				t.Fatalf("lost interrupted exit: %v", err)
 			}
 			_, lockErr := os.Stat("owner")

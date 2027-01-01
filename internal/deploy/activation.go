@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"goforj.dev/internal/build"
 )
 
 // releaseActivation carries controller-only choices through migration and
@@ -164,8 +166,8 @@ func runDeploymentCommand(cmd *exec.Cmd, out io.Writer) error {
 	}
 	cmd.Stdout = out
 	err := cmd.Run()
-	if exit, ok := err.(*exec.ExitError); ok {
-		return ExitError{error: exit, code: exit.ExitCode()}
+	if code, ok := build.ProcessExitCode(err); ok {
+		return ExitError{error: err, code: code}
 	}
 	return err
 }
