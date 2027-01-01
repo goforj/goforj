@@ -500,11 +500,19 @@ echo "Verified that a repeat deploy restarted ingress and reconnected the Projec
 # A bundle rendered for a different proxy must not detach the live App from ingress.
 forj deploy:render --ingress external
 cp "$bundle/compose.yaml" "$work/portable.yaml"
+host_snapshot "$work/before-refusal"
+if $sqlite; then migrated_at=$(docker inspect --format '{{.State.StartedAt}}' "$migration_id"); fi
 if forj use production deploy </dev/null >"$work/unapproved-deploy.log" 2>&1; then
   echo "A one-off source deployment bypassed confirmation" >&2
   exit 1
 fi
 grep -Fq "Confirmation required for $project" "$work/unapproved-deploy.log"
+host_snapshot "$work/after-refusal"
+cmp "$work/before-refusal.json" "$work/after-refusal.json"
+test "$(service_id)" = "$first"
+if $sqlite; then
+  test "$(docker inspect --format '{{.State.StartedAt}}' "$migration_id")" = "$migrated_at"
+fi
 forj use production --no-interaction deploy --revision "$revision" --json >"$work/one-off.json"
 grep -Fq "\"revision\":\"$revision\"" "$work/one-off.json"
 expect_original_app
