@@ -493,7 +493,8 @@ echo "Verified a valid certificate did not hide a disconnected proxy."
 docker stop -t 35 "$edge" >/dev/null
 forj deploy:status >"$work/stopped.status"
 grep -Fq 'Repair   forj deploy' "$work/stopped.status"
-source_deploy --revision "$revision" --json >"$work/reconnected.json"
+forj use production --no-interaction deploy --revision "$revision" --json >"$work/reconnected.json"
+grep -Fq "\"revision\":\"$revision\"" "$work/reconnected.json"
 expect_original_app
 echo "Verified that a repeat deploy restarted ingress and reconnected the Project network."
 
@@ -507,27 +508,19 @@ if forj use production deploy </dev/null >"$work/unapproved-deploy.log" 2>&1; th
   exit 1
 fi
 grep -Fq "Confirmation required for $project" "$work/unapproved-deploy.log"
-# A portable settings example is reviewable source. A pinned release must
-# reject it until the checkout is clean, even with explicit approval.
-one_off_deploy() {
-  forj use production --no-interaction deploy --revision "$revision" --json
-}
-if one_off_deploy >"$work/dirty.json" 2>"$work/dirty.log"; then
+# The render has added untracked settings. Approval must not bypass the clean revision check.
+if forj use production --no-interaction deploy --revision "$revision" --json >"$work/dirty.json" 2>"$work/dirty.log"; then
   echo "A pinned deployment accepted untracked settings" >&2
   exit 1
 fi
 grep -Fq 'deployment source has local changes' "$work/dirty.log"
-mv "$bundle/.env.example" "$work/portable.env.example"
 host_snapshot "$work/after-refusal"
 cmp "$work/before-refusal.json" "$work/after-refusal.json"
 test "$(service_id)" = "$first"
 if $sqlite; then
   test "$(docker inspect --format '{{.State.StartedAt}}' "$migration_id")" = "$migrated_at"
 fi
-one_off_deploy >"$work/one-off.json"
-mv "$work/portable.env.example" "$bundle/.env.example"
-grep -Fq "\"revision\":\"$revision\"" "$work/one-off.json"
-expect_original_app
+test "$(read_app)" = 'Hello, World!'
 cmp "$bundle/compose.yaml" "$work/portable.yaml"
 forj use production --no-interaction up
 test "$(service_id)" = "$first"
