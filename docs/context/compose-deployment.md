@@ -74,6 +74,8 @@ forj use
 forj use production
 forj ps
 forj use staging about
+forj use staging deploy:status
+forj use staging deploy --dry-run
 forj use local
 ```
 
@@ -81,7 +83,9 @@ forj use local
 
 `forj logs -f` starts with the last 100 lines per service, both locally and on a target. Use `forj logs --tail all app` for the full log. To run the default App's own `logs` command, use `forj app logs`. With no local services, `forj ps --format json` returns `[]` and `forj ps -q` prints no IDs.
 
-Use `forj use staging about` to inspect staging once while production stays selected. If an App shares a name with a CLI command, put `--` before the App name. For example, `forj -- logs --help` shows help for the deployed App named `logs`. Use `forj use staging -- build about` to inspect an App named `build` on staging.
+With production selected, `forj use staging deploy:status` checks staging once. The preview command `forj use staging deploy --dry-run` is equivalent to `forj deploy --target staging --dry-run`. Both leave production selected. Combining `use staging` and `--target` on a release command fails before host access.
+
+If an App shares a name with a CLI command, put `--` before the App name. For example, `forj -- logs --help` shows help for the deployed App named `logs`. Use `forj use staging -- build about` to inspect an App named `build` on staging.
 
 Naming the selected target again, including with `--target production`, keeps the same Docker daemon check. Review `deploy.yaml` before deploying from another branch. If the file is missing, choosing a host still requires confirmation before replacing an existing or interrupted deployment.
 
