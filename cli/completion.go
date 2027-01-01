@@ -37,7 +37,13 @@ func completions(root *command.Help, words []string, generated bool) []string {
 		return nil
 	}
 	prefix, args := words[len(words)-1], words[:len(words)-1]
-	if candidates, bound := deploy.Completions(args); bound {
+	release, err := deploy.OneOffRelease(args)
+	if err != nil {
+		return nil
+	}
+	if release != nil {
+		args = release
+	} else if candidates, bound := deploy.Completions(args); bound {
 		return matchingSuggestions(candidates, prefix)
 	}
 	if len(args) == 1 && args[0] == "--" {
@@ -108,11 +114,16 @@ func completions(root *command.Help, words []string, generated bool) []string {
 		// Complete from metadata only. The App may not have a binary yet.
 		h := *current
 		h.Flags = append(slices.Clip(h.Flags), command.Input{Name: "help", Short: 'h', Bool: true})
-		if (args[len(args)-1] == "--target" || strings.HasPrefix(prefix, "--target=")) &&
+		if release == nil && (args[len(args)-1] == "--target" || strings.HasPrefix(prefix, "--target=")) &&
 			(h.Name == "deploy" || strings.HasPrefix(h.Name, "deploy:")) && slices.Contains(nativeNodes, current) {
 			addManagedTargetChoices(&h)
 		}
 		candidates = h.Complete(append(slices.Clip(args[1:]), prefix))
+		if release != nil {
+			candidates = slices.DeleteFunc(candidates, func(flag string) bool {
+				return flag == "--target" || flag == "--no-interaction" && slices.Contains(release, flag)
+			})
+		}
 	}
 	return matchingSuggestions(candidates, prefix)
 }

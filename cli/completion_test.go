@@ -67,6 +67,17 @@ func TestManagedDeploymentTargetCompletions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, tc := range []struct{ words, want []string }{
+		{[]string{"use", "staging", "deploy:status", "--"}, []string{"--help", "--json", "--logs"}},
+		{[]string{"use", "staging", "deploy", "--dry"}, []string{"--dry-run"}},
+		{[]string{"use", "staging", "deploy", "--target="}, nil},
+		{[]string{"use", "staging", "deploy", "--target", ""}, nil},
+		{[]string{"use", "staging", "--no-interaction", "deploy:rollback", "--no"}, nil},
+	} {
+		if got := completions(&model, tc.words, false); !slices.Equal(got, tc.want) {
+			t.Errorf("%q = %q, want %q", tc.words, got, tc.want)
+		}
+	}
 	for _, node := range model.Commands {
 		if node.Name != "deploy" && !strings.HasPrefix(node.Name, "deploy:") {
 			continue
@@ -261,8 +272,9 @@ func TestDeploymentOfflineCompletions(t *testing.T) {
 	if err := os.WriteFile("forj.deploy.yml", []byte(compose.GeneratedHeader+deploymentCompletionFixture+"host: ops@host\nmigrations: [migrate_app]\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	managed := []string{"deploy", "deploy:ci", "deploy:listen", "deploy:rollback", "deploy:settings", "deploy:status", "deploy:unroute", "down"}
 	for _, words := range [][]string{{"use", "qa-eu", "d"}, {"use", "qa-eu", "help", "d"}} {
-		if got := completions(nil, words, false); !slices.Equal(got, []string{"down"}) {
+		if got := completions(nil, words, false); !slices.Equal(got, managed) {
 			t.Errorf("shared target completion %v: %v", words, got)
 		}
 	}

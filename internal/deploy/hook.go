@@ -56,7 +56,7 @@ the GitHub webhook.
 
 Forward HTTPS POST requests to http://127.0.0.1:9417/deploy. Send JSON for
 Workflow runs (after CI succeeds by default) or Pushes (with --on push).`)
-	cmd.Arg(&c.Repository).Help("GitHub repository in owner/name form")
+	cmd.Arg(&c.Repository).Placeholder("OWNER/REPOSITORY").Help("GitHub repository in owner/name form")
 	cmd.Flag(&c.Branch).Default("main").Help("Local and origin production branch")
 	cmd.Flag(&c.On).Default("success").In("push", "success").Help("Deploy on push or after a successful workflow")
 	cmd.Flag(&c.Workflow).Default("CI").Help("Exact workflow name for successful builds")

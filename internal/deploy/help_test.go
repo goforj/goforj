@@ -140,7 +140,7 @@ func TestManagedTargetHelpOffline(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{[]string{"use", "qa-eu", "--help"}, []string{`Docker context "fixture"`, "shop-qa-eu", "forj use qa-eu COMMAND", "forj use qa-eu APP --help", "forj use qa-eu --no-interaction COMMAND"}},
+		{[]string{"use", "qa-eu", "--help"}, []string{`Docker context "fixture"`, "shop-qa-eu", "forj use qa-eu COMMAND", "forj use qa-eu APP --help", "forj use qa-eu --no-interaction COMMAND", "forj use qa-eu deploy:status", "forj use qa-eu deploy --dry-run"}},
 		{[]string{"use", "staging", "logs", "--help"}, []string{"ops@staging", "forj use staging logs", "--tail", "--since"}},
 		{[]string{"use", "qa-eu", "help", "down"}, []string{"forj use qa-eu down", "keep named volumes", "--no-interaction"}},
 		{[]string{"use", "qa-eu", "up", "-h"}, []string{"Start the saved release", "can rerun migrations", "forj use qa-eu start SERVICE", "forj deploy --target qa-eu from the Project root"}},
@@ -200,11 +200,11 @@ func TestManagedTargetCompletionsOffline(t *testing.T) {
 		omit []string
 	}{
 		{[]string{"use"}, []string{"qa-eu", "staging", "local", "--help"}, nil},
-		{[]string{"use", "qa-eu"}, []string{"ps", "logs", "down", "--no-interaction"}, []string{"deploy"}},
+		{[]string{"use", "qa-eu"}, []string{"ps", "logs", "down", "--no-interaction", "deploy", "deploy:status"}, nil},
 		{[]string{"use", "qa-eu", "logs"}, []string{"--tail", "--since", "-f"}, nil},
 		{[]string{"--dev", "use", "qa-eu", "logs"}, []string{"--tail", "--since", "-f"}, nil},
 		{[]string{"use", "qa-eu", "--x", "logs"}, []string{"--tail", "--since", "-f"}, nil},
-		{[]string{"use", "qa-eu", "--no-interaction"}, []string{"restart", "stop"}, []string{"--no-interaction", "deploy"}},
+		{[]string{"use", "qa-eu", "--no-interaction"}, []string{"restart", "stop", "deploy", "deploy:rollback"}, []string{"--no-interaction"}},
 		{[]string{"use", "qa-eu", "ps", "--all"}, []string{"--format", "--quiet"}, []string{"--all", "-a"}},
 	} {
 		got, handled := Completions(tc.args)

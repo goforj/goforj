@@ -110,12 +110,15 @@ func isDeploymentOperation(name string) bool {
 	return ok
 }
 
-// deploymentSourceCommands lists checkout commands introduced by deployment support.
-// An App selector gives these names back to the App, just like the new stack commands.
-var deploymentSourceCommands = []string{
-	"use", "host:provision", "deploy:render", "deploy:status", "deploy:settings",
-	"deploy:listen", "deploy:ci", "deploy:rollback", "deploy:unroute",
+// releaseCommands lists checkout commands that take a shared target. A custom
+// Compose binding owns its own deploy operation and never ships source.
+var releaseCommands = []string{
+	"deploy", "deploy:status", "deploy:rollback", "deploy:unroute",
+	"deploy:settings", "deploy:ci", "deploy:listen",
 }
+
+// deploymentSourceCommands also reserves checkout workflows without a shared target.
+var deploymentSourceCommands = slices.Concat([]string{"use", "host:provision", "deploy:render"}, releaseCommands)
 
 // StackOnlyCommand prevents suggestions and routing from turning a single
 // App selection into an implicit operation on the entire Compose project.

@@ -71,6 +71,9 @@ func Completions(args []string) ([]string, bool) {
 		}
 		d := destination{name: name}.managedCommand(args, explicit, unattended)
 		names = d.completions()
+		if explicit && (len(args) == 0 || len(args) == 1 && args[0] == "help") {
+			names = append(names, releaseCommands...)
+		}
 	} else {
 		d, err := customTarget(name, args)
 		if err != nil {

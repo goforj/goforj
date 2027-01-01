@@ -1,12 +1,45 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
 
+	"goforj.dev/cli/help"
+	"goforj.dev/command"
 	"goforj.dev/internal/deploy"
 )
+
+// oneOffHelp keeps copyable usage on the requested target. General examples
+// can name a different destination or rely on the saved selection.
+func oneOffHelp(target string) command.HelpFunc {
+	return func(out io.Writer, node command.Help) error {
+		usage := []string{"forj", "use", target, node.Name}
+		for _, arg := range node.Args {
+			if !arg.Hidden && arg.Required {
+				usage = append(usage, cmp.Or(arg.Placeholder, strings.ToUpper(arg.Name)))
+			}
+		}
+		node.Flags = slices.Clone(node.Flags)
+		for i, flag := range node.Flags {
+			switch flag.Name {
+			case "target":
+				node.Flags[i].Hidden = true
+			case "no-interaction":
+				node.Flags[i].Help = "Confirm changes to " + target + " without prompting"
+			default:
+				if !flag.Hidden && flag.Required {
+					usage = append(usage, "--"+flag.Name, cmp.Or(flag.Placeholder, strings.ToUpper(flag.Name)))
+				}
+			}
+		}
+		node.Description = fmt.Sprintf("Usage\n  %s [options]\n\nThis command leaves your selection unchanged.\nFor the full guide, run forj %s --help.", strings.Join(usage, " "), node.Name)
+		return help.FrameworkFormatter(out, node)
+	}
+}
 
 // scopedAppCommand preserves App commands that share newly introduced deployment names.
 func scopedAppCommand(args []string) bool {

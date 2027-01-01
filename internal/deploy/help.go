@@ -161,10 +161,11 @@ func (d selectedDeployment) writeReleaseHelp(out io.Writer, operation, prefix st
 		if operation == "deploy" {
 			fmt.Fprintf(out, "%sup uses the saved release.\n", prefix)
 		}
-		fmt.Fprintf(out, "Run %s from the Project root to ship source changes.\n", deploymentCommand(d.target, "deploy"))
-		switch operation {
-		case "":
-			fmt.Fprintf(out, "Check service health and release history with %s\n", deploymentCommand(d.target, "deploy:status"))
+		if operation == "" {
+			fmt.Fprintf(out, "Check health and release history with %sdeploy:status\n", prefix)
+			fmt.Fprintf(out, "Preview source changes with %sdeploy --dry-run\n", prefix)
+		} else {
+			fmt.Fprintf(out, "Run %s from the Project root to ship source changes.\n", deploymentCommand(d.target, "deploy"))
 		}
 	} else {
 		if d.mode == portableDeployment {

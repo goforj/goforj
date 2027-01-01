@@ -319,7 +319,7 @@ test "$(app_id "$ledger")" = "$ledger_before"
   done
   test "$(app_id "$shop")" = "$current"
   expect_body "$shop" 'CI team release'
-  forj deploy:status --target production --json >"$work/after-bundle.json"
+  forj use production deploy:status --json >"$work/after-bundle.json"
   grep -Fq '"live_state":"current"' "$work/after-bundle.json"
   grep -Fq "\"live_release\":\"$updated\"" "$work/after-bundle.json"
   rm -rf -- "$work/private-inputs"
@@ -457,7 +457,7 @@ mkdir -p "$work/settings-ci-rollback"
 (
   export CI=true FORJ_CONFIG_DIR=$work/settings-ci-rollback
   cd "$work/ci-rollback-shop"
-  forj deploy:rollback --target production --no-interaction --json >"$work/ci-rollback.json"
+  forj use production --no-interaction deploy:rollback --json >"$work/ci-rollback.json"
   grep -Fq "\"id\":\"$original\"" "$work/ci-rollback.json"
   forj deploy:status --target production --json >"$work/ci-rollback-status.json"
 )

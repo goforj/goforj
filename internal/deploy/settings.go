@@ -35,7 +35,7 @@ To change a setting, edit the complete .env and preview it first.
   forj deploy --target production --env-file "$HOME/shop-settings/.env" --dry-run
 Review the preview and its deploy command. The file replaces all settings.`)
 	cmd.Flag(&c.Target).Help("Deployment target in deploy.yaml")
-	cmd.Flag(&c.Out).Required().Help("New private directory outside the checkout")
+	cmd.Flag(&c.Out).Required().Placeholder("DIR").Help("New private directory outside the checkout")
 }
 
 // Run reads one validated host snapshot. It never starts services, fetches

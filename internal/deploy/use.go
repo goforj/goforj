@@ -35,7 +35,8 @@ func (c *UseCmd) Define(cmd *command.Command) {
 Run once without switching
   forj use staging about                  Run an App command
   forj use staging logs -f                Follow service logs
-  forj deploy --target staging --dry-run  Preview a source deployment
+  forj use staging deploy:status          Check the release
+  forj use staging deploy --dry-run       Preview a source deployment
 
 Your selection persists across terminals for this checkout. It applies to
 App commands, service operations and managed releases. Development commands

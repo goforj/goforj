@@ -219,3 +219,44 @@ func TestRootHelpShowsStaleTargetFirst(t *testing.T) {
 		t.Fatalf("root help initialized .env: %v", err)
 	}
 }
+
+// TestOneOffReleaseCLI verifies the native parser never redirects a one-off
+// release to the saved selection, even when help and completion run offline.
+func TestOneOffReleaseCLI(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("CI", "")
+	t.Setenv("FORJ_CONFIG_DIR", t.TempDir())
+	writeDiscoveryFile(t, ".goforj.yml", "project_name: shop\nmodule_name: example.org/shop\nrender:\n  components: [cli, web_api]\n")
+	writeDiscoveryFile(t, "go.mod", "module example.org/shop\n")
+	writeDiscoveryFile(t, "deploy.yaml", "targets:\n  production:\n    context: live\n  staging:\n    host: ops@stage\n")
+	saved := targets.Selection{Name: "production", Project: "shop-production", Context: "live", Daemon: "pinned"}
+	if err := targets.Select(saved); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args, want string
+		fail       bool
+	}{
+		{"deploy:status --help", "forj use staging deploy:status [options]", false},
+		{"deploy:listen --help", "forj use staging deploy:listen OWNER/REPOSITORY [options]", false},
+		{"deploy:settings --help", "forj use staging deploy:settings --out DIR [options]", false},
+		{"help deploy:rollback", "Confirm changes to staging without prompting", false},
+		{"deploy --dry-run --json", `"target":"staging"`, false},
+		{"deploy --target=production --dry-run", "already selects the target", true},
+		{"deploy --host other --dry-run", "--host conflicts", true},
+	} {
+		child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestGeneratedShellSourceHelp$")
+		child.Env = append(os.Environ(), "FORJ_TEST_SHELL_HELP_ARGS=use\nstaging\n"+strings.ReplaceAll(tc.args, " ", "\n"))
+		out, err := child.CombinedOutput()
+		if (err != nil) != tc.fail || !strings.Contains(string(out), tc.want) || strings.Contains(string(out), "forj use production") {
+			t.Errorf("%s: %v\n%s", tc.args, err, out)
+		}
+		if strings.Contains(tc.args, "help") && strings.Contains(string(out), "--target") {
+			t.Errorf("help offered a conflicting target: %s", out)
+		}
+	}
+	if active, err := targets.Active(); err != nil || active != saved {
+		t.Fatalf("one-off command changed selection: %v, %v", active, err)
+	}
+}

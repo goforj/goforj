@@ -42,29 +42,13 @@ func Run() {
 	}
 	launcher.Capture()
 	args := os.Args[1:]
-	deployment, bound, err := deploy.Dispatch(args, os.Stdout)
+	release, err := deploy.OneOffRelease(args)
 	if err != nil {
-		var exit deploy.ExitError
-		if errors.As(err, &exit) {
-			console.Errorf("deployment: %v", err)
-			exitAppCommand(args, true, exit.ExitCode())
-		}
 		console.Fatalf("deployment: %v", err)
 	}
-	if bound {
-		if deployment == nil {
-			return
-		}
-		if deployment.Stdin == nil {
-			deployment.Stdin = os.Stdin
-		}
-		deployment.Stdout = os.Stdout
-		if err := deployment.Run(); err != nil {
-			if code, ok := build.ProcessExitCode(err); ok {
-				exitAppCommand(args, true, code)
-			}
-			console.Fatalf("%v", err)
-		}
+	if release != nil {
+		args = release
+	} else if runDeployment(args) {
 		return
 	}
 	inGeneratedApp := isGeneratedAppDir()
@@ -86,7 +70,12 @@ func Run() {
 	a.Version(version.String())
 	a.Root(&app.RootCmd().RootCmd)
 	a.Add(app.RootCmd().CommandList()...)
-	a.HelpFunc(help.FrameworkFormatter)
+	if release != nil {
+		// OneOffRelease always emits COMMAND --target NAME before user flags.
+		a.HelpFunc(oneOffHelp(release[2]))
+	} else {
+		a.HelpFunc(help.FrameworkFormatter)
+	}
 	model, err := a.Describe()
 	if err != nil {
 		console.Fatalf("setting up CLI parser: %v", err)
@@ -209,6 +198,37 @@ func Run() {
 		}
 		console.Fatalf("%v", err)
 	}
+}
+
+// runDeployment lets runtime commands finish before local settings or App wiring load.
+func runDeployment(args []string) bool {
+	deployment, bound, err := deploy.Dispatch(args, os.Stdout)
+	if err != nil {
+		var exit deploy.ExitError
+		if errors.As(err, &exit) {
+			console.Errorf("deployment: %v", err)
+			exitAppCommand(args, true, exit.ExitCode())
+		}
+		console.Fatalf("deployment: %v", err)
+	}
+	if !bound {
+		return false
+	}
+
+	if deployment == nil {
+		return true
+	}
+	if deployment.Stdin == nil {
+		deployment.Stdin = os.Stdin
+	}
+	deployment.Stdout = os.Stdout
+	if err := deployment.Run(); err != nil {
+		if code, ok := build.ProcessExitCode(err); ok {
+			exitAppCommand(args, true, code)
+		}
+		console.Fatalf("%v", err)
+	}
+	return true
 }
 
 // exitAppCommand treats only the generated App's usage status as a request
