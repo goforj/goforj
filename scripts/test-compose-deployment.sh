@@ -500,12 +500,15 @@ echo "Verified that a repeat deploy restarted ingress and reconnected the Projec
 # A bundle rendered for a different proxy must not detach the live App from ingress.
 forj deploy:render --ingress external
 cp "$bundle/compose.yaml" "$work/portable.yaml"
-if forj use production --no-interaction deploy >"$work/unsafe.out" 2>"$work/unsafe.err"; then
-  echo "Expected a managed update to require forj deploy from source" >&2
+if forj use production deploy </dev/null >"$work/unapproved-deploy.log" 2>&1; then
+  echo "A one-off source deployment bypassed confirmation" >&2
   exit 1
 fi
-grep -Fi 'run forj deploy --target production --no-interaction from the Project root' "$work/unsafe.err"
-grep -Fq 'forj use production up' "$work/unsafe.err"
+grep -Fq "Confirmation required for $project" "$work/unapproved-deploy.log"
+forj use production --no-interaction deploy --revision "$revision" --json >"$work/one-off.json"
+grep -Fq "\"revision\":\"$revision\"" "$work/one-off.json"
+expect_original_app
+cmp "$bundle/compose.yaml" "$work/portable.yaml"
 forj use production --no-interaction up
 test "$(service_id)" = "$first"
 test "$(read_app)" = 'Hello, World!'
