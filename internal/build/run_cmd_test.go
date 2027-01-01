@@ -376,9 +376,9 @@ func TestRunCmdReturnsChildExitErrorForProcessExit(t *testing.T) {
 	if runErr == nil {
 		t.Fatal("expected waitForRunProcess to return child error")
 	}
-	code, ok := exitCodeFromError(runErr)
+	code, ok := ProcessExitCode(runErr)
 	if !ok || code != 7 {
-		t.Fatalf("exitCodeFromError() = %d, %v; want 7, true", code, ok)
+		t.Fatalf("ProcessExitCode() = %d, %v; want 7, true", code, ok)
 	}
 
 	childErr := ChildExitError{Code: code, Err: runErr}

@@ -23,6 +23,7 @@ import (
 	"goforj.dev/internal/build"
 	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/cmd"
+	"goforj.dev/internal/deploy"
 	"goforj.dev/internal/envcontract"
 	"goforj.dev/internal/launcher"
 	"goforj.dev/project"
@@ -41,6 +42,15 @@ func Run() {
 	}
 	launcher.Capture()
 	args := os.Args[1:]
+	release, err := deploy.OneOffRelease(args)
+	if err != nil {
+		console.Fatalf("deployment: %v", err)
+	}
+	if release != nil {
+		args = release
+	} else if runDeployment(args) {
+		return
+	}
 	inGeneratedApp := isGeneratedAppDir()
 
 	// Default environment
@@ -60,7 +70,12 @@ func Run() {
 	a.Version(version.String())
 	a.Root(&app.RootCmd().RootCmd)
 	a.Add(app.RootCmd().CommandList()...)
-	a.HelpFunc(help.FrameworkFormatter)
+	if release != nil {
+		// OneOffRelease always emits COMMAND --target NAME before user flags.
+		a.HelpFunc(oneOffHelp(release[2]))
+	} else {
+		a.HelpFunc(help.FrameworkFormatter)
+	}
 	model, err := a.Describe()
 	if err != nil {
 		console.Fatalf("setting up CLI parser: %v", err)
@@ -79,7 +94,19 @@ func Run() {
 	}
 	appContext := ""
 	if appName, remaining, ok := resolveAppPrefix(args, inGeneratedApp); ok {
-		if shouldRunFrameworkCommandWithAppEnv(remaining) {
+		if scopedAppCommand(remaining) {
+			if !isConventionalSourceApp(appName) && runAppBinary(appName, remaining) {
+				return
+			}
+			applySourceAppEnv(appName)
+			if err := runAppCommandThroughSource(app.RootCmd(), remaining); err != nil {
+				if code, ok := build.ChildExitCode(err); ok {
+					os.Exit(code)
+				}
+				console.Fatalf("%v", err)
+			}
+			return
+		} else if shouldRunFrameworkCommandWithAppEnv(remaining) {
 			applySourceAppEnv(appName)
 			if err := loadAppScopedEnv(); err != nil {
 				console.Fatalf("loading app environment: %v", err)
@@ -102,7 +129,7 @@ func Run() {
 	args = insertBuildPassthroughBoundary(args)
 	app.RootCmd().RootCmd.RunCmd.Env = delegatedAppEnv()
 
-	if isRootHelp(args) {
+	if clioutput.IsRootHelp(args) {
 		if appContext != "" {
 			if err := runAppCommandThroughSource(app.RootCmd(), appRootHelpArgs()); err != nil {
 				if code, ok := build.ChildExitCode(err); ok {
@@ -115,10 +142,13 @@ func Run() {
 			if inGeneratedApp {
 				apps = conventionalAppHelpApps(inGeneratedApp)
 			}
+			selectedTarget := printTargetHelp(os.Stdout)
 			help.FrameworkFormatter(os.Stdout, model)
 			if inGeneratedApp {
 				printAppUsageHelp(apps)
-				if len(args) == 0 {
+				if selectedTarget != "" {
+					printSourceAppCatalogs(apps, selectedTarget)
+				} else if len(args) == 0 {
 					printCurrentAppHelp(apps, app.RootCmd().RootCmd.RunCmd)
 				} else if err := printGeneratedAppHelp(apps, appHelpTimeout); err != nil {
 					if code, ok := build.ChildExitCode(err); ok {
@@ -149,13 +179,17 @@ func Run() {
 		if shouldDelegateToAppCommand(args, err, inGeneratedApp) {
 			if err := runAppCommandThroughSource(app.RootCmd(), args); err != nil {
 				if code, ok := build.ChildExitCode(err); ok {
-					os.Exit(code)
+					exitAppCommand(args, false, code)
 				}
 				console.Fatalf("%v", err)
 			}
 			return
 		}
-		console.Fatal(clioutput.CommandError(firstCLICommand(args), usage.Err, "").Error())
+		message := clioutput.CommandError(firstCLICommand(args), usage.Err, "").Error()
+		if hint := deploy.Hint(args, false); hint != "" {
+			message += "\n" + hint
+		}
+		console.Fatal(message)
 	}
 
 	if err != nil {
@@ -166,6 +200,48 @@ func Run() {
 	}
 }
 
+// runDeployment lets runtime commands finish before local settings or App wiring load.
+func runDeployment(args []string) bool {
+	deployment, bound, err := deploy.Dispatch(args, os.Stdout)
+	if err != nil {
+		var exit deploy.ExitError
+		if errors.As(err, &exit) {
+			console.Errorf("deployment: %v", err)
+			exitAppCommand(args, true, exit.ExitCode())
+		}
+		console.Fatalf("deployment: %v", err)
+	}
+	if !bound {
+		return false
+	}
+
+	if deployment == nil {
+		return true
+	}
+	if deployment.Stdin == nil {
+		deployment.Stdin = os.Stdin
+	}
+	deployment.Stdout = os.Stdout
+	if err := deployment.Run(); err != nil {
+		if code, ok := build.ProcessExitCode(err); ok {
+			exitAppCommand(args, true, code)
+		}
+		console.Fatalf("%v", err)
+	}
+	return true
+}
+
+// exitAppCommand treats only the generated App's usage status as a request
+// for guidance. A command can fail for other reasons and still be valid.
+func exitAppCommand(args []string, bound bool, code int) {
+	if code == 80 {
+		if hint := deploy.Hint(args, bound); hint != "" {
+			fmt.Fprintln(os.Stderr, hint)
+		}
+	}
+	os.Exit(code)
+}
+
 // initializeParsedEnvironment creates local state only after the parser has validated the requested command and flags.
 func initializeParsedEnvironment(args []string, root *cmd.RootCmd, inGeneratedApp bool) error {
 	if readOnlyCLIRequest(args) {
@@ -173,7 +249,7 @@ func initializeParsedEnvironment(args []string, root *cmd.RootCmd, inGeneratedAp
 	}
 	command := firstCLICommand(args)
 	switch command {
-	case "build", "generate", "dev", "run":
+	case "build", "generate", "dev", "run", "up":
 		// These are the natural project entry points that require a usable local environment.
 	default:
 		return nil
@@ -181,6 +257,9 @@ func initializeParsedEnvironment(args []string, root *cmd.RootCmd, inGeneratedAp
 	projectRoot := "."
 	switch command {
 	case "build":
+		if os.Getenv(build.DeployBuildEnv) == "1" {
+			return nil
+		}
 		projectRoot = root.RootCmd.BuildCmd.Root
 	case "run":
 		projectRoot = root.RootCmd.RunCmd.Root
@@ -390,14 +469,19 @@ func buildRootFlag(argument string) bool {
 	}
 }
 
-// resolveAppPrefix strips a conventional app prefix while preserving native command precedence.
+// resolveAppPrefix preserves native command precedence unless -- explicitly selects an App.
 func resolveAppPrefix(args []string, inGeneratedApp bool) (string, []string, bool) {
+	original := args
+	explicit := len(args) > 0 && args[0] == "--"
+	if explicit {
+		args = args[1:]
+	}
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return "", args, false
+		return "", original, false
 	}
 	appName := strings.TrimSpace(args[0])
-	if !project.IsSafeAppName(appName) || isNativeCommandName(appName) {
-		return "", args, false
+	if !project.IsSafeAppName(appName) || !explicit && isNativeCommandName(appName) {
+		return "", original, false
 	}
 	if regularFileExists(filepath.Join(".", "bin", appName)) {
 		return appName, args[1:], true
@@ -405,7 +489,7 @@ func resolveAppPrefix(args []string, inGeneratedApp bool) (string, []string, boo
 	if inGeneratedApp && isConventionalSourceApp(appName) {
 		return appName, args[1:], true
 	}
-	return "", args, false
+	return "", original, false
 }
 
 // shouldRunAppThroughSource keeps source-tree app commands current when app binaries may be stale.
@@ -473,13 +557,10 @@ func appendConventionalBinaryHelpApps(apps *[]string, seen map[string]struct{}, 
 	}
 }
 
-// appendConventionalAppHelpApp applies the same safety and native-command precedence rules as app dispatch.
+// appendConventionalAppHelpApp includes safe Apps even when they require an explicit selector.
 func appendConventionalAppHelpApp(apps *[]string, seen map[string]struct{}, appName string) {
 	appName = strings.TrimSpace(appName)
 	if appName == "" || !project.IsSafeAppName(appName) || project.IsReservedAppName(appName) {
-		return
-	}
-	if appName != project.DefaultAppName && isNativeCommandName(appName) {
 		return
 	}
 	if _, ok := seen[appName]; ok {
@@ -515,13 +596,18 @@ func runAppBinary(appName string, args []string) bool {
 		if errors.Is(err, errAppBinaryNotFound) {
 			return false
 		}
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			os.Exit(exitErr.ExitCode())
-		}
-		console.Fatalf("%v", err)
+		exitDelegatedCommand(err)
 	}
 	return true
+}
+
+// exitDelegatedCommand preserves exit codes for automation across execution contexts.
+func exitDelegatedCommand(err error) {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		os.Exit(exitErr.ExitCode())
+	}
+	console.Fatalf("%v", err)
 }
 
 // errAppBinaryNotFound lets app-prefix dispatch fall back to source-mode handling.
@@ -548,8 +634,16 @@ func runAppBinaryCommand(appName string, args []string) error {
 // applySourceAppEnv makes native source-mode commands operate against the selected app.
 func applySourceAppEnv(appName string) {
 	appName = strings.TrimSpace(appName)
-	_ = os.Setenv("FORJ_COMMAND_PREFIX", "forj "+appName)
+	_ = os.Setenv("FORJ_COMMAND_PREFIX", appCommandPrefix(appName))
 	_ = os.Setenv("FORJ_APP", appName)
+}
+
+// appCommandPrefix keeps delegated help usable when an App shares a native command name.
+func appCommandPrefix(appName string) string {
+	if isNativeCommandName(appName) {
+		return "forj -- " + appName
+	}
+	return "forj " + appName
 }
 
 // appCommandEnv marks delegated app commands, with the explicit CLI app taking precedence.
@@ -560,7 +654,7 @@ func appCommandEnv(appName string) []string {
 // withAppEnv overlays app identity onto an environment slice.
 func withAppEnv(env []string, appName string) []string {
 	updates := map[string]string{
-		"FORJ_COMMAND_PREFIX": "forj " + appName,
+		"FORJ_COMMAND_PREFIX": appCommandPrefix(appName),
 		"FORJ_APP":            appName,
 	}
 	out := make([]string, 0, len(env)+len(updates))
@@ -594,32 +688,38 @@ func setCLIDefaultEnv(key, value string) {
 	cliDefaultedEnv[key] = true
 }
 
-// isRootHelp reports whether args request the root help screen.
-func isRootHelp(args []string) bool {
-	return len(args) == 0 || len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help")
-}
-
 // appRootHelpArgs returns the generated App args used for root help delegation.
 func appRootHelpArgs() []string {
 	return []string{"--help"}
 }
 
-// printAppUsageHelp explains app prefixing once when a project has multiple apps.
+// printAppUsageHelp explains App selection when a Project has multiple or native-named Apps.
 func printAppUsageHelp(apps []string) {
-	if len(apps) <= 1 {
+	var escaped []string
+	for _, app := range apps {
+		if isNativeCommandName(app) {
+			escaped = append(escaped, app)
+		}
+	}
+	if len(apps) <= 1 && len(escaped) == 0 {
 		return
 	}
 	fmt.Println()
 	fmt.Println(console.Colorize(console.StyleBold, "app usage"))
-	renderAppUsageRow("forj <app> <command>", "Run a command for a specific app")
-	renderAppUsageRow("forj <app> build", "Build a specific app binary")
-	renderAppUsageRow("forj dev", "Build and run all apps in development")
+	if len(apps) > 1 {
+		renderAppUsageRow("forj <app> <command>", "Run a command for a specific app")
+		renderAppUsageRow("forj <app> build", "Build a specific app binary")
+		renderAppUsageRow("forj dev", "Build and run all apps in development")
+	}
+	for _, app := range escaped {
+		renderAppUsageRow(appCommandPrefix(app)+" --help", "Show help for the "+app+" app")
+	}
 }
 
 // renderAppUsageRow prints one compact root help example row.
 func renderAppUsageRow(command string, help string) {
 	const width = 23
-	spacing := strings.Repeat(" ", width-len(command)+2)
+	spacing := strings.Repeat(" ", max(2, width-len(command)+2))
 	fmt.Printf("  %s%s%s\n",
 		console.Colorize(console.ColorCyan, command),
 		spacing,

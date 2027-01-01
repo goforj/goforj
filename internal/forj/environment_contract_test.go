@@ -105,7 +105,7 @@ func TestEnsureGitignoreEnvironmentRulesPreservesOwnerEntries(t *testing.T) {
 			t.Fatalf("updated gitignore omitted %q:\n%s", want, text)
 		}
 	}
-	if strings.Count(text, ".env\n") != 1 {
+	if strings.Count("\n"+text, "\n.env\n") != 1 {
 		t.Fatalf("existing .env rule was duplicated:\n%s", text)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {

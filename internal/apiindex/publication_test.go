@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -839,6 +840,69 @@ func writeTestOpenAPIEmbed(t *testing.T, root string) string {
 		t.Fatal(err)
 	}
 	return filepath.Join(dir, "openapi.json")
+}
+
+// TestEmbedPermissions protects private App documents during deployment builds and failed-build recovery.
+func TestEmbedPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix permission bits")
+	}
+	for _, tc := range []struct {
+		name             string
+		original, staged os.FileMode
+	}{
+		{"uncached build", 0o600, 0},
+		{"cached build with a private document", 0o640, 0o644},
+		{"cached build with matching permissions", 0o644, 0o644},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write := func(name, body string, mode os.FileMode) string {
+				t.Helper()
+				path := filepath.Join(dir, name)
+				if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(path, mode); err != nil {
+					t.Fatal(err)
+				}
+				return path
+			}
+			document := write("openapi.json", "before", tc.original)
+			var candidate preparedCandidate
+			candidate.candidates.openAPI = fileSnapshot{content: []byte("after"), exists: true}
+			if tc.staged != 0 {
+				candidate.stagedPaths.embedCandidate = write("staged.json", "after", tc.staged)
+			}
+			check := func(want string) {
+				t.Helper()
+				data, err := os.ReadFile(document)
+				if err != nil || string(data) != want {
+					t.Fatalf("document = %q, error = %v, want %q", data, err, want)
+				}
+				info, err := os.Stat(document)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := info.Mode().Perm(); got != tc.original {
+					t.Errorf("document permissions = %04o, want %04o", got, tc.original)
+				}
+			}
+			if err := candidate.prepareEmbed(document); err != nil {
+				t.Fatal(err)
+			}
+			check("after")
+			if tc.staged == tc.original {
+				if _, err := os.Stat(candidate.stagedPaths.embedCandidate); !os.IsNotExist(err) {
+					t.Fatalf("expected the matching staged copy to be renamed, got %v", err)
+				}
+			}
+			if err := candidate.restoreEmbed(); err != nil {
+				t.Fatal(err)
+			}
+			check("before")
+		})
+	}
 }
 
 // TestDiscardRestoresEmbed keeps rejected builds out of subsequent plain Go builds without clobbering later edits.

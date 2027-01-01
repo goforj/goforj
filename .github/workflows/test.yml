@@ -31,9 +31,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: checkout
+      - &checkout-project
+        name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: set up go
+      - &setup-render-go
+        name: set up go
         id: setup-go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -75,6 +77,61 @@ jobs:
       - name: verify generated Vue UI and cross-service order workflows
         run: go test -tags=integration_eats ./internal/forj -run '^TestRenderedGopherEats$' -count=1 -v -timeout=8m
 
+  deployment-team:
+    name: deploy and roll back across fresh checkouts
+    needs: framework-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout-project
+      - *setup-render-go
+      - *restore-render-cache
+      - *download-framework
+      - *install-framework
+      - name: verify independent operators, CI, signed deliveries and a second Project
+        env:
+          FORJ_TEAM_CONTEXT: default
+        run: FORJ_TEAM_CLI="$FORJ_INTEGRATION_FORJ_PATH" bash scripts/test-deployment-team.sh
+
+  deployment-traffic:
+    name: deployment traffic (${{ matrix.fixture }})
+    needs: framework-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [ports, https, sqlite]
+    env:
+      GOWORK: "off"
+      DOCKER_CONTEXT: default
+    steps:
+      - *checkout-project
+      - *setup-render-go
+      - *restore-render-cache
+      - *download-framework
+      - *install-framework
+      - name: verify TCP and UDP publication and withdrawal
+        if: matrix.fixture == 'ports'
+        run: bash scripts/test-compose-ports.sh
+      - name: build the checksum-pinned ingress with its pinned base image
+        if: matrix.fixture != 'ports'
+        run: |
+          set -euo pipefail
+          manifest="$RUNNER_TEMP/ingress-module.json"
+          go mod download -json github.com/goforj/ingress@v0.3.0 > "$manifest"
+          jq -e '.Sum == "h1:SdI9NRQPfYtgVmvxNmHY7iO3WGV0q0lYQ4KuVVbnu/I=" and .GoModSum == "h1:64+bwrQ280aO+AgsakHLIMUOoooqP5PCm5pHbgwBKQs="' "$manifest" >/dev/null
+          docker build --iidfile "$RUNNER_TEMP/ingress.id" "$(jq -r .Dir "$manifest")"
+      - name: verify managed HTTPS with a private test issuer
+        if: matrix.fixture != 'ports'
+        env:
+          FIXTURE: ${{ matrix.fixture }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$FIXTURE" == sqlite ]]; then args+=(--sqlite); fi
+          bash scripts/test-compose-deployment.sh "${args[@]}" "$(cat "$RUNNER_TEMP/ingress.id")"
+
   platform:
     name: platform (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
@@ -107,7 +164,7 @@ jobs:
         run: go test -run '^$' ./...
 
       - name: run platform-sensitive tests
-        run: go test -count=1 ./internal/devwatch ./internal/build ./internal/envfile ./internal/projectlayout ./internal/projectupgrade ./internal/testexec ./project ./tools/upgradespike
+        run: go test -count=1 ./internal/devwatch ./internal/build ./internal/deploy/targets ./internal/envfile ./internal/projectlayout ./internal/projectupgrade ./internal/testexec ./project ./tools/upgradespike
 
       - name: run generated feature runtime tests
         run: go test -count=1 -timeout=3m ./internal/generate -run '^TestGeneratedFeatureManagerExercisesNativeLifecycle$'
@@ -203,6 +260,21 @@ jobs:
             -run '^TestNative(MySQLAuthenticatedReadiness|DatabaseImagePull)$' -parallel=3 \
             -count=1 -timeout=10m -v | tee mysql-authenticated-readiness.log
           grep -q '^--- PASS: TestNativeMySQLAuthenticatedReadiness ' mysql-authenticated-readiness.log
+
+      - name: verify deployment state and interrupted transfers on Docker
+        env:
+          GOWORK: "off"
+          GOFORJ_HOSTSTATE_DOCKER: "1"
+        run: go test -race ./internal/deploy/hoststate -count=1 -timeout=5m
+
+      - name: verify managed PostgreSQL and MariaDB volume recovery
+        env:
+          GOWORK: "off"
+        run: |
+          set -euo pipefail
+          go test -race -tags 'integration docker' ./internal/deploy \
+            -run '^TestManagedDatabaseVolumes$' -count=1 -timeout=5m -v | tee "$RUNNER_TEMP/managed-volumes.log"
+          grep -q '^--- PASS: TestManagedDatabaseVolumes ' "$RUNNER_TEMP/managed-volumes.log"
 
       - name: retain native database compatibility results
         if: always()
@@ -507,7 +579,7 @@ jobs:
   integration:
     name: integration
     if: ${{ always() }}
-    needs: [integration-shards, checks, migration-editor, mysql-readiness]
+    needs: [integration-shards, checks, migration-editor, mysql-readiness, deployment-team, deployment-traffic]
     runs-on: ubuntu-latest
     steps:
       - name: require every integration shard
@@ -516,9 +588,11 @@ jobs:
           CHECK_RESULT: ${{ needs.checks.result }}
           READINESS_RESULT: ${{ needs.mysql-readiness.result }}
           EDITOR_RESULT: ${{ needs.migration-editor.result }}
+          TEAM_RESULT: ${{ needs.deployment-team.result }}
+          TRAFFIC_RESULT: ${{ needs.deployment-traffic.result }}
         run: |
-          if [[ "$SHARD_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success || "$READINESS_RESULT" != success ]]; then
-            echo "Integration shards: $SHARD_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT. Database readiness: $READINESS_RESULT."
+          if [[ "$SHARD_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success || "$READINESS_RESULT" != success || "$TEAM_RESULT" != success || "$TRAFFIC_RESULT" != success ]]; then
+            echo "Integration shards: $SHARD_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT. Database readiness: $READINESS_RESULT. Team deployment: $TEAM_RESULT. Deployment traffic: $TRAFFIC_RESULT."
             exit 1
           fi
 

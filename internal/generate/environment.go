@@ -4,11 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
-	"github.com/joho/godotenv"
+	"goforj.dev/internal/resourceenv"
 	"goforj.dev/project"
 )
 
@@ -103,27 +102,19 @@ func (input generationInput) knownAppNames(config *project.Config) []string {
 
 // loadProjectGenerationInput reads one project-owned environment snapshot without changing process state.
 func loadProjectGenerationInput(projectDir string) (generationInput, error) {
-	_, err := readGenerationConfig(projectDir)
+	env, err := resourceenv.ReadProjectEnvironment(projectDir)
 	if err != nil {
 		return generationInput{}, err
 	}
-	example, err := readOptionalGenerationEnvironment(filepath.Join(projectDir, ".env.example"))
-	if err != nil {
-		return generationInput{}, fmt.Errorf("read generation environment fallback: %w", err)
-	}
-	owner, err := readOptionalGenerationEnvironment(filepath.Join(projectDir, ".env"))
-	if err != nil {
-		return generationInput{}, fmt.Errorf("read generation environment: %w", err)
-	}
+	return projectGenerationInput(projectDir, env)
+}
 
-	merged := make(map[string]string, len(example)+len(owner))
-	for key, value := range example {
-		merged[key] = value
+// projectGenerationInput shares filtering and validation between code
+// generation and the deployment plan that supplies the build inputs.
+func projectGenerationInput(projectDir string, merged resourceenv.Environment) (generationInput, error) {
+	if _, err := readGenerationConfig(projectDir); err != nil {
+		return generationInput{}, err
 	}
-	for key, value := range owner {
-		merged[key] = value
-	}
-
 	source := generationEnvironment{values: merged}
 	filter := newGenerationEnvironmentFilter(projectDir, source)
 	values := make(map[string]string, len(merged))
@@ -189,18 +180,6 @@ func (e generationEnvironment) Entries() []generationEnvironmentEntry {
 		entries = append(entries, generationEnvironmentEntry{key: key, value: e.values[key]})
 	}
 	return entries
-}
-
-// readOptionalGenerationEnvironment reads one project contract without treating an absent file as an error.
-func readOptionalGenerationEnvironment(path string) (map[string]string, error) {
-	values, err := godotenv.Read(path)
-	if err == nil {
-		return values, nil
-	}
-	if os.IsNotExist(err) {
-		return map[string]string{}, nil
-	}
-	return nil, err
 }
 
 // newGenerationEnvironmentFilter recognizes Apps before deciding which resource-shaped keys belong to the project.

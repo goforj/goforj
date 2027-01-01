@@ -18,6 +18,44 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 		},
 	})
 	for _, expected := range []string{
+		"forj deploy --dry-run",
+		"forj restart app",
+		"forj use production logs --tail 30 migrate_app",
+		"forj deploy --dry-run --publish 9000:game:7000/udp",
+		"forj deploy --publish none",
+		"Withdrawn routes stay closed",
+		"DB_SUPPORTED_DRIVERS",
+		"forj -- build --help",
+		"An existing deployment still needs confirmation",
+		"forj backup:plan",
+		"Forwarding TCP to an HTTP port bypasses managed HTTPS",
+		"starts GoForj Ingress on ports 80 and 443",
+		"forj-ingress-data",
+		"/etc/forj/ingress.yml",
+		"forj use production --help",
+		"forj use production ps",
+		"forj use local",
+		"for this user and checkout across terminals",
+		"Source commands such as `forj build`",
+		"Runtime commands such as `forj ps`",
+		"Production credentials, active and previous releases",
+		"deploy.yaml",
+		"deploy/<target>/compose.override.yaml",
+		"forj deploy:settings --out DIR",
+		"pending.recovery",
+		"even for code-only changes",
+		"forj deploy:ci --target production",
+		"A replacement Docker daemon starts new release history",
+		"Review any destination marked `!`",
+		"CI ignores personal target selections and cannot set or clear them",
+		"--target production --no-interaction",
+		"reuses host secrets and release history",
+		"forj host:provision USER@HOST --dry-run",
+		"Installing just the Compose plugin leaves Docker access unchanged",
+		"passwordless sudo with `--provision --grant-docker-access`",
+		"absolute paths on the Docker host for runtime mounts",
+		"forj-deploy-<target>.yml",
+		"Supervise this foreground process",
 		"Inspect `.goforj.yml`",
 		"Before writing or delegating persistence code",
 		"Reserve direct database/sql calls",
@@ -71,6 +109,24 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 	} {
 		if !strings.Contains(content, expected) {
 			t.Fatalf("Compose() missing %q:\n%s", expected, content)
+		}
+	}
+}
+
+// TestComposeAvoidsCheckoutOwnedDeploymentState prevents obsolete recovery and console instructions.
+func TestComposeAvoidsCheckoutOwnedDeploymentState(t *testing.T) {
+	content := Compose(project.Project{Name: "invoices"})
+	for _, obsolete := range []string{
+		"interactive console",
+		"deployment console",
+		"deploy/production.yml",
+		"FORJ_PRODUCTION_ENV",
+		"same source checkout",
+		"fresh CI checkout has no previous build",
+		"Restore the original file before deploying",
+	} {
+		if strings.Contains(content, obsolete) {
+			t.Errorf("Compose() includes obsolete deployment guidance %q", obsolete)
 		}
 	}
 }

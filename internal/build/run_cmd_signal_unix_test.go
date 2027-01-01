@@ -15,8 +15,8 @@ func TestExitCodeFromErrorNormalizesSignalStatus(t *testing.T) {
 	if err == nil {
 		t.Fatal("signal-terminated child returned nil error")
 	}
-	code, ok := exitCodeFromError(err)
+	code, ok := ProcessExitCode(err)
 	if !ok || code != 128+int(syscall.SIGTERM) {
-		t.Fatalf("exitCodeFromError() = %d, %v; want %d, true", code, ok, 128+int(syscall.SIGTERM))
+		t.Fatalf("ProcessExitCode() = %d, %v; want %d, true", code, ok, 128+int(syscall.SIGTERM))
 	}
 }

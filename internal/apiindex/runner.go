@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -39,6 +40,7 @@ type runOptions struct {
 	root      string
 	strict    bool
 	buildTags []string
+	transient bool
 }
 
 // runReport describes the active App and analyzed contract for one lifecycle outcome.
@@ -59,6 +61,8 @@ type preparedRun struct {
 
 // Options controls diagnostics policy and source selection for one indexing transaction.
 type Options struct {
+	// Transient keeps build artifacts private and supplies embedded OpenAPI through a compiler overlay.
+	Transient bool
 	// Root anchors default source discovery and artifacts without changing process working directory.
 	Root string
 	// Strict rejects candidates that contain analyzer warnings or errors.
@@ -77,6 +81,8 @@ type Candidate interface {
 
 // Preparation keeps a staged candidate and its user-facing status together as one indexing outcome.
 type Preparation struct {
+	// CompilerOverlay points to the private go build input until the caller discards the candidate.
+	CompilerOverlay string
 	// Candidate remains unpublished until the caller's surrounding operation succeeds.
 	Candidate Candidate
 	// Status summarizes analysis even when no candidate is needed or preparation fails.
@@ -115,10 +121,12 @@ func (r *Runner) Prepare(options Options) (Preparation, error) {
 		root:      options.Root,
 		strict:    options.Strict,
 		buildTags: append([]string(nil), options.BuildTags...),
+		transient: options.Transient,
 	})
 	preparation := Preparation{Status: prepared.report.status()}
 	if prepared.candidate != nil {
 		preparation.Candidate = prepared.candidate
+		preparation.CompilerOverlay = prepared.candidate.overlayPath
 	}
 	return preparation, err
 }
@@ -129,6 +137,7 @@ func (r *Runner) RunDefault(options Options) (string, error) {
 		root:      options.Root,
 		strict:    options.Strict,
 		buildTags: append([]string(nil), options.BuildTags...),
+		transient: options.Transient,
 	})
 	return report.status(), err
 }
@@ -175,6 +184,9 @@ func (r *Runner) prepareDefault(options runOptions) (prepared preparedRun, err e
 		return preparedRun{report: runReport{appName: paths.appName}}, err
 	}
 	if participation.known && !participation.webAPI {
+		if options.transient {
+			return preparedRun{report: runReport{appName: paths.appName, outcome: outcomeSkipped, reason: noWebAPIReason}}, nil
+		}
 		active, err := readSnapshots(paths)
 		if err != nil {
 			return preparedRun{report: runReport{appName: paths.appName}}, err
@@ -227,11 +239,17 @@ func (r *Runner) prepareDefaultPaths(target project.App, paths paths, options ru
 		return preparedRun{report: runReport{appName: appName}}, err
 	}
 	prepared.report.appName = paths.appName
-	stagingDir, err := createStagingDir(paths)
+	var stagingDir string
+	if options.transient {
+		stagingDir, err = os.MkdirTemp("", "forj-api-index-build-")
+	} else {
+		stagingDir, err = createStagingDir(paths)
+	}
 	if err != nil {
 		return preparedRun{report: runReport{appName: paths.appName}}, err
 	}
 	candidate := &preparedCandidate{
+		transient:   options.transient,
 		paths:       paths,
 		stagedPaths: stagedPaths(paths, stagingDir),
 		stagingDir:  stagingDir,
@@ -248,7 +266,7 @@ func (r *Runner) prepareDefaultPaths(target project.App, paths paths, options ru
 	if err != nil {
 		return prepared, err
 	}
-	if embed.Generated {
+	if embed.Generated && !options.transient {
 		candidate.buildLock, err = candidate.locks.acquire(paths)
 		if err != nil {
 			return prepared, err
@@ -273,15 +291,21 @@ func (r *Runner) prepareDefaultPaths(target project.App, paths paths, options ru
 	if err != nil {
 		return prepared, err
 	}
-	if candidate.buildLock != nil {
+	if embed.Generated {
 		if !summary.EmbedPrepared {
 			candidate.stagedPaths.embedCandidate = ""
 		}
-		if err := candidate.prepareEmbed(filepath.Join(paths.root, embed.Document)); err != nil {
+		document := filepath.Join(paths.root, embed.Document)
+		if options.transient {
+			err = candidate.prepareOverlay(document)
+		} else {
+			err = candidate.prepareEmbed(document)
+		}
+		if err != nil {
 			return prepared, err
 		}
 	}
-	if candidate.active.equal(candidate.candidates) {
+	if !options.transient && candidate.active.equal(candidate.candidates) {
 		prepared.report.outcome = outcomeUnchanged
 		if candidate.buildLock == nil {
 			unchanged, err := candidate.discardIfActiveUnchanged()

@@ -28,6 +28,9 @@ const (
 	DevBuildPhaseCompile = "compile"
 )
 
+// DeployBuildEnv marks a release build that must keep local secrets and build artifacts untouched.
+const DeployBuildEnv = "FORJ_INTERNAL_DEPLOY_BUILD"
+
 // Cmd runs the forj build pipeline.
 type Cmd struct {
 	logger   *logger.AppLogger
@@ -89,6 +92,10 @@ func (c *Cmd) Run() error {
 	}
 	options := RunOptions{Timings: c.Timings, SkipWire: c.SkipWire, APIIndexStrict: c.APIIndexStrict, BuildTags: buildTags}
 	pipeline := c.pipeline
+	var overlay string
+	if os.Getenv(DeployBuildEnv) == "1" {
+		pipeline.useOverlay = func(path string) { overlay = path }
+	}
 	if strings.TrimSpace(os.Getenv("FORJ_COMMAND_ORIGIN")) == "dev_command" {
 		switch strings.TrimSpace(os.Getenv(DevBuildPhaseEnvironment)) {
 		case DevBuildPhaseStarter:
@@ -107,7 +114,7 @@ func (c *Cmd) Run() error {
 	}
 	if err := pipeline.Run(root, "build", Step{
 		Name: "go build",
-		Run:  c.buildBinary,
+		Run:  func(root string) (string, error) { return c.buildBinary(root, overlay) },
 	}, options); err != nil {
 		return err
 	}
@@ -121,10 +128,13 @@ func (c *Cmd) Run() error {
 }
 
 // buildBinary compiles and publishes the selected App beneath the pipeline's validated project root.
-func (c *Cmd) buildBinary(root string) (string, error) {
+func (c *Cmd) buildBinary(root, overlay string) (string, error) {
 	args, err := c.buildArgs(root)
 	if err != nil {
 		return "", err
+	}
+	if overlay != "" {
+		args = append([]string{"-overlay", overlay}, args...)
 	}
 	if outIndex := outputArgIndex(args); outIndex >= 0 {
 		if err := os.MkdirAll(rootedBuildPath(root, filepath.Dir(outputPath(args[outIndex]))), 0o755); err != nil {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"goforj.dev/internal/atomicfile"
 	"goforj.dev/web/webindex"
 )
 
@@ -22,6 +23,8 @@ type fileSnapshot struct {
 
 // preparedCandidate keeps validated candidates isolated until the final build step proves they are safe to expose.
 type preparedCandidate struct {
+	transient             bool
+	overlayPath           string
 	buildLock             artifactPublicationLock
 	embedPath             string
 	previousEmbed         fileSnapshot
@@ -288,6 +291,9 @@ func (p *preparedCandidate) Publish() error {
 
 // publish serializes the complete compare-and-swap transaction with direct webindex publishers.
 func (p *preparedCandidate) publish() (err error) {
+	if p.transient {
+		return nil
+	}
 	if p.buildLock != nil {
 		if err := p.publishLocked(); err != nil {
 			return err
@@ -499,7 +505,7 @@ func rollbackArtifacts(artifacts []publication) error {
 	return rollbackErr
 }
 
-// writeFileSnapshot uses a sibling temporary file so readers always see a complete JSON document.
+// writeFileSnapshot keeps the owner's permissions when a build replaces or restores a document.
 func writeFileSnapshot(path string, snapshot fileSnapshot) error {
 	if !snapshot.exists {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
@@ -507,28 +513,7 @@ func writeFileSnapshot(path string, snapshot fileSnapshot) error {
 		}
 		return nil
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".forj-api-index-write-")
-	if err != nil {
-		return fmt.Errorf("create temporary artifact for %q: %w", path, err)
-	}
-	temporaryPath := temporary.Name()
-	defer func() { _ = os.Remove(temporaryPath) }()
-	if err := temporary.Chmod(0o644); err != nil {
-		_ = temporary.Close()
-		return fmt.Errorf("set temporary artifact permissions for %q: %w", path, err)
-	}
-	if _, err := temporary.Write(snapshot.content); err != nil {
-		_ = temporary.Close()
-		return fmt.Errorf("write temporary artifact for %q: %w", path, err)
-	}
-	if err := temporary.Sync(); err != nil {
-		_ = temporary.Close()
-		return fmt.Errorf("sync temporary artifact for %q: %w", path, err)
-	}
-	if err := temporary.Close(); err != nil {
-		return fmt.Errorf("close temporary artifact for %q: %w", path, err)
-	}
-	if err := os.Rename(temporaryPath, path); err != nil {
+	if err := atomicfile.Write(path, snapshot.content, 0o644); err != nil {
 		return fmt.Errorf("replace API index artifact %q: %w", path, err)
 	}
 	return nil
@@ -556,7 +541,9 @@ func (p *preparedCandidate) prepareEmbed(path string) error {
 		if !matches {
 			return fmt.Errorf("staged compiler input changed after generation")
 		}
-		installed = os.Rename(candidate, path) == nil
+		if !current.exists || sameFileMode(candidate, path) {
+			installed = os.Rename(candidate, path) == nil
+		}
 	}
 	if !installed {
 		if err := writeFileSnapshot(path, p.candidates.openAPI); err != nil {
@@ -565,6 +552,13 @@ func (p *preparedCandidate) prepareEmbed(path string) error {
 	}
 	p.embedPath, p.previousEmbed = path, current
 	return nil
+}
+
+// sameFileMode limits the rename shortcut to staged copies that preserve the existing document's permissions.
+func sameFileMode(candidate, path string) bool {
+	staged, stagedErr := os.Lstat(candidate)
+	current, currentErr := os.Lstat(path)
+	return stagedErr == nil && currentErr == nil && staged.Mode() == current.Mode()
 }
 
 // matchesFileContent verifies a compiler copy without retaining a second multi-megabyte document.
@@ -671,4 +665,14 @@ func readFileSnapshot(path string) (fileSnapshot, error) {
 		return fileSnapshot{}, err
 	}
 	return fileSnapshot{content: content, exists: true}, nil
+}
+
+// prepareOverlay supplies the generated document without replacing a source file, including uncommitted edits.
+func (p *preparedCandidate) prepareOverlay(document string) error {
+	raw, err := json.Marshal(struct{ Replace map[string]string }{Replace: map[string]string{document: p.stagedPaths.openAPI}})
+	if err != nil {
+		return err
+	}
+	p.overlayPath = filepath.Join(p.stagingDir, "overlay.json")
+	return os.WriteFile(p.overlayPath, raw, 0600)
 }

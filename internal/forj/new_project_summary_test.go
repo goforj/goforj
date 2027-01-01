@@ -32,7 +32,7 @@ func TestCreationSummary(t *testing.T) {
 	renderer.config.Dev.Pre = []project.DevTask{{Cmd: "docker-compose up -d"}}
 	renderer.stats.skipped = []string{"one", "two"}
 	summary = ansi.Strip(renderer.creationSummary("Codex"))
-	for _, want := range []string{"forj dev", "Atlas · Codex", "migrations/", "cd " + shellSingleQuote(renderer.workspace.root), "2 existing files preserved", "docker-compose up -d", "Mailpit", "Grafana", "VictoriaMetrics"} {
+	for _, want := range []string{"forj dev", "Atlas · Codex", "migrations/", "cd " + clioutput.ShellQuote(renderer.workspace.root), "2 existing files preserved", "forj up", "Mailpit", "Grafana", "VictoriaMetrics"} {
 		if !strings.Contains(summary, want) {
 			t.Fatalf("missing %q in %s", want, summary)
 		}
@@ -66,10 +66,75 @@ func TestStartupInstructions(t *testing.T) {
 					t.Fatalf("expected %q in %s", tc.want, output)
 				}
 			}
-			if !strings.Contains(renderer.creationSummary("Skip"), "docker-compose up -d") {
+			if !strings.Contains(renderer.creationSummary("Skip"), "forj up") {
 				t.Fatal("missing service startup instructions")
 			}
 		})
+	}
+}
+
+// TestDeploymentReadme shows source commands only when a generated Project can run a service.
+func TestDeploymentReadme(t *testing.T) {
+	for _, components := range []project.Components{{CLI: true}, {CLI: true, WebAPI: true}, {CLI: true, Jobs: true}, {CLI: true, Scheduler: true}} {
+		t.Chdir(t.TempDir())
+		renderer := &ProjectRenderer{workspace: currentProjectRenderWorkspace(t), stats: &renderStats{}, config: &project.Config{Render: project.RenderConfig{Components: components}}}
+		initializeDefaultResourceStateForTest(t, renderer)
+		if err := renderer.writeTemplatesOnce([]string{"README.md.tmpl"}); err != nil {
+			t.Fatal(err)
+		}
+		readme, err := os.ReadFile("README.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, hint := range []string{
+			"https://goforj.dev/operations/", "forj deploy --dry-run", "forj deploy:status", "forj use production\n",
+			"forj use production about", "forj use local", "deploy.yaml", "deploy/<target>/.env",
+			"forj deploy:settings --out", "forj deploy:rollback", "even for code-only updates", "forj deploy --target production --revision",
+			"After a push workflow named `CI` exists for `main`", "forj deploy:ci --target production",
+			"deploys only after `CI` succeeds", "--workflow Tests", "--branch stable",
+			"Replace `production` with your target name in `deploy.yaml`",
+			"forj deploy:ci --target production --on push", "regenerate its workflow",
+			"production services from `.goforj.yml`", "absolute paths on the Docker host",
+			"`forj-deploy.yml`", "`forj-deploy-<target>.yml`",
+		} {
+			if strings.Contains(string(readme), hint) != components.HasRuntime() {
+				t.Fatalf("unexpected deployment instructions for %q: %s", hint, readme)
+			}
+		}
+		if err := renderer.writeTemplatesOnce([]string{"README.md.tmpl"}); err != nil {
+			t.Fatal(err)
+		}
+		rerendered, err := os.ReadFile("README.md")
+		if err != nil || string(rerendered) != string(readme) {
+			t.Fatalf("README changed on a second render: %v", err)
+		}
+
+	}
+}
+
+// TestNamedOnlyDeploymentReadme covers Projects whose default App is a CLI and cannot answer deployed App commands.
+func TestNamedOnlyDeploymentReadme(t *testing.T) {
+	t.Chdir(t.TempDir())
+	config := &project.Config{
+		Render: project.RenderConfig{Components: project.Components{CLI: true}},
+		Apps: map[string]project.AppConfig{"jobs": {Components: project.Components{CLI: true, Jobs: true}}},
+	}
+	renderer := &ProjectRenderer{workspace: currentProjectRenderWorkspace(t), stats: &renderStats{}, config: config}
+	initializeDefaultResourceStateForTest(t, renderer)
+	if err := renderer.writeTemplatesOnce([]string{"README.md.tmpl"}); err != nil {
+		t.Fatal(err)
+	}
+	readme, err := os.ReadFile("README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, output := range []string{string(readme), renderer.creationSummary("Skip"), strings.Join(renderer.nextSteps(), "\n")} {
+		if !strings.Contains(output, "forj deploy --dry-run") || strings.Contains(output, "forj use production about") {
+			t.Fatalf("deployment help assumes the default App runs a service: %s", output)
+		}
+	}
+	if !strings.Contains(string(readme), "forj use production ps") {
+		t.Fatalf("missing one-off service inspection: %s", readme)
 	}
 }
 
@@ -181,5 +246,18 @@ func TestAuthorizationInstructions(t *testing.T) {
 				t.Errorf("role instructions do not match the selected components: %s", readme)
 			}
 		})
+	}
+}
+
+// TestDeploymentHint makes the preview discoverable without suggesting a live deploy during setup.
+func TestDeploymentHint(t *testing.T) {
+	renderer := ProjectRenderer{config: &project.Config{}, workspace: currentProjectRenderWorkspace(t), stats: &renderStats{}}
+	for _, c := range []project.Components{{}, {CLI: true}, {WebAPI: true}, {WebUI: true}, {Jobs: true}, {Scheduler: true}} {
+		renderer.config.Render.Components = c
+		for _, output := range []string{renderer.creationSummary("Skip"), strings.Join(renderer.nextSteps(), "\n")} {
+			if strings.Contains(output, "forj deploy --dry-run") != c.HasRuntime() {
+				t.Fatalf("unexpected deployment guidance in %s", output)
+			}
+		}
 	}
 }

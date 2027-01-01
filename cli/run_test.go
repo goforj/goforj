@@ -6,14 +6,17 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"goforj.dev/command"
 	"goforj.dev/console"
+	"goforj.dev/internal/build"
 	"goforj.dev/internal/cmd"
 	"goforj.dev/internal/forj"
 	"goforj.dev/internal/launcher"
@@ -26,6 +29,37 @@ type cliConsoleTestWriter struct {
 // Fd exposes a synthetic descriptor for deterministic terminal capability checks.
 func (*cliConsoleTestWriter) Fd() uintptr {
 	return 91
+}
+
+// TestExitAppCommand keeps recovery on stderr and preserves the delegated
+// status for scripts, including failures unrelated to command syntax.
+func TestExitAppCommand(t *testing.T) {
+	if raw := os.Getenv("FORJ_TEST_APP_EXIT"); raw != "" {
+		code, err := strconv.Atoi(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exitAppCommand([]string{"use", "staging", "--no-interaction", "status"}, true, code)
+	}
+	for _, code := range []int{80, 17} {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestExitAppCommand$")
+		cmd.Dir = t.TempDir()
+		cmd.Env = append(os.Environ(), "FORJ_TEST_APP_EXIT="+strconv.Itoa(code))
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		stdout, err := cmd.Output()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != code || len(stdout) != 0 {
+			t.Fatalf("exit %d: stdout %q, stderr %q, err %v", code, stdout, stderr.String(), err)
+		}
+		want := ""
+		if code == 80 {
+			want = "Run forj use staging ps to inspect services.\n"
+		}
+		if stderr.String() != want {
+			t.Fatalf("exit %d: stderr %q, want %q", code, stderr.String(), want)
+		}
+	}
 }
 
 // TestConfigureCLIConsoleEnablesTerminalOwnedLoaderProgress verifies dev bootstrap loaders reach supporting terminal chrome.
@@ -257,6 +291,43 @@ func TestResolveAppPrefixUsesConventionalSourceApp(t *testing.T) {
 	}
 }
 
+// TestResolveAppPrefixEscape keeps native-named Apps reachable in source and binary checkouts.
+func TestResolveAppPrefixEscape(t *testing.T) {
+	t.Chdir(t.TempDir())
+	previousNativeNames := cliNativeCommandNames
+	t.Cleanup(func() { cliNativeCommandNames = previousNativeNames })
+	cliNativeCommandNames = []string{"deploy", "up", "use"}
+	for _, name := range cliNativeCommandNames {
+		writeSourceApp(t, name)
+		if env := withAppEnv(nil, name); !strings.Contains(strings.Join(env, "\n"), "FORJ_COMMAND_PREFIX=forj -- "+name) {
+			t.Errorf("delegated App help omits escape: %v", env)
+		}
+		for _, generated := range []bool{true, false} {
+			if !generated {
+				if err := os.MkdirAll("bin", 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join("bin", name), []byte("binary"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := []string{"--", name, "about", "two words"}
+			app, rest, ok := resolveAppPrefix(args, generated)
+			if !ok || app != name || !reflect.DeepEqual(rest, args[2:]) {
+				t.Errorf("resolve %v: %q, %v, %v", args, app, rest, ok)
+			}
+			if _, _, ok := resolveAppPrefix(args[1:], generated); ok {
+				t.Errorf("bare %s lost native command precedence", name)
+			}
+		}
+	}
+	for _, args := range [][]string{{"--"}, {"--", "missing", "about"}, {"--", "../deploy", "about"}} {
+		if _, rest, ok := resolveAppPrefix(args, true); ok || !reflect.DeepEqual(rest, args) {
+			t.Errorf("invalid prefix %v: %v, %v", args, rest, ok)
+		}
+	}
+}
+
 func TestAppPrefixedNativeCommandStaysInSourceMode(t *testing.T) {
 	restore := chdirTemp(t)
 	defer restore()
@@ -360,6 +431,7 @@ func TestResolveAppPrefixPreservesNativeCommandPrecedenceOverBinary(t *testing.T
 	}
 }
 
+// TestConventionalAppHelpIncludesSourceAndBinaryApps keeps native-named Apps discoverable through explicit selection.
 func TestConventionalAppHelpIncludesSourceAndBinaryApps(t *testing.T) {
 	restore := chdirTemp(t)
 	defer restore()
@@ -379,7 +451,7 @@ func TestConventionalAppHelpIncludesSourceAndBinaryApps(t *testing.T) {
 	cliNativeCommandNames = []string{"build"}
 
 	apps := conventionalAppHelpApps(true)
-	want := []string{"admin", "app", "billing", "reporting"}
+	want := []string{"admin", "app", "billing", "build", "reporting"}
 	if len(apps) != len(want) {
 		t.Fatalf("help apps = %#v, want %#v", apps, want)
 	}
@@ -788,6 +860,14 @@ func TestInitializeParsedEnvironmentUsesSelectedBuildRoot(t *testing.T) {
 	defer func() { _ = os.Chdir(previous) }()
 	root := &cmd.RootCmd{}
 	root.RootCmd.BuildCmd.Root = target
+	t.Setenv(build.DeployBuildEnv, "1")
+	if err := initializeParsedEnvironment([]string{"build", "--root", target}, root, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(target, ".env")); !os.IsNotExist(err) {
+		t.Fatal("deployment build initialized the operator's local environment")
+	}
+	t.Setenv(build.DeployBuildEnv, "")
 	if err := initializeParsedEnvironment([]string{"build", "--root", target}, root, false); err != nil {
 		t.Fatalf("initializeParsedEnvironment() error: %v", err)
 	}
@@ -933,6 +1013,19 @@ func TestDevConsoleInlineMarks(t *testing.T) {
 		}
 		if console.SuccessMark() != marks.Success || console.InfoMark() != marks.Info || console.ErrorMark() != "Error" {
 			t.Fatalf("unexpected inline marks %q %q %q", console.SuccessMark(), console.InfoMark(), console.ErrorMark())
+		}
+	}
+}
+
+// TestPrintNativeAppUsageHelp keeps explicit selectors visible even for a single App.
+func TestPrintNativeAppUsageHelp(t *testing.T) {
+	previous := cliNativeCommandNames
+	t.Cleanup(func() { cliNativeCommandNames = previous })
+	cliNativeCommandNames = []string{"deploy", "completion"}
+	for _, name := range cliNativeCommandNames {
+		output := captureStdout(t, func() { printAppUsageHelp([]string{name}) })
+		if !strings.Contains(output, "forj -- "+name+" --help") {
+			t.Errorf("App selector missing from help: %s", output)
 		}
 	}
 }

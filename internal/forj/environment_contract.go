@@ -3,6 +3,7 @@ package forj
 import (
 	"io/fs"
 
+	"goforj.dev/internal/atomicfile"
 	"goforj.dev/internal/envfile"
 )
 
@@ -11,5 +12,5 @@ func WriteEnvironmentExampleAtomic(path string, source []byte, defaultMode fs.Fi
 	if err := envfile.ValidatePortableDocument(source); err != nil {
 		return err
 	}
-	return writeFileAtomically(path, envfile.MergeExample(nil, source), defaultMode)
+	return atomicfile.Write(path, envfile.MergeExample(nil, source), defaultMode)
 }

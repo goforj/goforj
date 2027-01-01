@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"goforj.dev/command"
+	"goforj.dev/console"
 	"goforj.dev/str/v3"
 
 	"{{.GoModuleName}}/internal/runtime"
@@ -63,7 +64,11 @@ func (c *AboutCmd) Run() error {
 		return nil
 	}
 
-	fmt.Print(c.renderAboutSections(report.Sections))
+	output := c.renderAboutSections(report.Sections)
+	if !console.SupportsColor() {
+		output = console.StripANSI(output)
+	}
+	fmt.Print(output)
 	return nil
 }
 

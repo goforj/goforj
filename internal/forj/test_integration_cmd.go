@@ -441,7 +441,7 @@ func (executor integrationExecutor) listFrameworkTests(tags string) ([]integrati
 	if err != nil {
 		return nil, fmt.Errorf("resolve repository root for framework tests: %w", err)
 	}
-	return executor.listGoTests(repoRoot, tags, "./internal/forj/...", "./internal/atlas/...")
+	return executor.listGoTests(repoRoot, tags, "./internal/forj/...", "./internal/atlas/...", "./internal/deploy/...")
 }
 
 // listGoTests returns the package-qualified names that go test itself considers runnable.

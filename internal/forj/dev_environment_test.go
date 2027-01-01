@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/goforj/execx"
+	"goforj.dev/internal/clioutput"
+	"goforj.dev/internal/coredeps"
 	"goforj.dev/internal/devwatch"
 	"goforj.dev/internal/testkit/process"
 	"goforj.dev/project"
@@ -21,6 +23,15 @@ const (
 	devEnvironmentHelperKey        = "GO_WANT_DEV_ENVIRONMENT_HELPER"
 	devEnvironmentWatcherHelperKey = "GO_WANT_DEV_ENVIRONMENT_WATCHER_HELPER"
 )
+
+// TestDevWireVersion keeps development in sync with generated Apps and deployment builds.
+func TestDevWireVersion(t *testing.T) {
+	const module = "github.com/goforj/wire"
+	want := module + "/cmd/wire@" + coredeps.MustVersionFor(module)
+	if wireInstallTarget != want {
+		t.Fatalf("development installs %s, generated Apps require %s", wireInstallTarget, want)
+	}
+}
 
 func TestDevEnvironmentPreservesInheritedValuesAcrossLoadReloadAndChildren(t *testing.T) {
 	if os.Getenv(devEnvironmentWatcherHelperKey) == "1" {
@@ -100,7 +111,7 @@ func assertDevInheritedEnvironment(t *testing.T, dotenvValue string) {
 // runDevEnvironmentPreTask records inheritance through the real task runner while isolating pre-script Windows loader failures.
 func runDevEnvironmentPreTask(t *testing.T, logPath string) error {
 	t.Helper()
-	command := "printf '%s|%s|%s\\n' \"$INHERITED_TOKEN\" \"$SERVICE_ADDRESS\" \"$DOTENV_ONLY\" >> " + shellSingleQuote(logPath)
+	command := "printf '%s|%s|%s\\n' \"$INHERITED_TOKEN\" \"$SERVICE_ADDRESS\" \"$DOTENV_ONLY\" >> " + clioutput.ShellQuote(logPath)
 	task := project.DevTask{Name: "Record environment", Cmd: command}
 	stdin, err := os.Open(os.DevNull)
 	if err != nil {

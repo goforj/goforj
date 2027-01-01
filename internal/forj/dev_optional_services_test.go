@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"goforj.dev/internal/compose"
 	"goforj.dev/project"
 )
 
@@ -26,7 +27,11 @@ func optionalServiceFixture(t *testing.T, script string) *project.Config {
 	for _, key := range []string{"COMPOSE_FILE", "COMPOSE_ENV_FILES", "COMPOSE_DISABLE_ENV_FILE", "COMPOSE_REMOVE_ORPHANS"} {
 		t.Setenv(key, "")
 	}
-	if err := os.WriteFile("docker-compose.yml", generatedDevCompose(components), 0600); err != nil {
+	generated, err := compose.RenderDevelopment(components)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("docker-compose.yml", generated, 0600); err != nil {
 		t.Fatal(err)
 	}
 	tools := filepath.SplitList(os.Getenv("PATH"))[0]

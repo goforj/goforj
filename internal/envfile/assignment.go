@@ -61,10 +61,16 @@ func requiresQuotedDotenvValue(character rune) bool {
 
 // Lookup returns the final concrete assignment for a key using dotenv override semantics.
 func Lookup(lines []string, want string) (string, bool) {
+	value, found := Values(lines)[want]
+	return value, found
+}
+
+// Values resolves related assignments together so callers can read multiple
+// settings without reparsing the document or using the shell for interpolation.
+func Values(lines []string) map[string]string {
 	values, err := godotenv.Unmarshal(strings.Join(lines, "\n"))
 	if err == nil {
-		value, found := values[want]
-		return value, found
+		return values
 	}
 
 	// Parsing valid assignments together preserves quotes and interpolation while
@@ -77,10 +83,9 @@ func Lookup(lines []string, want string) (string, bool) {
 	}
 	values, err = godotenv.Unmarshal(strings.Join(validLines, "\n"))
 	if err != nil {
-		return "", false
+		return nil
 	}
-	value, found := values[want]
-	return value, found
+	return values
 }
 
 // SetFinal updates the assignment that controls dotenv precedence or appends a missing key.

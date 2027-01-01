@@ -267,3 +267,16 @@ func TestCheckReportsMissingTestingContract(t *testing.T) {
 		t.Fatalf("Check() created .env.testing: %v", statErr)
 	}
 }
+
+// TestAlphanumericToken keeps rendered credentials compatible with unquoted dotenv values.
+func TestAlphanumericToken(t *testing.T) {
+	for _, size := range []int{-1, 0, 32, 40, 48} {
+		value, err := envcontract.AlphanumericToken(size)
+		if err != nil || len(value) != max(0, size) {
+			t.Fatalf("size %d generated %d characters, error %v", size, len(value), err)
+		}
+		if strings.Trim(value, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != "" {
+			t.Fatalf("size %d generated a non-alphanumeric character", size)
+		}
+	}
+}

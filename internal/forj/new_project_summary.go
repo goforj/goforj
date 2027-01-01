@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"goforj.dev/console"
+	"goforj.dev/internal/clioutput"
 )
 
 // atlasSessionHint keeps the restart advice next to Atlas instead of repeating it for every updated file.
@@ -46,7 +47,7 @@ func (p *ProjectRenderer) creationSummary(atlas string) string {
 	}
 	lines = append(lines, "")
 	if cwd, err := os.Getwd(); err != nil || cwd != p.workspace.root {
-		lines = append(lines, "   "+emphasis("cd "+shellSingleQuote(p.workspace.root)))
+		lines = append(lines, "   "+emphasis("cd "+clioutput.ShellQuote(p.workspace.root)))
 	}
 	if p.hasDevWatches() {
 		lines = append(lines, "   "+emphasis("forj dev"))
@@ -62,9 +63,9 @@ func (p *ProjectRenderer) creationSummary(atlas string) string {
 	for _, task := range p.config.Dev.Pre {
 		if task.Cmd == "docker-compose up -d" {
 			if p.hasDevWatches() {
-				lines = append(lines, "", "   "+console.Style("forj dev starts local services with docker-compose up -d.", console.ColorGray))
+				lines = append(lines, "", "   "+console.Style("forj dev starts local services. Run forj up to start only those services.", console.ColorGray))
 			} else {
-				lines = append(lines, "", "   Start local services with "+emphasis(task.Cmd))
+				lines = append(lines, "", "   Start local services with "+emphasis("forj up"))
 			}
 			break
 		}
@@ -80,6 +81,9 @@ func (p *ProjectRenderer) creationSummary(atlas string) string {
 		if c.Grafana && c.Docker {
 			lines = append(lines, "   Grafana           "+emphasis("http://localhost:13001")+"   admin / admin")
 		}
+	}
+	if p.projectRenderComponents().HasRuntime() {
+		lines = append(lines, "", "   Preview production with "+emphasis("forj deploy --dry-run"))
 	}
 	return strings.Join(lines, "\n")
 }

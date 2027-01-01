@@ -2,6 +2,7 @@ package generate
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"go/format"
 	"os"
@@ -13,6 +14,8 @@ import (
 	"goforj.dev/str/v3"
 
 	"goforj.dev/internal/dbscaffold"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
 )
 
 // dbTemplateData keeps manifest, import, and accessor decisions together so emitted database source stays internally consistent.
@@ -41,6 +44,7 @@ type dbDriverSpec struct {
 
 // dbDriverPlan keeps generated implementations and the authoritative compiled manifest in one validated result.
 type dbDriverPlan struct {
+	active   string
 	drivers  []dbDriverSpec
 	compiled []string
 }
@@ -70,6 +74,20 @@ var dbLocalDrivers = []string{"sqlite"}
 // GenerateDBFiles writes database accessors whose selectable drivers are fixed by the generation snapshot.
 func GenerateDBFiles(projectDir string) (int, error) {
 	return generateFromAmbient(projectDir, generateDBFiles)
+}
+
+// ProjectDatabaseSelection reports the root driver and compiled inventory from
+// exactly the Project-owned snapshot used to emit database accessors.
+func ProjectDatabaseSelection(projectDir string, env resourceenv.Environment) (project.DriverSelection, error) {
+	input, err := projectGenerationInput(projectDir, env)
+	if err != nil {
+		return project.DriverSelection{}, err
+	}
+	plan, err := discoverDBDrivers(input, discoverDBConnectionNames(input))
+	if err != nil {
+		return project.DriverSelection{}, err
+	}
+	return project.DriverSelection{Active: plan.active, Supported: plan.compiled}, nil
 }
 
 // RestoreDatabaseAccessors derives missing migration input from the staged Project's environment.
@@ -165,6 +183,39 @@ func renderDBAccessors(names []string, driverPlan dbDriverPlan, scoped bool) ([]
 	return b.Bytes(), nil
 }
 
+// databaseComponentDrivers infers missing drivers per App. Only a supported
+// driver manifest limits all Apps, while DB_DRIVER selects the default App.
+func databaseComponentDrivers(input generationInput, supported string) (string, []generationActiveDriver) {
+	root := canonicalDBDriver(input.environment.Get("DB_DRIVER", ""))
+	if supported != "" {
+		return cmp.Or(root, "sqlite"), nil
+	}
+	config, err := input.projectConfig()
+	if err != nil {
+		// Standalone generators also work before a Project has been created.
+		return cmp.Or(root, "sqlite"), nil
+	}
+	if root == "" {
+		root = config.Render.Components.WithResolvedDependencies().DatabaseDriver()
+	}
+	if root == "" {
+		root = cmp.Or(project.ProjectComponents(config).DatabaseDriver(), "sqlite")
+	}
+	var apps []generationActiveDriver
+	for name, app := range config.Apps {
+		prefix := project.AppEnvironmentPrefix(name)
+		if prefix == "" {
+			continue
+		}
+		driver := project.NormalizeConfiguredAppComponents(config, app.Components).DatabaseDriver()
+		key := prefix + "_DB_DRIVER"
+		if driver != "" && driver != root && input.environment.Get(key, "") == "" {
+			apps = append(apps, generationActiveDriver{key: key, driver: driver})
+		}
+	}
+	return root, apps
+}
+
 // discoverDBDrivers validates every active connection against the explicit build contract before source is emitted.
 func discoverDBDrivers(input generationInput, names []string) (dbDriverPlan, error) {
 	input = legacyResourceGenerationInput(input, "DB")
@@ -174,16 +225,9 @@ func discoverDBDrivers(input generationInput, names []string) (dbDriverPlan, err
 		compiled[driver] = struct{}{}
 		recordDBDriver(drivers, driver)
 	}
-	rootDriver := str.Of(input.environment.Get("DB_DRIVER", "sqlite")).TrimSpace().ToLower().String()
-	if rootDriver == "" {
-		rootDriver = "sqlite"
-	}
-	activeDrivers := []generationActiveDriver{
-		{
-			key:    "DB_DRIVER",
-			driver: rootDriver,
-		},
-	}
+	rawSupported := strings.TrimSpace(input.environment.Get("DB_SUPPORTED_DRIVERS", ""))
+	rootDriver, activeDrivers := databaseComponentDrivers(input, rawSupported)
+	activeDrivers = append(activeDrivers, generationActiveDriver{key: "DB_DRIVER", driver: rootDriver})
 	for _, name := range names {
 		prefix := "DB_" + str.Of(name).Snake().ToUpper().String()
 		driver := str.Of(input.environment.Get(prefix+"_DRIVER", "")).TrimSpace().ToLower().String()
@@ -196,7 +240,6 @@ func discoverDBDrivers(input generationInput, names []string) (dbDriverPlan, err
 		})
 	}
 	activeDrivers = append(activeDrivers, appPrefixedActiveDrivers(input, "DB", "sqlite", true)...)
-	rawSupported := str.Of(input.environment.Get("DB_SUPPORTED_DRIVERS", "")).TrimSpace().ToLower().String()
 	if rawSupported != "" {
 		supportedCount := 0
 		for _, part := range strings.Split(rawSupported, ",") {
@@ -240,7 +283,7 @@ func discoverDBDrivers(input generationInput, names []string) (dbDriverPlan, err
 		out = append(out, driver)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Alias < out[j].Alias })
-	return dbDriverPlan{drivers: out, compiled: sortStrings(compiled)}, nil
+	return dbDriverPlan{active: rootDriver, drivers: out, compiled: sortStrings(compiled)}, nil
 }
 
 // canonicalDBDriver normalizes accepted compatibility aliases to the generated manifest name.

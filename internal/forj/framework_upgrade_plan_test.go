@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/commandtest"
 	"goforj.dev/internal/projectupgrade"
 	"goforj.dev/internal/testkit"
@@ -693,7 +694,7 @@ func TestRendererLifecycleStopsDescendants(t *testing.T) {
 			ready, release, marker := filepath.Join(directory, "ready"), filepath.Join(directory, "release"), filepath.Join(directory, "survived")
 			binary := filepath.Join(directory, "renderer")
 			temporaryRecord := filepath.Join(directory, "child-temp")
-			script := "#!/bin/sh\nprintf '%s' \"$TMPDIR\" > " + shellSingleQuote(temporaryRecord) + "\ntest \"$TMPDIR\" = \"$TEMP\" && test \"$TMPDIR\" = \"$TMP\" || exit 44\nprintf scratch > \"$TMPDIR/owned\"\ntrap '' TERM\n(remaining=200; while [ ! -f " + shellSingleQuote(release) + " ] && [ \"$remaining\" -gt 0 ]; do sleep .05; remaining=$((remaining-1)); done; if [ -f " + shellSingleQuote(release) + " ]; then printf survived > " + shellSingleQuote(marker) + "; fi) >/dev/null 2>&1 &\nprintf ready > " + shellSingleQuote(ready) + "\n"
+			script := "#!/bin/sh\nprintf '%s' \"$TMPDIR\" > " + clioutput.ShellQuote(temporaryRecord) + "\ntest \"$TMPDIR\" = \"$TEMP\" && test \"$TMPDIR\" = \"$TMP\" || exit 44\nprintf scratch > \"$TMPDIR/owned\"\ntrap '' TERM\n(remaining=200; while [ ! -f " + clioutput.ShellQuote(release) + " ] && [ \"$remaining\" -gt 0 ]; do sleep .05; remaining=$((remaining-1)); done; if [ -f " + clioutput.ShellQuote(release) + " ]; then printf survived > " + clioutput.ShellQuote(marker) + "; fi) >/dev/null 2>&1 &\nprintf ready > " + clioutput.ShellQuote(ready) + "\n"
 			if successful {
 				script += "cat <<'RENDERER_SNAPSHOT'\n" + string(payload) + "\nRENDERER_SNAPSHOT\n"
 			} else {

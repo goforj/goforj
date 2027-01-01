@@ -50,6 +50,15 @@ type resourceEndpointResolution struct {
 
 // ResolveConsumers applies configured, Dev, and optional conventional App inventories to resource discovery.
 func ResolveConsumers(source []byte, plan project.ResourcePlan, projectComponents project.Components, config *project.Config, knownAppNames ...string) ([]project.EffectiveResourceConsumer, error) {
+	parsed, err := godotenv.UnmarshalBytes(source)
+	if err != nil {
+		return nil, fmt.Errorf("parse effective resource environment: %w", err)
+	}
+	return Environment(parsed).ResolveConsumers(plan, projectComponents, config, knownAppNames...)
+}
+
+// ResolveConsumers uses the same expanded assignments as the generated App.
+func (env Environment) ResolveConsumers(plan project.ResourcePlan, projectComponents project.Components, config *project.Config, knownAppNames ...string) ([]project.EffectiveResourceConsumer, error) {
 	defaultComponents := projectComponents
 	appNames := KnownAppNames(config, knownAppNames...)
 	appComponents := make(map[string]project.Components, len(appNames))
@@ -63,19 +72,12 @@ func ResolveConsumers(source []byte, plan project.ResourcePlan, projectComponent
 			appComponents[name] = project.NormalizeConfiguredAppComponents(config, appConfig.Components)
 		}
 	}
-	resolver, err := newResourceConsumerResolver(source, plan, projectComponents)
-	if err != nil {
-		return nil, err
-	}
+	resolver := newResourceConsumerResolver(env, plan, projectComponents)
 	return resolver.resolve(defaultComponents, appNames, appComponents)
 }
 
-// newResourceConsumerResolver parses the owner environment once so every App scope observes the same resolved dotenv assignments.
-func newResourceConsumerResolver(source []byte, plan project.ResourcePlan, projectComponents project.Components) (resourceConsumerResolver, error) {
-	parsed, err := godotenv.Unmarshal(string(source))
-	if err != nil {
-		return resourceConsumerResolver{}, fmt.Errorf("parse effective resource environment: %w", err)
-	}
+// newResourceConsumerResolver keeps exact values alongside normalized driver names.
+func newResourceConsumerResolver(parsed Environment, plan project.ResourcePlan, projectComponents project.Components) resourceConsumerResolver {
 	values := make(map[string]string, len(parsed))
 	rawValues := make(map[string]string, len(parsed))
 	for key, value := range parsed {
@@ -90,7 +92,7 @@ func newResourceConsumerResolver(source []byte, plan project.ResourcePlan, proje
 		plan:                  plan,
 		projectComponents:     projectComponents,
 		projectDatabaseDriver: databaseSelection.Active,
-	}, nil
+	}
 }
 
 // resolve keeps applicability App-local while retaining project-wide service placement.

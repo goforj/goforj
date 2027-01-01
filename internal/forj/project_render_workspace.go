@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 
+	"goforj.dev/internal/atomicfile"
 	"goforj.dev/internal/generate"
 	"goforj.dev/internal/projectlayout"
 	"goforj.dev/project"
@@ -133,7 +134,7 @@ func (w projectRenderWorkspace) writeFile(path string, data []byte, mode fs.File
 
 // writeFileAtomically protects renderer-owned contracts from becoming visible before a complete replacement exists.
 func (w projectRenderWorkspace) writeFileAtomically(path string, data []byte, mode fs.FileMode) error {
-	return w.logicalError(writeFileAtomically(w.path(path), data, mode))
+	return w.logicalError(atomicfile.Write(w.path(path), data, mode))
 }
 
 // loadProjectConfig keeps configuration discovery on the invocation root and reports its conventional filename.

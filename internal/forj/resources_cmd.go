@@ -16,6 +16,7 @@ import (
 	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/build"
+	"goforj.dev/internal/descriptor"
 	"goforj.dev/internal/projectlayout"
 	"goforj.dev/internal/resourceenv"
 	"goforj.dev/project"
@@ -76,7 +77,7 @@ func inspectResources(out io.Writer, kind, name string, check, asJSON bool) erro
 	if err != nil {
 		return fmt.Errorf("cannot read resource configuration, check .env and .env.example")
 	}
-	components := projectDescribeAppComponents(config, app.Name)
+	components := descriptor.AppComponents(config, app.Name)
 	items := resourceInventory(components, app, apps, values)
 	if kind != "" {
 		i := slices.IndexFunc(items, func(item inventoryItem) bool {

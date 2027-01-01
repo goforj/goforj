@@ -2,8 +2,10 @@ package forj
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -91,6 +93,12 @@ func TestGeneratedGitignoreCoversProjectLocalArtifacts(t *testing.T) {
 	}
 	for _, expected := range []string{
 		"storage/",
+		"/deploy/*/.env",
+		"/deploy/*/.env.*",
+		"!/deploy/*/.env.example",
+		"/deploy/*/.gitignore",
+		"/deploy/*/compose.yaml",
+		"/deploy/*/forj.deploy.yml",
 		"*.log",
 		"node_modules/",
 		".env.backup",
@@ -110,6 +118,130 @@ func TestGeneratedGitignoreCoversProjectLocalArtifacts(t *testing.T) {
 	for _, tracked := range []string{"dist/", "vendor/"} {
 		if patterns[tracked] {
 			t.Errorf("generated gitignore unexpectedly hides trackable path %q", tracked)
+		}
+	}
+}
+
+// TestGeneratedGitignoreProtectsEveryDeploymentTarget checks Git's rules for private inputs and shared configuration.
+func TestGeneratedGitignoreProtectsEveryDeploymentTarget(t *testing.T) {
+	data, err := templatesFS.ReadFile(".gitignore.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []struct {
+		name string
+		data []byte
+	}{
+		{"new", data},
+		{"existing", []byte("# Owner rules\nlocal-notes/\n!.env.example\n")},
+	} {
+		t.Run(source.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, ".gitignore")
+			if err := os.WriteFile(path, source.data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := ensureGitignoreEnvironmentRules(path); err != nil {
+				t.Fatal(err)
+			}
+			first, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.HasPrefix(first, source.data) {
+				t.Fatal("rerender replaced owner ignore rules")
+			}
+			if err := ensureGitignoreEnvironmentRules(path); err != nil {
+				t.Fatal(err)
+			}
+			second, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(first, second) {
+				t.Fatal("second rerender changed ignore rules")
+			}
+			cmd := exec.Command("git", "init", "--quiet", root)
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("initialize fixture repository %v\n%s", err, output)
+			}
+			for _, tc := range []struct {
+				path    string
+				ignored bool
+			}{
+				{"deploy/production/.env", true},
+				{"deploy/staging/.env", true},
+				{"deploy/team-preview/.env", true},
+				{"deploy/staging/.env.private", true},
+				{"deploy/staging/.env.example", false},
+				{"deploy.yaml", false},
+				{"deploy/production/compose.override.yaml", false},
+				{"deploy/staging/compose.override.yaml", false},
+				{".env.example", false},
+			} {
+				t.Run(tc.path, func(t *testing.T) {
+					cmd := exec.Command("git", "-C", root, "check-ignore", "--no-index", "--quiet", tc.path)
+					err := cmd.Run()
+					if err != nil {
+						var exitErr *exec.ExitError
+						if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+							t.Fatalf("check ignore %v", err)
+						}
+					}
+					if got := err == nil; got != tc.ignored {
+						t.Errorf("ignored %q = %v, want %v", tc.path, got, tc.ignored)
+					}
+				})
+			}
+		})
+	}
+}
+
+// TestGeneratedProjectReadmeExplainsSharedDeployments checks the runtime selection guide emitted for an HTTP Project.
+func TestGeneratedProjectReadmeExplainsSharedDeployments(t *testing.T) {
+	root := t.TempDir()
+	workspace, err := resolveProjectRenderWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer := &ProjectRenderer{
+		workspace: workspace,
+		config: &project.Config{
+			ProjectName: "Parcel Pilot",
+			Render:      project.RenderConfig{Components: project.Components{WebAPI: true}},
+		},
+		stats: &renderStats{},
+	}
+	if err := renderer.writeTemplatesOnce([]string{"README.md.tmpl"}); err != nil {
+		t.Fatal(err)
+	}
+	readme, err := os.ReadFile(filepath.Join(root, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		"forj use production\nforj ps\nforj logs -f",
+		"forj use local",
+		"for this user and checkout across terminals",
+		"Runtime commands use the selected target",
+		"If `deploy.yaml` has one target, `forj deploy` still defaults to it",
+		"Source commands such as `forj build`",
+		"Production secrets and release history stay on the Docker host",
+		"deploy.yaml",
+		"deploy/<target>/compose.override.yaml",
+		"forj deploy:ci --target production",
+		"The generated workflow uses that target with `--no-interaction`",
+		"After a push workflow named `CI` exists for `main`",
+		"Replace `production` with your target name in `deploy.yaml`",
+		"forj deploy:ci --target production --on push",
+	} {
+		if !strings.Contains(string(readme), expected) {
+			t.Errorf("generated deployment guide missing %q", expected)
+		}
+	}
+	for _, obsolete := range []string{"deployment console", "Type `exit`", "Restore it before deploying", "deploy/production.yml"} {
+		if strings.Contains(string(readme), obsolete) {
+			t.Errorf("generated deployment guide includes %q", obsolete)
 		}
 	}
 }
@@ -792,7 +924,7 @@ func TestNextStepsUseSimpleLocalServicesCommand(t *testing.T) {
 	}}
 
 	steps := strings.Join(renderer.nextSteps(), "\n")
-	if !strings.Contains(steps, "Start local services") || !strings.Contains(steps, "docker-compose up -d") {
+	if !strings.Contains(steps, "Start local services") || !strings.Contains(steps, "forj up") {
 		t.Fatalf("expected next steps to use simple local services command:\n%s", steps)
 	}
 	if strings.Contains(steps, "Start observability services") {

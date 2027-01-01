@@ -19,6 +19,14 @@ node_modules/
 !.env.example
 !.env.testing
 
+# Private deployment inputs and generated bundles. Keep shared configuration in Git.
+/deploy/*/.env
+/deploy/*/.env.*
+!/deploy/*/.env.example
+/deploy/*/.gitignore
+/deploy/*/compose.yaml
+/deploy/*/forj.deploy.yml
+
 # Operating systems
 .DS_Store
 Thumbs.db

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -28,6 +29,7 @@ type Step struct {
 
 // Pipeline coordinates source generation, indexing, and the caller's final build or launch step.
 type Pipeline struct {
+	useOverlay    func(path string)
 	logger        *logger.AppLogger
 	apiIndex      apiindex.Preparer
 	prepareAssets func(root string, assets []appassets.Asset) (string, error)
@@ -295,9 +297,12 @@ func runFinalAndPublishAPIIndex(root string, final Step, pending apiindex.Candid
 
 // prepareAPIIndex applies the command's diagnostics policy while keeping pipeline status formatting centralized.
 func (p Pipeline) prepareAPIIndex(root string, strict bool, buildTags ...string) (apiindex.Preparation, error) {
-	preparation, err := p.apiIndex.Prepare(apiindex.Options{Root: root, Strict: strict, BuildTags: append([]string(nil), buildTags...)})
+	preparation, err := p.apiIndex.Prepare(apiindex.Options{Transient: p.useOverlay != nil, Root: root, Strict: strict, BuildTags: append([]string(nil), buildTags...)})
 	if err != nil {
 		return preparation, fmt.Errorf("%s: %w", preparation.Status, err)
+	}
+	if p.useOverlay != nil {
+		p.useOverlay(preparation.CompilerOverlay)
 	}
 	return preparation, nil
 }
@@ -358,11 +363,11 @@ func usesTemplHTMX(cfg *project.Config, app project.App) bool {
 	return project.NormalizeStarterKit(starterKit) == project.StarterKitTemplHTMX
 }
 
-// runTemplGenerate keeps template discovery inside the selected project without changing process state.
+// runTemplGenerate runs the generator on the host while leaving the App's cross-compilation target intact.
 func (p Pipeline) runTemplGenerate(root string) (string, error) {
 	cmd := exec.Command("go", "run", "github.com/a-h/templ/cmd/templ@v0.3.1118", "generate")
 	cmd.Dir = root
-	cmd.Env = os.Environ()
+	cmd.Env = append(os.Environ(), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		detail := strings.TrimSpace(string(output))

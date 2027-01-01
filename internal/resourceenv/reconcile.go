@@ -112,6 +112,16 @@ func RemoveGeneratedAssignments(source []byte, components project.Components, ru
 func ResolveServiceIntent(source []byte, fallback project.LocalServiceIntent) project.LocalServiceIntent {
 	lines := strings.Split(string(source), "\n")
 	profiles, _ := envfile.Lookup(lines, "COMPOSE_PROFILES")
+	return serviceIntentForProfiles(profiles, fallback)
+}
+
+// ServiceIntent resolves service ownership from the same snapshot as the consumers.
+func (env Environment) ServiceIntent() project.LocalServiceIntent {
+	return serviceIntentForProfiles(env["COMPOSE_PROFILES"], project.LocalServiceIntent{})
+}
+
+// serviceIntentForProfiles leaves explicit choices intact for providers that have no profile.
+func serviceIntentForProfiles(profiles string, fallback project.LocalServiceIntent) project.LocalServiceIntent {
 	localProviders := make(map[project.ServiceKey]struct{})
 	for _, definition := range devservices.Enabled(profiles) {
 		for _, provider := range definition.Providers {

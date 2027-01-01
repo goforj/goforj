@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"bufio"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -103,7 +104,7 @@ func (e *dbShellProcessExit) ExitCode() int {
 func (c *DBShellCmd) Define(cmd *command.Command) {
 	cmd.Name("db:shell").Summary("Open a shell for a configured database connection")
 	cmd.Alias("db")
-	cmd.Description(c.Help())
+	cmd.Description(strings.ReplaceAll(c.Help(), "  forj ", "  "+cmp.Or(strings.TrimSpace(os.Getenv("FORJ_COMMAND_PREFIX")), "forj")+" "))
 	cmd.Arg(&c.RawArgs).Passthrough().Help("Optional connection name, then arguments passed to the database client after --")
 	cmd.Flag(&c.Connection).Help("Database connection name")
 	cmd.Flag(&c.Method).Help("Connection method").In("auto", "local", "compose").Default("auto")
@@ -117,15 +118,17 @@ func (c *DBShellCmd) Define(cmd *command.Command) {
 // Preboot marks a command that can run before services are wired.
 func (*DBShellCmd) Preboot() {}
 
-// Help defines extended CLI help for this command.
+// Help keeps examples readable from source before the App is built. Define scopes them at runtime.
 func (*DBShellCmd) Help() string {
 	return strings.Join([]string{
+		"Local mode looks for the database client where the App runs. In a deployment, that is the App container.",
+		"",
 		"Examples:",
 		"  forj db",
 		"  forj db reporting",
 		"  forj db --connection reporting",
 		"  forj db --method compose",
-		"  forj db --print",
+		"  forj db --method local --print",
 		"  forj db --exec \"select count(*) from users\"",
 		"  forj db -- --batch -e \"select count(*) from users\"",
 		"  forj db reporting -- -c \"select count(*) from events\"",

@@ -1,20 +1,17 @@
 package forj
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
-	"strings"
 
 	"goforj.dev/command"
+	"goforj.dev/internal/descriptor"
 	"goforj.dev/internal/projectlayout"
-	"goforj.dev/internal/resourceenv"
 	"goforj.dev/project"
 	"goforj.dev/version"
 )
@@ -30,11 +27,11 @@ const (
 
 // ProjectDescribeReport is the stable static project descriptor returned to machine consumers.
 type ProjectDescribeReport struct {
-	SchemaVersion       int                                 `json:"schema_version"`
-	Project             ProjectDescribeProject              `json:"project"`
-	GoForj              ProjectDescribeGoForj               `json:"goforj"`
-	Apps                []ProjectDescribeApp                `json:"apps"`
-	ServiceRequirements []ProjectDescribeServiceRequirement `json:"service_requirements"`
+	SchemaVersion       int                             `json:"schema_version"`
+	Project             ProjectDescribeProject          `json:"project"`
+	GoForj              ProjectDescribeGoForj           `json:"goforj"`
+	Apps                []descriptor.App                `json:"apps"`
+	ServiceRequirements []descriptor.ServiceRequirement `json:"service_requirements"`
 }
 
 // ProjectDescribeProject identifies one project without exposing its filesystem location or environment.
@@ -55,43 +52,6 @@ type ProjectDescribeGoForj struct {
 type ProjectDescribeGeneratedProject struct {
 	Generation   string   `json:"generation"`
 	Capabilities []string `json:"capabilities"`
-}
-
-// ProjectDescribeApp describes one available App and its conventional runtime intent.
-type ProjectDescribeApp struct {
-	ID         string                   `json:"id"`
-	Name       string                   `json:"name"`
-	Entrypoint string                   `json:"entrypoint"`
-	Runtimes   []ProjectDescribeRuntime `json:"runtimes"`
-}
-
-// ProjectDescribeRuntime describes one generated runtime without claiming an effective environment-selected port.
-type ProjectDescribeRuntime struct {
-	ID            string `json:"id"`
-	Kind          string `json:"kind"`
-	DefaultPort   int    `json:"default_port"`
-	PublicURL     bool   `json:"public_url"`
-	ReadinessPath string `json:"readiness_path"`
-}
-
-// ProjectDescribeServiceRequirement describes one secret-free service contract selected by the project.
-type ProjectDescribeServiceRequirement struct {
-	ID         string                           `json:"id"`
-	ServiceKey string                           `json:"service_key"`
-	Kind       string                           `json:"kind"`
-	Driver     string                           `json:"driver"`
-	Owner      string                           `json:"owner"`
-	Lifecycle  string                           `json:"lifecycle"`
-	Consumers  []string                         `json:"consumers"`
-	Endpoints  []ProjectDescribeServiceEndpoint `json:"endpoints"`
-}
-
-// ProjectDescribeServiceEndpoint describes one native service endpoint without exposing its address.
-type ProjectDescribeServiceEndpoint struct {
-	ID         string `json:"id"`
-	Protocol   string `json:"protocol"`
-	NativePort int    `json:"native_port"`
-	Visibility string `json:"visibility"`
 }
 
 // ProjectDescribeCmd emits the static project descriptor for a machine consumer.
@@ -140,7 +100,7 @@ func (c *ProjectDescribeCmd) Run() error {
 	if cliVersion == nil {
 		cliVersion = version.String
 	}
-	serviceRequirements, err := projectDescribeServiceRequirements(root, config)
+	serviceRequirements, err := descriptor.ServiceRequirements(root, config)
 	if err != nil {
 		return fmt.Errorf("resolve project service requirements: %w", err)
 	}
@@ -152,11 +112,11 @@ func (c *ProjectDescribeCmd) Run() error {
 }
 
 // newProjectDescribeReport derives a secret-free static projection from configuration and conventional App markers.
-func newProjectDescribeReport(config *project.Config, discovery projectlayout.Discovery, cliVersion string, serviceRequirements []ProjectDescribeServiceRequirement) (ProjectDescribeReport, error) {
+func newProjectDescribeReport(config *project.Config, discovery projectlayout.Discovery, cliVersion string, serviceRequirements []descriptor.ServiceRequirement) (ProjectDescribeReport, error) {
 	if config == nil {
 		return ProjectDescribeReport{}, fmt.Errorf("project configuration is required")
 	}
-	apps := projectDescribeApps(config, discovery.RuntimeApps(config))
+	apps := descriptor.Apps(config, discovery.RuntimeApps(config))
 	digest, err := projectDescribeDigest(config, apps, serviceRequirements)
 	if err != nil {
 		return ProjectDescribeReport{}, err
@@ -181,333 +141,8 @@ func newProjectDescribeReport(config *project.Config, discovery projectlayout.Di
 	}, nil
 }
 
-// projectDescribeServiceRequirements resolves project-owned dotenv topology without applying it to the process.
-func projectDescribeServiceRequirements(root string, config *project.Config) ([]ProjectDescribeServiceRequirement, error) {
-	components := project.ProjectComponents(config)
-	plan, err := project.DefaultResourcePlan(components)
-	if err != nil {
-		return nil, fmt.Errorf("default resource plan: %w", err)
-	}
-	source, err := readProjectDescribeEnvironment(root)
-	if err != nil {
-		return nil, err
-	}
-	knownApps := projectlayout.RuntimeApps(root, config)
-	knownAppNames := make([]string, 0, len(knownApps))
-	for _, app := range knownApps {
-		knownAppNames = append(knownAppNames, app.Name)
-	}
-	consumers, err := resourceenv.ResolveConsumers(source, plan, components, config, knownAppNames...)
-	if err != nil {
-		return nil, fmt.Errorf("resolve effective resource consumers: %w", err)
-	}
-	intent := resourceenv.ResolveServiceIntent(source, project.LocalServiceIntent{})
-	servicePlan, err := project.ResolveServicePlanWithConsumers(plan, components, intent, consumers)
-	if err != nil {
-		return nil, fmt.Errorf("resolve service plan: %w", err)
-	}
-	return projectDescribeServiceRequirementProjection(servicePlan, consumers), nil
-}
-
-// readProjectDescribeEnvironment reads only project-owned dotenv layers in their documented precedence order.
-func readProjectDescribeEnvironment(root string) ([]byte, error) {
-	var source bytes.Buffer
-	for _, name := range []string{".env.example", ".env"} {
-		content, err := os.ReadFile(filepath.Join(root, name))
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", name, err)
-		}
-		source.Write(content)
-		if len(content) == 0 || content[len(content)-1] != '\n' {
-			source.WriteByte('\n')
-		}
-	}
-	return source.Bytes(), nil
-}
-
-// projectDescribeServiceRequirementProjection converts the internal plan into the stable descriptor contract.
-func projectDescribeServiceRequirementProjection(servicePlan project.ServicePlan, consumers []project.EffectiveResourceConsumer) []ProjectDescribeServiceRequirement {
-	projected := make([]ProjectDescribeServiceRequirement, 0, len(servicePlan.Requirements))
-	usedIDs := map[string]int{}
-	for _, requirement := range servicePlan.Requirements {
-		consumerNames := projectDescribeServiceConsumers(requirement, consumers)
-		baseID := "requirement." + projectDescribeServiceIdentifier(string(requirement.Key))
-		if len(requirement.ActiveConsumers) > 0 {
-			parts := append([]string(nil), requirement.ActiveConsumers...)
-			sort.Strings(parts)
-			baseID += "." + projectDescribeServiceIdentifier(strings.Join(parts, "."))
-		} else {
-			baseID += ".available"
-		}
-		usedIDs[baseID]++
-		id := baseID
-		if usedIDs[baseID] > 1 {
-			id = fmt.Sprintf("%s.%d", baseID, usedIDs[baseID])
-		}
-		owner := projectDescribeServiceOwner(requirement.State)
-		endpoints := projectDescribeServiceEndpoints(requirement.Key, owner, id)
-		if len(endpoints) == 0 {
-			continue
-		}
-		projected = append(projected, ProjectDescribeServiceRequirement{
-			ID:         id,
-			ServiceKey: string(requirement.Key),
-			Kind:       projectDescribeServiceKind(requirement, consumers),
-			Driver:     projectDescribeServiceDriver(requirement, consumers),
-			Owner:      owner,
-			Lifecycle:  "project",
-			Consumers:  consumerNames,
-			Endpoints:  endpoints,
-		})
-	}
-	sort.SliceStable(projected, func(left, right int) bool { return projected[left].ID < projected[right].ID })
-	return projected
-}
-
-// projectDescribeServiceConsumers maps internal resource identities onto descriptor App IDs.
-func projectDescribeServiceConsumers(requirement project.ServiceRequirement, consumers []project.EffectiveResourceConsumer) []string {
-	seen := map[string]struct{}{}
-	apps := make([]string, 0, len(requirement.ActiveConsumers))
-	for _, active := range requirement.ActiveConsumers {
-		for _, consumer := range consumers {
-			if consumer.Consumer != active || !projectDescribeConsumerMatchesService(consumer, requirement) {
-				continue
-			}
-			app := projectDescribeConsumerApp(consumer.Consumer)
-			if _, exists := seen[app]; exists {
-				continue
-			}
-			seen[app] = struct{}{}
-			apps = append(apps, app)
-		}
-	}
-	sort.Strings(apps)
-	return apps
-}
-
-// projectDescribeConsumerMatchesService keeps driver and endpoint-affinity joins exact across shared services.
-func projectDescribeConsumerMatchesService(consumer project.EffectiveResourceConsumer, requirement project.ServiceRequirement) bool {
-	definition, ok := project.ResourceDefinitionByKey(consumer.Resource)
-	if !ok {
-		return false
-	}
-	driver, ok := definition.Driver(consumer.Driver)
-	return ok && driver.Service == requirement.Key && consumer.EndpointAffinity == requirement.EndpointAffinity
-}
-
-// projectDescribeConsumerApp extracts the stable App prefix from a resource consumer identity.
-func projectDescribeConsumerApp(consumer string) string {
-	if index := strings.IndexByte(consumer, ':'); index > 0 {
-		return consumer[:index]
-	}
-	return project.DefaultAppName
-}
-
-// projectDescribeServiceOwner maps GoForj lifecycle state onto descriptor ownership.
-func projectDescribeServiceOwner(state project.ServiceState) string {
-	switch state {
-	case project.ServiceStateActiveLocal, project.ServiceStateLocalRequestedUnused:
-		return "compose"
-	case project.ServiceStateAvailableLocal:
-		return "available"
-	default:
-		return "external"
-	}
-}
-
-// projectDescribeServiceKind chooses a resource category without collapsing distinct shared endpoints.
-func projectDescribeServiceKind(requirement project.ServiceRequirement, consumers []project.EffectiveResourceConsumer) string {
-	kinds := map[string]struct{}{}
-	for _, consumer := range consumers {
-		if consumer.Consumer != "" && !projectDescribeContainsString(requirement.ActiveConsumers, consumer.Consumer) {
-			continue
-		}
-		if !projectDescribeConsumerMatchesService(consumer, requirement) {
-			continue
-		}
-		kinds[projectDescribeResourceKind(consumer.Resource)] = struct{}{}
-	}
-	if len(kinds) == 1 {
-		for kind := range kinds {
-			return kind
-		}
-	}
-	if len(kinds) > 1 {
-		return "shared"
-	}
-	return projectDescribeResourceKind(projectDescribeServiceResource(requirement.Key))
-}
-
-// projectDescribeServiceDriver returns a catalog driver name without exposing endpoint configuration.
-func projectDescribeServiceDriver(requirement project.ServiceRequirement, consumers []project.EffectiveResourceConsumer) string {
-	for _, consumer := range consumers {
-		if projectDescribeConsumerMatchesService(consumer, requirement) {
-			return consumer.Driver
-		}
-	}
-	for _, definition := range project.ResourceCatalog() {
-		for _, driver := range definition.Drivers {
-			if driver.Service == requirement.Key {
-				return driver.Name
-			}
-		}
-	}
-	return "service"
-}
-
-// projectDescribeResourceKind keeps descriptor categories stable across catalog labels.
-func projectDescribeResourceKind(resource project.ResourceKey) string {
-	switch resource {
-	case project.ResourceDatabase:
-		return "database"
-	case project.ResourceCache:
-		return "cache"
-	case project.ResourceQueue:
-		return "queue"
-	case project.ResourceEvents:
-		return "events"
-	case project.ResourceStorage:
-		return "storage"
-	case project.ResourceMail:
-		return "mail"
-	default:
-		return "service"
-	}
-}
-
-// projectDescribeServiceResource finds the first catalog resource that publishes a service key.
-func projectDescribeServiceResource(key project.ServiceKey) project.ResourceKey {
-	for _, definition := range project.ResourceCatalog() {
-		for _, driver := range definition.Drivers {
-			if driver.Service == key {
-				return definition.Key
-			}
-		}
-	}
-	return ""
-}
-
-// projectDescribeServiceEndpoints returns only cataloged native ports and never copies environment values.
-func projectDescribeServiceEndpoints(key project.ServiceKey, owner string, requirementID string) []ProjectDescribeServiceEndpoint {
-	protocol := "tcp"
-	port := 0
-	switch key {
-	case project.ServiceMySQL, project.ServiceCacheMySQL, project.ServiceQueueMySQL:
-		port = 3306
-	case project.ServicePostgres, project.ServiceCachePostgres, project.ServiceQueuePostgres:
-		port = 5432
-	case project.ServiceRedis:
-		port = 6379
-	case project.ServiceCacheMemcached:
-		port = 11211
-	case project.ServiceCacheDynamoDB:
-		protocol, port = "http", 8000
-	case project.ServiceCacheNATS, project.ServiceQueueNATS, project.ServiceEventsNATS:
-		port = 4222
-	case project.ServiceQueueSQS:
-		protocol, port = "http", 9324
-	case project.ServiceQueueRabbitMQ:
-		port = 5672
-	case project.ServiceEventsKafka:
-		port = 9092
-	case project.ServiceEventsGCPPubSub:
-		protocol, port = "http", 8085
-	case project.ServiceStorageFTP:
-		port = 21
-	case project.ServiceStorageSFTP:
-		port = 22
-	case project.ServiceStorageS3:
-		protocol, port = "http", 9000
-	case project.ServiceStorageGCS, project.ServiceStorageDropbox, project.ServiceStorageRclone,
-		project.ServiceMailResend, project.ServiceMailPostmark, project.ServiceMailMailgun,
-		project.ServiceMailSendGrid, project.ServiceMailSES:
-		protocol, port = "https", 443
-	case project.ServiceMailSMTP:
-		port = 1025
-	}
-	if port == 0 {
-		return nil
-	}
-	visibility := "private"
-	if owner == "compose" {
-		visibility = "host"
-	}
-	return []ProjectDescribeServiceEndpoint{{
-		ID:         requirementID + ".endpoint." + protocol,
-		Protocol:   protocol,
-		NativePort: port,
-		Visibility: visibility,
-	}}
-}
-
-// projectDescribeServiceIdentifier keeps stable descriptor IDs within the parser's token grammar.
-func projectDescribeServiceIdentifier(value string) string {
-	var builder strings.Builder
-	for _, character := range strings.ToLower(value) {
-		if character >= 'a' && character <= 'z' || character >= '0' && character <= '9' {
-			builder.WriteRune(character)
-			continue
-		}
-		if builder.Len() > 0 {
-			builder.WriteByte('.')
-		}
-	}
-	return strings.Trim(builder.String(), ".")
-}
-
-// projectDescribeContainsString reports whether a stable consumer list includes one exact identity.
-func projectDescribeContainsString(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
-}
-
-// projectDescribeApps preserves generated runtime ordering while making every array explicit in JSON.
-func projectDescribeApps(config *project.Config, source []project.App) []ProjectDescribeApp {
-	apps := make([]ProjectDescribeApp, 0, len(source))
-	for index, app := range source {
-		app = projectlayout.NormalizeApp(app)
-		components := projectDescribeAppComponents(config, app.Name)
-		runtimes := make([]ProjectDescribeRuntime, 0, 1)
-		if components.WebAPI || components.WebUI {
-			runtimes = append(runtimes, ProjectDescribeRuntime{
-				ID:            "http",
-				Kind:          "http",
-				DefaultPort:   3000 + index,
-				PublicURL:     true,
-				ReadinessPath: "/-/ready",
-			})
-		}
-		apps = append(apps, ProjectDescribeApp{
-			ID:         app.Name,
-			Name:       app.Name,
-			Entrypoint: app.Entrypoint,
-			Runtimes:   runtimes,
-		})
-	}
-	return apps
-}
-
-// projectDescribeAppComponents preserves the default App's project-wide component selection.
-func projectDescribeAppComponents(config *project.Config, name string) project.Components {
-	if name == "" || name == project.DefaultAppName {
-		return config.Render.Components.WithResolvedDependencies()
-	}
-	appConfig, ok := config.Apps[name]
-	if !ok {
-		return config.Render.Components.WithResolvedDependencies()
-	}
-	return project.NormalizeConfiguredAppComponents(config, appConfig.Components)
-}
-
 // projectDescribeDigest hashes normalized non-secret topology instead of raw configuration or dotenv bytes.
-func projectDescribeDigest(config *project.Config, apps []ProjectDescribeApp, serviceRequirements ...[]ProjectDescribeServiceRequirement) (string, error) {
+func projectDescribeDigest(config *project.Config, apps []descriptor.App, serviceRequirements ...[]descriptor.ServiceRequirement) (string, error) {
 	type appTopology struct {
 		Name       string             `json:"name"`
 		Components project.Components `json:"components"`
@@ -521,16 +156,16 @@ func projectDescribeDigest(config *project.Config, apps []ProjectDescribeApp, se
 	for _, name := range appNames {
 		configuredApps = append(configuredApps, appTopology{
 			Name:       name,
-			Components: projectDescribeAppComponents(config, name),
+			Components: descriptor.AppComponents(config, name),
 		})
 	}
 	payload := struct {
-		ProjectName   string                              `json:"project_name"`
-		ModuleName    string                              `json:"module_name"`
-		Components    project.Components                  `json:"components"`
-		Configured    []appTopology                       `json:"configured_apps"`
-		AvailableApps []ProjectDescribeApp                `json:"available_apps"`
-		Services      []ProjectDescribeServiceRequirement `json:"service_requirements"`
+		ProjectName   string                          `json:"project_name"`
+		ModuleName    string                          `json:"module_name"`
+		Components    project.Components              `json:"components"`
+		Configured    []appTopology                   `json:"configured_apps"`
+		AvailableApps []descriptor.App                `json:"available_apps"`
+		Services      []descriptor.ServiceRequirement `json:"service_requirements"`
 	}{
 		ProjectName:   config.ProjectName,
 		ModuleName:    config.GoModuleName,
@@ -558,14 +193,14 @@ func (c *ProjectDescribeCmd) writeReport(report ProjectDescribeReport) error {
 		report.GoForj.GeneratedProject.Capabilities = []string{}
 	}
 	if report.Apps == nil {
-		report.Apps = []ProjectDescribeApp{}
+		report.Apps = []descriptor.App{}
 	}
 	if report.ServiceRequirements == nil {
-		report.ServiceRequirements = []ProjectDescribeServiceRequirement{}
+		report.ServiceRequirements = []descriptor.ServiceRequirement{}
 	}
 	for index := range report.Apps {
 		if report.Apps[index].Runtimes == nil {
-			report.Apps[index].Runtimes = []ProjectDescribeRuntime{}
+			report.Apps[index].Runtimes = []descriptor.Runtime{}
 		}
 	}
 	for index := range report.ServiceRequirements {
@@ -573,7 +208,7 @@ func (c *ProjectDescribeCmd) writeReport(report ProjectDescribeReport) error {
 			report.ServiceRequirements[index].Consumers = []string{}
 		}
 		if report.ServiceRequirements[index].Endpoints == nil {
-			report.ServiceRequirements[index].Endpoints = []ProjectDescribeServiceEndpoint{}
+			report.ServiceRequirements[index].Endpoints = []descriptor.ServiceEndpoint{}
 		}
 	}
 	stdout := c.stdout

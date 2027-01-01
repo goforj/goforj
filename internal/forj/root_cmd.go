@@ -10,6 +10,7 @@ import (
 	"goforj.dev/internal/backupcli"
 	"goforj.dev/internal/bench"
 	"goforj.dev/internal/build"
+	"goforj.dev/internal/deploy"
 	"goforj.dev/internal/forj/makeapp"
 	"goforj.dev/internal/generate"
 )
@@ -37,7 +38,23 @@ type RootCmd struct {
 	ProjectRenameModuleCmd    ProjectRenameModuleCmd
 	DevCmd                    DevCmd
 	DevStatusCmd              DevStatusCmd
+	UpCmd                     UpCmd
 	DownCmd                   DownCmd
+	PSCmd                     PSCmd
+	LogsCmd                   LogsCmd
+	StartCmd                  StartCmd
+	StopCmd                   StopCmd
+	RestartCmd                RestartCmd
+	HostProvisionCmd          HostProvisionCmd
+	DeployStatusCmd           deploy.StatusCmd
+	DeploySettingsCmd         deploy.SettingsCmd
+	DeployListenCmd           deploy.ListenCmd
+	DeployCICmd               deploy.CICmd
+	DeployRollbackCmd         deploy.RollbackCmd
+	DeployUnrouteCmd          deploy.UnrouteCmd
+	DeployRenderCmd           deploy.RenderCmd
+	DeployCmd                 deploy.Cmd
+	UseCmd                    deploy.UseCmd
 	BuildBinaryCmd            BuildBinaryCmd
 	TestRenderCmd             TestRenderCmd
 	TestRendersCmd            TestRendersCmd
@@ -149,7 +166,23 @@ func (r *RootCmd) CommandList() []command.Definition {
 		&r.ProjectRenameModuleCmd,
 		&r.DevCmd,
 		&r.DevStatusCmd,
+		&r.UpCmd,
 		&r.DownCmd,
+		&r.PSCmd,
+		&r.LogsCmd,
+		&r.StartCmd,
+		&r.StopCmd,
+		&r.RestartCmd,
+		&r.HostProvisionCmd,
+		&r.DeployRenderCmd,
+		&r.DeployStatusCmd,
+		&r.DeploySettingsCmd,
+		&r.DeployListenCmd,
+		&r.DeployCICmd,
+		&r.DeployRollbackCmd,
+		&r.DeployUnrouteCmd,
+		&r.DeployCmd,
+		&r.UseCmd,
 		&r.BuildBinaryCmd,
 		&r.TestRenderCmd,
 		&r.TestRendersCmd,

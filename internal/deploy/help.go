@@ -1,0 +1,314 @@
+package deploy
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+
+	"goforj.dev/internal/clioutput"
+	"goforj.dev/internal/deploy/targets"
+	"goforj.dev/project"
+)
+
+// reservedAppName keeps help and completion consistent when the CLI owns the same name.
+func reservedAppName(prefix, name string) bool {
+	if prefix == "forj" {
+		return isDeploymentOperation(name) || sourceCommand(name)
+	}
+	return isDeploymentOperation(name) || explicitSourceName(name)
+}
+
+// deploymentAppPrefix adds the App selector only when the command would otherwise be ambiguous.
+func deploymentAppPrefix(prefix, name string) string {
+	if reservedAppName(prefix, name) {
+		return strings.TrimSpace(prefix + " -- " + name)
+	}
+	return strings.TrimSpace(prefix + " " + name)
+}
+
+// deploymentAbout picks an executable example even when a Project has only named Apps
+// or an App name takes precedence over the default App's about command.
+func deploymentAbout[T any](prefix string, apps map[string]T) string {
+	_, hasDefault := apps[project.DefaultAppName]
+	_, namedAbout := apps["about"]
+	if !hasDefault && len(apps) > 0 {
+		prefix = deploymentAppPrefix(prefix, slices.Sorted(maps.Keys(apps))[0])
+	} else if namedAbout {
+		prefix = deploymentAppPrefix(prefix, project.DefaultAppName)
+	}
+	return strings.TrimSpace(prefix + " about")
+}
+
+// normalizeAppHelp matches source-mode help for named Apps. The default binary
+// still controls its own help syntax for commands unknown to this binding.
+func (d composeDeployment) normalizeAppHelp(args []string) []string {
+	if len(args) < 2 || (args[0] != "help" && args[1] != "help") || slices.Contains(args, "--") {
+		return args
+	}
+	if args[0] == "help" {
+		if _, ok := d.Apps[args[1]]; ok && !isDeploymentOperation(args[1]) {
+			return append(slices.Clone(args[1:]), "--help")
+		}
+		return args
+	}
+	if _, ok := d.Apps[args[0]]; ok && len(args) > 2 && args[1] == "help" {
+		return append(append([]string{args[0]}, args[2:]...), "--help")
+	}
+	return args
+}
+
+// appCommandHelp recognizes requests for command examples, never proof that an App is read-only.
+func appCommandHelp(args []string) bool {
+	return len(args) == 2 && !slices.Contains(args, "--") &&
+		(args[0] == "help" || args[1] == "--help" || args[1] == "-h")
+}
+
+// deploymentHelpRequest leaves App help to the deployed binary so it reflects the running version.
+func deploymentHelpRequest(args []string) (string, bool) {
+	if clioutput.IsRootHelp(args) {
+		return "", true
+	}
+	if len(args) == 2 && args[0] == "help" && isDeploymentOperation(args[1]) {
+		return args[1], true
+	}
+	return args[0], isDeploymentOperation(args[0]) && (slices.Contains(args[1:], "--help") || slices.Contains(args[1:], "-h"))
+}
+
+// changeHint never echoes App arguments or turns a scoped service change into
+// an instruction to change the entire stack.
+func (d selectedDeployment) changeHint() string {
+	if len(d.args) == 1 && changesStack(d.args[0]) {
+		return d.automationHint(d.args[0])
+	}
+	return d.automationHint("")
+}
+
+// automationHint uses the same command order for offline help and active prompts.
+func (d selectedDeployment) automationHint(operation string) string {
+	if operation == "" {
+		operation = "COMMAND"
+	}
+	if d.mode == managedDeployment && operation == "deploy" {
+		return deploymentCommand(d.target, operation) + " --no-interaction"
+	}
+	if d.target == "" {
+		return "forj --confirm " + d.Project + " " + operation
+	}
+	return runtimePrefix(d.target) + " --no-interaction " + operation
+}
+
+// help shares operation descriptions across scripts and bundles.
+func (d selectedDeployment) help(out io.Writer, operation, label string) error {
+	var b strings.Builder
+	prefix := d.prefix
+	if prefix == "" {
+		prefix = "forj"
+	}
+	fmt.Fprintf(&b, "Compose deployment · %s · %s\n", d.Project, label)
+	prefix += " "
+	if operation == "" {
+		fmt.Fprintf(&b, "\n%sCOMMAND\n", prefix)
+	}
+	for _, op := range deploymentOperations {
+		if d.mode == managedDeployment && op.name == "deploy" {
+			continue
+		}
+		if d.mode == managedDeployment && op.name == "up" {
+			op.summary = "Start the saved release and wait for readiness"
+		}
+		if operation == "" {
+			fmt.Fprintf(&b, "  %-9s %s\n", op.name, op.summary)
+		} else if op.name == operation {
+			if prefix != "" {
+				fmt.Fprintln(&b)
+			}
+			fmt.Fprintf(&b, "%s\n  %s\n", strings.TrimSpace(prefix+op.name+" "+op.usage), op.summary)
+			break
+		}
+	}
+	if operation == "" {
+		fmt.Fprintln(&b, "\nApp commands")
+		if len(d.Apps) == 0 {
+			fmt.Fprintf(&b, "  %sAPP --help\n", prefix)
+			fmt.Fprintln(&b, "App help comes from the deployed binary and requires a connection.")
+		} else {
+			fmt.Fprintf(&b, "  %s\n", deploymentAbout(strings.TrimSpace(prefix), d.Apps))
+			for _, name := range slices.Sorted(maps.Keys(d.Apps)) {
+				fmt.Fprintf(&b, "  %s --help\n", deploymentAppPrefix(strings.TrimSpace(prefix), name))
+			}
+		}
+		fmt.Fprintf(&b, "\nFollow logs with %slogs -f\n", prefix)
+	}
+	if operation == "" || operation == "deploy" || operation == "up" {
+		d.writeReleaseHelp(&b, operation, prefix)
+	}
+	if (d.target != "" || d.mode == portableDeployment) && (operation == "" || changesStack(operation)) {
+		fmt.Fprintf(&b, "For unattended changes, run %s.\n", d.automationHint(operation))
+	}
+	_, err := io.WriteString(out, b.String())
+	return err
+}
+
+// writeReleaseHelp keeps source builds distinct from restarting an existing release.
+func (d selectedDeployment) writeReleaseHelp(out io.Writer, operation, prefix string) {
+	if operation == "up" && (d.mode == managedDeployment || d.generated && len(d.Migrations) > 0) {
+		fmt.Fprintf(out, "Compose can rerun migrations. To resume a stopped container, use %sstart SERVICE.\n", prefix)
+	}
+	if d.mode == managedDeployment {
+		if operation == "deploy" {
+			fmt.Fprintf(out, "%sup uses the saved release.\n", prefix)
+		}
+		if operation == "" {
+			fmt.Fprintf(out, "Check health and release history with %sdeploy:status\n", prefix)
+			fmt.Fprintf(out, "Preview source changes with %sdeploy --dry-run\n", prefix)
+		} else {
+			fmt.Fprintf(out, "Run %s from the Project root to ship source changes.\n", deploymentCommand(d.target, "deploy"))
+		}
+	} else {
+		if d.mode == portableDeployment {
+			fmt.Fprintln(out, "Use forj up to start this release. To replace a different release with this bundle, run forj deploy here.")
+			fmt.Fprintln(out, "To ship source changes, run forj deploy in the Project root.")
+			fmt.Fprintln(out, "To close ports from a previous bundle, use forj deploy --publish none in the new bundle without port mappings.")
+		}
+		if len(d.Migrations) > 0 {
+			fmt.Fprintf(out, "Use %s deploy to run migrations before replacing Apps.\n", runtimePrefix(d.target))
+		}
+	}
+	if d.generated && d.Publish != "" {
+		fmt.Fprintf(out, "Use %s --publish from the Project root to replace the public ports. Use --publish none to remove them.\n", deploymentCommand(d.target, "deploy"))
+	}
+}
+
+// managedDeployHint distinguishes deploying local source from restarting the
+// saved release. A preview should never suggest an immediate deployment.
+func managedDeployHint(name string, args []string, unattended bool) error {
+	cmd := deploymentSourceCommand(name, args, unattended)
+	if len(args) > 1 {
+		return fmt.Errorf("run %s from the Project root", cmd)
+	}
+	return fmt.Errorf("run %s from the Project root to ship changes or %s up to start the saved release", cmd, runtimePrefix(name))
+}
+
+// deploymentSourceCommand only repeats known switches in a copyable suggestion.
+// Unknown arguments may include a conflicting target, secrets or shell syntax.
+func deploymentSourceCommand(name string, args []string, unattended bool) string {
+	op := args[0]
+	for _, flag := range args[1:] {
+		switch {
+		case op == "deploy" && (flag == "--dry-run" || flag == "--verbose" || flag == "--json"),
+			op == "deploy:status" && (flag == "--logs" || flag == "--json") && len(args) == 2,
+			op == "deploy:rollback" && flag == "--json":
+			continue
+		}
+		return deploymentCommand(name, op+" --help")
+	}
+	cmd := deploymentCommand(name, strings.Join(args, " "))
+	if unattended && op != "deploy:status" {
+		cmd += " --no-interaction"
+	}
+	return cmd
+}
+
+// explicitSourceError keeps source operations local. Only deployment commands
+// need to distinguish managed releases from custom Compose files.
+func explicitSourceError(name string, args []string, unattended bool) error {
+	hint := deploymentSourceHint(name, args, unattended)
+	if hint == "" {
+		return errors.New("this command runs locally from the Project checkout. Run forj COMMAND without use NAME")
+	}
+	cfg, err := targets.Load()
+	if err != nil {
+		return err
+	}
+	if _, managed := cfg.Targets[name]; !managed {
+		if err := rejectCustomBinding(name); err != nil {
+			return err
+		}
+	}
+	return errors.New(hint)
+}
+
+// deploymentSourceHint supplies executable recovery for host operations owned by the source CLI.
+func deploymentSourceHint(name string, args []string, unattended bool) string {
+	if len(args) > 1 && args[0] == "help" {
+		args = append(append([]string{}, args[1:]...), "--help")
+	}
+	if len(args) > 0 {
+		switch args[0] {
+		case "deploy:status", "deploy:rollback", "deploy:unroute":
+			return "Run " + deploymentSourceCommand(name, args, unattended) + " from the Project root."
+		case "deploy:ci", "deploy:listen", "deploy:settings":
+			return "Run " + deploymentCommand(name, args[0]+" --help") + " from the Project root."
+		case "deploy:render":
+			return "Run forj deploy:render --help from the Project root."
+		}
+	}
+	return ""
+}
+
+// Hint is shown only on a usage failure so a valid App command always wins.
+func Hint(args []string, bound bool) string {
+	args = runtimeArgs(args)
+	prefix, name := "forj", ""
+	explicit := len(args) > 1 && args[0] == "use"
+	if explicit {
+		name, args = args[1], runtimeArgs(args[2:])
+		prefix += " use " + name
+	} else if selected, err := activeTarget(""); err == nil {
+		name = selected.Name
+	}
+	if len(args) == 0 {
+		return ""
+	}
+	unattended := args[0] == "--no-interaction"
+	if unattended {
+		args = args[1:]
+		if len(args) == 0 {
+			return ""
+		}
+	}
+	cfg, _ := targets.Load()
+	_, managed := cfg.Targets[name]
+	if bound {
+		switch args[0] {
+		case "status":
+			return "Run " + prefix + " ps to inspect services."
+		case "deploy:status", "deploy:rollback", "deploy:unroute":
+			if managed {
+				return deploymentSourceHint(name, args, unattended)
+			}
+			if explicit {
+				return "Run " + prefix + " ps to inspect this Compose project."
+			}
+			return "Run forj ps here. Run forj " + args[0] + " from the Project root to inspect host state."
+		case "deploy:render", "deploy:ci", "deploy:listen", "deploy:settings":
+			return deploymentSourceHint(name, args, unattended)
+		}
+	}
+	if !bound && len(args) > 1 && args[0] == "deploy" {
+		switch args[1] {
+		case "status", "settings", "rollback", "unroute", "render", "ci", "listen":
+			return "Run forj deploy:" + args[1]
+		case "logs":
+			return deploymentLogsHint(prefix, name, bound)
+		}
+	}
+	switch args[0] {
+	case "deploy:logs", "deploy:log":
+		return deploymentLogsHint(prefix, name, bound)
+	case "migrate:status":
+		return "Preview pending migrations with " + prefix + " migrate --dry-run"
+	}
+	return ""
+}
+
+// deploymentLogsHint uses an existing selection or asks the operator to choose a target.
+func deploymentLogsHint(prefix, name string, bound bool) string {
+	if bound || name != "" {
+		return "Run " + prefix + " logs -f"
+	}
+	return "Choose a target with forj use NAME, then run forj logs -f. Run forj use to list targets."
+}

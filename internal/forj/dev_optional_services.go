@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"goforj.dev/console"
+	"goforj.dev/internal/clioutput"
+	"goforj.dev/internal/compose"
 	"goforj.dev/internal/devservices"
 	"goforj.dev/internal/devwatch"
 	"goforj.dev/project"
@@ -44,7 +46,7 @@ func (s *devBackgroundServices) run(ctx context.Context, config *project.Config,
 	block.successNote = backgroundComposeMessage(background)
 	if required != "" {
 		foreground := task
-		foreground.Cmd = "COMPOSE_PROFILES=" + shellSingleQuote(required) + " " + task.Cmd
+		foreground.Cmd = "COMPOSE_PROFILES=" + clioutput.ShellQuote(required) + " " + task.Cmd
 		if err := runDevSetupTask(foreground, block, progress); err != nil {
 			return err
 		}
@@ -234,7 +236,11 @@ func devComposeGroups(ctx context.Context, config *project.Config) (string, stri
 	}
 	// An owner can add dependencies or unprofiled services even under the stock service names.
 	source, err := os.ReadFile("docker-compose.yml")
-	if err != nil || len(source) == 0 || !bytes.Equal(source, generatedDevCompose(components)) {
+	if err != nil || len(source) == 0 {
+		return "", ""
+	}
+	generated, err := compose.RenderDevelopment(components)
+	if err != nil || !bytes.Equal(source, generated) {
 		return "", ""
 	}
 	if probed && len(required) > 0 {
@@ -246,23 +252,4 @@ func devComposeGroups(ctx context.Context, config *project.Config) (string, stri
 		return "", profiles
 	}
 	return strings.Join(required, ","), strings.Join(optional, ",")
-}
-
-// generatedDevCompose uses the renderer's catalog so template changes cannot silently bypass a custom dependency.
-func generatedDevCompose(components project.Components) []byte {
-	const path = "docker-compose.yml.tmpl"
-	source, err := templatesFS.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	tmpl, err := parseProjectTemplate(path, source)
-	if err != nil {
-		return nil
-	}
-	var buf bytes.Buffer
-	data := struct{ Components, Resources project.Components }{components, components}
-	if err := tmpl.Execute(&buf, data); err != nil {
-		return nil
-	}
-	return buf.Bytes()
 }

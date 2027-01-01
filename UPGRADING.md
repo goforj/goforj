@@ -4,6 +4,22 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 When a release moves generated code into a framework package, remove each stock local copy as part of the upgrade. Follow the [component migration guides](docs/upgrades/) at the target tag to identify the old files, switch App-owned callers, and rerender. Keep any adapters the guide identifies. If a copy has custom behavior, port it and its tests first, or document the specific reason it must stay.
 
+## Deployments with Docker Compose
+
+Run `forj deploy --dry-run` from the Project root to review the production services. On the first deploy, specify an SSH host or use the prompt. Review and commit `deploy.yaml` so a teammate can select the same destination. Keep production credentials out of Git. Back up the host's `forj-deploy-state-<project>` volume alongside application data, databases and ingress certificates.
+
+`forj use production` selects the target for this user and checkout across terminals. Check `forj use` before running a command that changes data. Run `forj use local` to return to local development. Source commands such as `forj build` and `forj dev` always run locally.
+
+The CLI owns service commands such as `logs`, `ps` and `restart`. To run an existing App command with the same name, use its App prefix, for example `forj app logs`. If the App itself is named `logs`, run `forj -- logs --help`.
+
+If an earlier preview saved a selection without a checkout identity, review the destination in `deploy.yaml`. Run `forj use production` to verify the target again or `forj use local` to clear the selection. A new clone at the same path starts local. With one shared target, `forj deploy` still defaults to that destination.
+
+When updating a preview installation, change standalone bundle scripts to confirm the Compose project by name, for example `forj --confirm shop-production deploy`. Use the source checkout for changes to host-managed deployments. Before regenerating a preview GitHub Actions workflow, back up the old file, including any renamed copy. Keep only one workflow per target and preserve the generated deploy step ID.
+
+If an earlier preview saved a relative bind or a file-backed service config or secret, export your settings before changing the override. Use `forj deploy:settings --target production --out "$HOME/shop-settings"` with a new private directory outside Git. Replace those mounts with named volumes or absolute paths on the Docker host in `deploy/production/compose.override.yaml` and redeploy. Inspection and shutdown stay available during repair.
+
+If you tested an earlier deployment preview, preserve its original bundle, credentials and data before switching. The new CLI expects release history on the Docker host. It cannot import checkout history or infer ownership of existing volumes. Test the new deployment under a distinct Project or target name before moving traffic. Review old scripts for engine flags and checkout-specific paths. Use `--domain` for managed HTTPS. See [Deploy with Docker Compose](docs/context/compose-deployment.md) for recovery and automation.
+
 ## Handwritten SQL on models
 
 Upgrade the CLI and the Project's `goforj.dev` dependency together before regenerating. Check `forj --version` and `go list -m goforj.dev goforj.dev/orm` from the Project root. If you replace `goforj.dev` with a local checkout, update that checkout too.
