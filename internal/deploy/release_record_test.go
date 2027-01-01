@@ -2,7 +2,11 @@ package deploy
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -259,5 +263,153 @@ func TestReleaseViewIsolation(t *testing.T) {
 	}
 	if _, err := r.parsedManifest(); err == nil {
 		t.Fatal("trusted stale manifest after replacing its source")
+	}
+}
+
+// TestReleasePublication keeps the previous snapshot available until the host
+// confirms a change, even when the new services already passed readiness.
+func TestReleasePublication(t *testing.T) {
+	h := fakeHost(t, "")
+	if err := os.WriteFile("owner", []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	candidate := h.record.History.Active
+	candidate.Revision = strings.Repeat("a", 40)
+	h.record.Pending = &pendingRelease{Release: candidate, Environment: h.record.Environment}
+	writeFakeHost(t, h)
+	before := h.snapshot
+	checkPending := func() {
+		t.Helper()
+		data, err := json.Marshal(h.record)
+		if err != nil || h.snapshot != before || sha256.Sum256(data) != before {
+			t.Fatalf("failed save changed the last confirmed record: %v", err)
+		}
+	}
+	invalid := h.record
+	invalid.Daemon = "other"
+	if err := h.save(t.Context(), invalid); err == nil {
+		t.Fatal("published a different daemon")
+	}
+	checkPending()
+	t.Setenv("FORJ_FAKE_SAVE_FAIL", "1")
+	if err := h.finish(t.Context()); !errors.Is(err, errDeploymentResultUnconfirmed) {
+		t.Fatalf("lost the recovery signal after activation: %v", err)
+	}
+	checkPending()
+	t.Setenv("FORJ_FAKE_SAVE_FAIL", "")
+	if err := h.finish(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(h.record)
+	if err != nil || h.record.Pending != nil || h.record.History.Active.Revision != candidate.Revision || h.snapshot == before || h.snapshot != sha256.Sum256(data) {
+		t.Fatalf("confirmed release and snapshot diverged: %v", err)
+	}
+}
+
+// TestRetainBuildsInvalidHistory keeps the complete index when the previous
+// release cannot be inspected for rollback dependencies.
+func TestRetainBuildsInvalidHistory(t *testing.T) {
+	s := fixtureHostRecord()
+	s.History.Previous = s.History.Active
+	s.History.Previous.Manifest = "services: ["
+	s.Artifacts["previous"] = artifact{Binary: "keep"}
+	if err := s.retainBuilds(); err == nil || s.Artifacts["previous"].Binary != "keep" {
+		t.Fatalf("pruned an unverified release: %v", err)
+	}
+	h := fakeHost(t, "")
+	h.record.Pending = &pendingRelease{Release: s.History.Previous}
+	if err := h.finish(t.Context()); !errors.Is(err, errDeploymentResultUnconfirmed) || h.record.Pending == nil {
+		t.Fatalf("invalid candidate replaced pending state: %v", err)
+	}
+}
+
+// TestLostPublicationResponse proves a saved change survives a lost Docker
+// response and prevents a stale operator from writing over that change.
+func TestLostPublicationResponse(t *testing.T) {
+	h := fakeHost(t, `"start --attach") /bin/cat >host.state; exit 1;;`)
+	before := h.snapshot
+	next := h.record
+	next.Withdrawn = true
+	if err := h.save(t.Context(), next); err == nil || h.record.Withdrawn || h.snapshot != before {
+		t.Fatalf("lost response reported as confirmed: %v", err)
+	}
+	if err := h.checkLockedState(t.Context()); err == nil || !strings.Contains(err.Error(), "another operator") {
+		t.Fatalf("stale record could overwrite host: %v", err)
+	}
+	_, fresh, err := h.destination.open(t.Context())
+	if err != nil || !fresh.record.Withdrawn || fresh.snapshot == before {
+		t.Fatalf("new operator could not recover the saved state: %v", err)
+	}
+}
+
+// TestPruneAfterPublication keeps a confirmed release active even when
+// Docker fails to reclaim unreferenced builds after a successful save.
+func TestPruneAfterPublication(t *testing.T) {
+	h := fakeHost(t, `"start --attach")
+ if test -e saved; then : >prune-failed; exit 1; fi
+ /bin/cat >host.state; : >saved; exit 0;;`)
+	h.record.Artifacts["unused"] = artifact{Binary: strings.Repeat("c", 64)}
+	h.record.Pending = &pendingRelease{Release: h.record.History.Active, Environment: h.record.Environment}
+	writeFakeHost(t, h)
+	if err := h.finish(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("prune-failed"); err != nil {
+		t.Fatal("fixture did not reach cleanup")
+	}
+	_, fresh, err := h.destination.open(t.Context())
+	if err != nil || fresh.record.Pending != nil || len(fresh.record.Artifacts) != 1 || fresh.snapshot != h.snapshot {
+		t.Fatalf("cleanup invalidated the saved release: %v", err)
+	}
+}
+
+// TestStagePublicationFailure protects an earlier operator's pending release
+// when the build upload succeeds but the state write fails.
+func TestStagePublicationFailure(t *testing.T) {
+	h := fakeHost(t, `"run --rm") if test ! -f uploaded; then /bin/cat; fi; exit 0;;
+"start --attach")
+ if test ! -f uploaded; then /bin/cat >uploaded; exit 0; fi
+ test "$FORJ_FAKE_SAVE_FAIL" != 1
+ /bin/cat >host.state; exit 0;;`)
+	prior := &pendingRelease{Release: h.record.History.Active, Environment: h.record.Environment}
+	h.record.Pending = prior
+	writeFakeHost(t, h)
+	before := h.snapshot
+	if err := h.workingFiles(); err != nil {
+		t.Fatal(err)
+	}
+	defer h.work.close()
+	candidate := h.record.History.Active
+	candidate.Revision = strings.Repeat("b", 40)
+	image := "image-" + strings.Repeat("c", 64)
+	for old := range h.record.Artifacts {
+		candidate.Manifest = strings.Replace(candidate.Manifest, old, image, 1)
+	}
+	dir := filepath.Join(h.work.dir, image)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for file, data := range map[string]string{"app": "new build", "Dockerfile": "FROM scratch\n"} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("FORJ_FAKE_SAVE_FAIL", "1")
+	err := h.stage(t.Context(), pendingRelease{Release: candidate})
+	if err == nil || !strings.Contains(err.Error(), "write deployment state") {
+		t.Fatalf("expected publication failure after upload: %v", err)
+	}
+	if uploaded, err := os.ReadFile("uploaded"); err != nil || string(uploaded) != "new build" {
+		t.Fatalf("upload: %q, %v", uploaded, err)
+	}
+	if h.record.Pending != prior || len(h.record.Artifacts) != 1 || h.snapshot != before {
+		t.Fatal("failed stage replaced the prior pending release or its artifacts")
+	}
+	t.Setenv("FORJ_FAKE_SAVE_FAIL", "")
+	if err := h.stage(t.Context(), pendingRelease{Release: candidate}); err != nil {
+		t.Fatal(err)
+	}
+	if h.record.Pending.Release.Revision != candidate.Revision || h.record.Artifacts[image].Binary == "" || h.snapshot == before {
+		t.Fatal("successful retry did not publish the new revision and its build")
 	}
 }

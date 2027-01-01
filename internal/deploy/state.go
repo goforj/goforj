@@ -249,18 +249,20 @@ func (h *hostDeployment) checkLockedState(ctx context.Context) error {
 	return err
 }
 
-// save publishes a complete record and keeps only artifacts referenced by its releases.
-func (h *hostDeployment) save(ctx context.Context) error {
-	if err := h.record.validate(h.destination, h.engine.id); err != nil {
+// save advances the in-memory record and its comparison hash together, only
+// after the host confirms the write. An uncertain result requires a fresh read.
+func (h *hostDeployment) save(ctx context.Context, next hostRecord) error {
+	if err := next.validate(h.destination, h.engine.id); err != nil {
 		return err
 	}
-	data, err := json.Marshal(h.record)
+	data, err := json.Marshal(next)
 	if err != nil {
 		return err
 	}
 	if err := h.store.Save(ctx, data); err != nil {
 		return fmt.Errorf("write deployment state for %s: %w", h.project, err)
 	}
+	h.record = next
 	h.snapshot = sha256.Sum256(data)
 	return nil
 }
@@ -268,11 +270,12 @@ func (h *hostDeployment) save(ctx context.Context) error {
 // stage records enough evidence for a different operator to finish a
 // successful activation if the originating laptop disconnects.
 func (h *hostDeployment) stage(ctx context.Context, p pendingRelease) error {
-	next := &p.Release
+	next := h.record
 	if !p.Rollback {
-		if err := next.storeBuilds(ctx); err != nil {
+		if err := p.Release.storeBuilds(ctx); err != nil {
 			return err
 		}
+		next.Artifacts = p.Release.work.artifacts
 	}
 	env, err := os.ReadFile(filepath.Join(h.work.dir, ".env"))
 	if err != nil {
@@ -282,14 +285,14 @@ func (h *hostDeployment) stage(ctx context.Context, p pendingRelease) error {
 	if err != nil {
 		return err
 	}
-	next.DeployedAt = time.Now().UTC().Format(time.RFC3339)
+	p.Release.DeployedAt = time.Now().UTC().Format(time.RFC3339)
 	p.Environment, p.Override, p.Files = env, override, h.work.files
 	var superseded []string
 	if old := h.record.Pending; old != nil {
 		superseded = old.Release.imageTags
 	}
-	h.record.Pending = &p
-	if err := h.save(ctx); err != nil {
+	next.Pending = &p
+	if err := h.save(ctx, next); err != nil {
 		return err
 	}
 	return h.retireImages(ctx, superseded)
@@ -310,6 +313,23 @@ func (s *hostRecord) promote() {
 	s.Pending = nil
 }
 
+// retainBuilds computes the next artifact index without changing the saved
+// one. Cleanup can discard a build only after both releases stop using it.
+func (s *hostRecord) retainBuilds() error {
+	kept := make(map[string]artifact)
+	for _, r := range []deploymentRelease{s.History.Active, s.History.Previous} {
+		names, err := r.buildNames()
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			kept[name] = s.Artifacts[name]
+		}
+	}
+	s.Artifacts = kept
+	return nil
+}
+
 // finish makes the verified pending release active. Repeating an unchanged
 // deployment keeps the previous distinct release available for rollback.
 func (h *hostDeployment) finish(ctx context.Context) (runErr error) {
@@ -321,29 +341,21 @@ func (h *hostDeployment) finish(ctx context.Context) (runErr error) {
 		}
 	}
 	superseded := h.record.History.Previous.imageTags
-	h.record.promote()
-	history := &h.record.History
-	kept := make(map[string]artifact)
-	for _, r := range []deploymentRelease{history.Active, history.Previous} {
-		names, err := r.buildNames()
-		if err != nil {
-			return err
-		}
-		for _, name := range names {
-			kept[name] = h.record.Artifacts[name]
-		}
+	next := h.record
+	next.promote()
+	if err := next.retainBuilds(); err != nil {
+		return err
 	}
-	dropped := len(kept) != len(h.record.Artifacts)
-	h.record.Artifacts = kept
-	if err := h.save(ctx); err != nil {
+	dropped := len(next.Artifacts) < len(h.record.Artifacts)
+	if err := h.save(ctx, next); err != nil {
 		return fmt.Errorf("release is running but host history needs recovery. Retry the operation before another change: %w", err)
 	}
 	if err := h.retireImages(ctx, superseded); err != nil {
 		return err
 	}
 	if dropped {
-		digests := make([]string, 0, len(kept))
-		for _, a := range kept {
+		digests := make([]string, 0, len(next.Artifacts))
+		for _, a := range next.Artifacts {
 			digests = append(digests, a.Binary)
 		}
 		if err := h.store.Prune(ctx, digests); err != nil {

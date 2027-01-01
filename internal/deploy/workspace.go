@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -127,7 +128,8 @@ func (r deploymentRelease) storeBuilds(ctx context.Context) error {
 		return err
 	}
 	sources := make(map[string]string, len(names))
-	artifacts := make(map[string]artifact, len(names))
+	// The workspace initially shares the host index. Keep new builds private until stage saves them.
+	artifacts := maps.Clone(r.work.artifacts)
 	for _, name := range names {
 		dir := filepath.Join(r.work.dir, name)
 		recipe, err := os.ReadFile(filepath.Join(dir, "Dockerfile"))
@@ -149,9 +151,7 @@ func (r deploymentRelease) storeBuilds(ctx context.Context) error {
 	if err := store.PutAll(ctx, sources); err != nil {
 		return fmt.Errorf("store builds on deployment host: %w", err)
 	}
-	for name, artifact := range artifacts {
-		r.work.artifacts[name] = artifact
-	}
+	r.work.artifacts = artifacts
 	return nil
 }
 

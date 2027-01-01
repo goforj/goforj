@@ -79,8 +79,9 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 		if _, err := proxyDockerChange(ctx, args, "exec", proxyContainer, "ingress", "remove", "--project", target.Project, "--domain", domain); err != nil {
 			return err
 		}
-		h.record.Withdrawn = true
-		if err := h.save(ctx); err != nil {
+		next := h.record
+		next.Withdrawn = true
+		if err := h.save(ctx, next); err != nil {
 			return fmt.Errorf("HTTPS for %s is withdrawn but the domain is still saved. Retry %s before deploying again: %w", domain, retry, err)
 		}
 	}

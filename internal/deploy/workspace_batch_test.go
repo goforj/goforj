@@ -55,6 +55,7 @@ esac
 		}
 		release.Manifest += fmt.Sprintf("  %s:\n    build: ./%s\n", app, name)
 	}
+	before := work.artifacts
 	if err := release.storeBuilds(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +65,9 @@ esac
 	}
 	if got := strings.Count(string(calls), "\n"); got != 5 {
 		t.Fatalf("Docker calls=%d want=5: %s", got, calls)
+	}
+	if len(before) != 0 {
+		t.Fatal("upload changed the saved artifact index before staging")
 	}
 	if len(work.artifacts) != 2 {
 		t.Fatalf("artifacts=%d", len(work.artifacts))
