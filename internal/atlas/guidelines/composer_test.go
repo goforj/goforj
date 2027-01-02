@@ -53,6 +53,7 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 		`s.AddColumn("posts", schema.Text("visibility").Default("private"))`,
 		`s.DropColumn("posts", "visibility")`,
 		"go doc goforj.dev/schema.Editor",
+		"go doc goforj.dev/database/schema.Editor",
 		"flat, self-contained, and portable",
 		"can stand on its own",
 		"avoid Java/PHP-style category nesting",

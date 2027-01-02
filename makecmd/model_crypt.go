@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"goforj.dev/internal/dbscaffold"
 	"goforj.dev/str/v3"
 	"golang.org/x/tools/go/ast/astutil"
 )
@@ -48,7 +49,11 @@ func (c *ModelCmd) addTransforms(path string) error {
 	if len(encrypt)+len(compress) > 0 || len(fields) == 0 {
 		return fmt.Errorf("unknown model field in --encrypt or --compress")
 	}
-	for _, pkg := range []string{"context", "goforj.dev/orm"} {
+	library, err := dbscaffold.Detect(".", dbscaffold.Standalone)
+	if err != nil {
+		return err
+	}
+	for _, pkg := range []string{"context", library.ORM()} {
 		astutil.AddImport(fset, file, pkg)
 	}
 	for _, f := range fields {

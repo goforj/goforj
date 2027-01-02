@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"goforj.dev/internal/dbscaffold"
 	"goforj.dev/internal/ormtool"
 	"goforj.dev/str/v3"
 )
@@ -36,8 +37,12 @@ func (c *ModelCmd) checkModelMode() error {
 
 // checkNativeBindings checks the actual bytes being staged as well as the early preflight.
 func checkNativeBindings(path string, data []byte) error {
+	library, err := dbscaffold.Detect(".", dbscaffold.Standalone)
+	if err != nil {
+		return err
+	}
 	owned := bytes.HasPrefix(data, []byte(nativeHeader)) || bytes.HasPrefix(data, []byte(nativeModelSQLHeader))
-	if !owned || !bytes.Contains(data, []byte(`"goforj.dev/orm"`)) || bytes.Contains(data, []byte(`"gorm.io/gorm"`)) {
+	if !owned || !bytes.Contains(data, []byte(strconv.Quote(library.ORM()))) || bytes.Contains(data, []byte(`"gorm.io/gorm"`)) {
 		return fmt.Errorf("refusing to replace %s, choose a separate package", path)
 	}
 	return nil
@@ -54,10 +59,14 @@ func (c *ModelCmd) runNative(plan *makerPlan) (bool, string, error) {
 	}
 	// Resolve the nested tool module explicitly. A cache proxy can satisfy the
 	// parent ORM version first and stop go run from looking for ormgen.
-	if err := ormtool.Download(os.Environ()); err != nil {
+	tool, err := ormtool.ForProject(".")
+	if err != nil {
 		return false, "", err
 	}
-	run := func(args ...string) error { return ormtool.Run(".", dialect, source, os.Environ(), args...) }
+	if err := tool.Download(os.Environ()); err != nil {
+		return false, "", err
+	}
+	run := func(args ...string) error { return tool.Run(".", dialect, source, os.Environ(), args...) }
 	return c.stageNative(plan, dialect, run)
 }
 

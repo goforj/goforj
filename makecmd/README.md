@@ -42,6 +42,8 @@ forj make:model posts --package blog --diff
 forj make:model posts --package blog
 ```
 
+Use the `orm` import from `internal/resources/database/orm.go` for model and service code. The maker selects the matching generator for `goforj.dev/orm` or `goforj.dev/database/orm`. Keep the generated migration's `schema` import from the same runtime. Mixing the two sets of types prevents the application from compiling.
+
 Keep model fields and reusable query methods in `internal/blog/post.go`. The maker infers relationships from foreign keys between models in the same package. Commit `queries_gen.go` alongside the models. When a migration changes a column, edit the scalar field in Go and rerun the maker to refresh the bindings. The maker owns the marked relationship blocks.
 
 Inject `orm.DB` into the service and register its constructor once in `inject_services_app.go`. For a posts table with a boolean published column, the service can load visible posts with this query.

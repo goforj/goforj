@@ -118,13 +118,15 @@ func prepare(ctx context.Context, name, version, root, cache string) (string, er
 
 // ORMGen reuses the companion cache across dev sessions. The generator is a
 // separately versioned module even for local framework builds.
-func ORMGen(ctx context.Context, env []string) (string, error) {
+func ORMGen(ctx context.Context, tool ormtool.Generator, env []string) (string, error) {
 	if cacheErr != nil {
 		return "", cacheErr
 	}
 	cache := filepath.Join(cacheDir, "goforj", "companions")
-	return prepareTool(ctx, "ormgen", ormtool.Version, "", cache, ormtool.PackagePath, func() error {
-		return ormtool.Download(env)
+	// Independent generators may have the same version and executable name.
+	cache = filepath.Join(cache, filepath.FromSlash(tool.PackagePath()))
+	return prepareTool(ctx, "ormgen", tool.Version(), "", cache, tool.PackagePath(), func() error {
+		return tool.Download(env)
 	})
 }
 

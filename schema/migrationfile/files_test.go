@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"goforj.dev/internal/dbscaffold"
 )
 
 // TestCreateCommentsBothDirections keeps the paired examples visible in each new migration.
@@ -334,7 +336,7 @@ func TestMigrationRegistrationChecks(t *testing.T) {
 			if err := os.WriteFile(file, []byte(src), 0644); err != nil {
 				t.Fatal(err)
 			}
-			got, err := migrationType(file)
+			got, err := migrationType(file, dbscaffold.Standalone)
 			if tc.want == "" {
 				if err != nil || got != "First" {
 					t.Fatal(got, err)
@@ -391,5 +393,118 @@ func TestSyncRejectsUnimportableStreams(t *testing.T) {
 		if err := Sync(root, "example.com/app"); err == nil || !strings.Contains(err.Error(), "to migrations/"+tc.want) {
 			t.Fatalf("sync %s: %v", tc.dir, err)
 		}
+	}
+}
+
+// TestDatabaseStreamImports checks that the editor, stream and catalog share one type identity.
+func TestDatabaseStreamImports(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "migrations")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "migrations.go"), []byte("package migrations\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/shop\nrequire goforj.dev/database v0.1.0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path, err := Create(root, "example.com/shop", "shop", "billing", "2026_01_01_000001_create_orders", "CreateOrders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Sync(root, "example.com/shop"); err != nil {
+		t.Fatal(err)
+	}
+	for file, pkg := range map[string]string{
+		path: "schema",
+		filepath.Join(filepath.Dir(path), "migration_stream_gen.go"): "migrate",
+		filepath.Join(root, "migration_catalog_gen.go"):              "migrate",
+	} {
+		data, err := os.ReadFile(file)
+		if err != nil || !strings.Contains(string(data), strconv.Quote("goforj.dev/database/"+pkg)) {
+			t.Fatalf("%s: %v\n%s", file, err, data)
+		}
+	}
+}
+
+// TestMixedRuntimeFailsBeforeMigration protects user files and the current catalog during a partial conversion.
+func TestMixedRuntimeFailsBeforeMigration(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "migrations")
+	for file, data := range map[string]string{
+		"internal/resources/database/orm.go":  "package database\nimport \"goforj.dev/database/orm\"",
+		"migrations/migrations.go":            "package migrations\n",
+		"migrations/migration_catalog_gen.go": "package migrations\nimport \"goforj.dev/migrate\"",
+	} {
+		path := filepath.Join(dir, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Create(root, "example.com/shop", "app", "default", "2026_01_01_000001_create_orders", "CreateOrders"); err == nil {
+		t.Fatal("created a migration with mixed runtime imports")
+	}
+	if err := Sync(root, "example.com/shop"); err == nil {
+		t.Fatal("replaced a catalog with mixed runtime imports")
+	}
+	if files, err := filepath.Glob(filepath.Join(root, "app", "default", "*.go")); err != nil || len(files) > 0 {
+		t.Fatalf("files from failed migration: %v, %v", files, err)
+	}
+}
+
+// TestPartialConversionDoesNotPublish covers projects whose root catalog was deleted before regeneration.
+func TestPartialConversionDoesNotPublish(t *testing.T) {
+	const change = "2026_01_01_000001_create_orders.go"
+	for _, tc := range []struct{ name, module, source, stream string }{
+		{"old editor", "goforj.dev/database", "goforj.dev/schema", "goforj.dev/database/migrate"},
+		{"old stream", "goforj.dev/database", "goforj.dev/database/schema", "goforj.dev/migrate"},
+		{"new editor", "goforj.dev/orm", "goforj.dev/database/schema", "goforj.dev/migrate"},
+		{"new stream", "goforj.dev/orm", "goforj.dev/schema", "goforj.dev/database/migrate"},
+		{"malformed stream", "goforj.dev/orm", "goforj.dev/schema", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "migrations", "app", "default")
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			stream := "package migrations\nimport " + strconv.Quote(tc.stream) + "\nvar Migrations migrate.Set\n"
+			if tc.stream == "" {
+				stream = "package migrations\nimport ("
+			}
+			files := map[string]string{
+				filepath.Join(root, "go.mod"):                      "module example.com/shop\nrequire " + tc.module + " v0.1.0\n",
+				filepath.Join(root, "migrations", "migrations.go"): "package migrations\n",
+				filepath.Join(dir, streamFile):                     stream,
+				filepath.Join(dir, change):                         "package migrations\nimport editor " + strconv.Quote(tc.source) + "\ntype Orders struct{}\nfunc (Orders) Up(s *editor.Editor){}\nfunc init(){Migrations.Add(Orders{})}\n",
+			}
+			for name, body := range files {
+				if err := os.WriteFile(name, []byte(body), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			migrations := filepath.Join(root, "migrations")
+			if err := Sync(migrations, "example.com/shop"); err == nil || (tc.stream != "" && !strings.Contains(err.Error(), "align the migration imports")) {
+				t.Fatalf("expected a migration import conflict, got %v", err)
+			}
+			if _, err := Create(migrations, "example.com/shop", "app", "default", "2026_01_02_000001_add_email", "AddEmail"); err == nil {
+				t.Fatal("created a migration during a partial conversion")
+			}
+			if _, err := os.Stat(filepath.Join(migrations, "migration_catalog_gen.go")); !os.IsNotExist(err) {
+				t.Fatalf("published catalog: %v", err)
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 2 {
+				t.Fatalf("changed stream contents: %v %v", entries, err)
+			}
+			for name, want := range files {
+				if got, err := os.ReadFile(name); err != nil || string(got) != want {
+					t.Fatalf("changed %s: %q, %v", name, got, err)
+				}
+			}
+		})
 	}
 }

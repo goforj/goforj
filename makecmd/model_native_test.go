@@ -165,6 +165,7 @@ func TestNativeRemoval(t *testing.T) {
 
 // TestORMGenModuleResolution requires an explicit nested module download before running the tool.
 func TestORMGenModuleResolution(t *testing.T) {
+	const standalone = "goforj.dev/orm/cmd/ormgen@v0.7.0"
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX command fixture")
 	}
@@ -185,7 +186,7 @@ exit 1
 	c.Table = "posts"
 	c.Output = filepath.Join(dir, "blog")
 	t.Setenv("DOWNLOAD_STATUS", "1")
-	if err := c.Run(); err == nil || !strings.Contains(err.Error(), "download "+ormtool.Module) {
+	if err := c.Run(); err == nil || !strings.Contains(err.Error(), "download "+standalone) {
 		t.Fatalf("missing download error: %v", err)
 	}
 	t.Setenv("DOWNLOAD_STATUS", "0")
@@ -196,12 +197,16 @@ exit 1
 	if err != nil {
 		t.Fatal(err)
 	}
-	const download = "mod download " + ormtool.Module + " \n"
-	if string(got) != download+download+"run "+ormtool.Module+" make:model fixture.db\n" {
+	const download = "mod download " + standalone + " \n"
+	if string(got) != download+download+"run "+standalone+" make:model fixture.db\n" {
 		t.Fatalf("unexpected tool sequence: %q", got)
 	}
 	t.Setenv("TOOL_ERROR", `sqlc generate: exec: "sqlc": executable file not found`)
-	if err := ormtool.Run(dir, "postgres", "fixture", os.Environ(), "sync"); err == nil || !strings.Contains(err.Error(), "install sqlc") {
+	tool, err := ormtool.ForProject(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tool.Run(dir, "postgres", "fixture", os.Environ(), "sync"); err == nil || !strings.Contains(err.Error(), "install sqlc") {
 		t.Fatalf("missing sqlc guidance: %v", err)
 	}
 }
@@ -240,5 +245,48 @@ func TestNativeRemovalConcurrentEdit(t *testing.T) {
 		if got, err := os.ReadFile(file); err != nil || string(got) != want {
 			t.Fatalf("%s changed after rejected removal: %v", file, err)
 		}
+	}
+}
+
+// TestDatabaseMakerBindings keeps hooks and generated model methods on the same runtime.
+func TestDatabaseMakerBindings(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	write := func(name, source string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(source), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const unified = "package catalog\nimport \"goforj.dev/database/orm\"\n"
+	const legacy = "package catalog\nimport \"goforj.dev/orm\"\n"
+	write("go.mod", "module example.com/shop\nrequire goforj.dev/database v0.1.0\n")
+	if err := checkNativeBindings("queries_gen.go", []byte(nativeModelSQLHeader+unified)); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkNativeBindings("queries_gen.go", []byte(nativeHeader+legacy)); err == nil {
+		t.Fatal("accepted bindings from the standalone ORM")
+	}
+	const model = "package catalog\ntype Widget struct { Note string }\n"
+	write("widget.go", model)
+	cmd := ModelCmd{Table: "widgets", Compress: []string{"note"}}
+	if err := cmd.addTransforms("widget.go"); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile("widget.go")
+	if err != nil || !strings.Contains(string(body), `"goforj.dev/database/orm"`) || strings.Contains(string(body), `"goforj.dev/orm"`) {
+		t.Fatalf("hooks use a different package: %s, %v", body, err)
+	}
+	write("go.mod", "module example.com/shop\nrequire (\n")
+	write("widget.go", model)
+	if err := cmd.addTransforms("widget.go"); err == nil {
+		t.Fatal("generated hooks with an invalid module")
+	}
+	if err := checkNativeBindings("queries_gen.go", []byte(nativeHeader+unified)); err == nil {
+		t.Fatal("accepted bindings with an invalid module")
+	}
+	cmd.ormSource = func() (string, string, error) { return "sqlite", "fixture.db", nil }
+	if _, _, err := cmd.runNative(nil); err == nil || !strings.Contains(err.Error(), "go.mod") {
+		t.Fatalf("started the generator without a valid module: %v", err)
 	}
 }
