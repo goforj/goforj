@@ -437,7 +437,7 @@ func ValidationPlan(ctx Context, req PlanRequest) ValidationResult {
 		warnings = append(warnings, skills.DataAccessReview, "Verify forj make:model preserves custom query methods on rerun. Test transaction rollback using the callback session.")
 	}
 	if slices.Contains(workflowIDs, "goforj-add-migration") || (slices.Contains(workflowIDs, "goforj-add-data-resource") && migrationTopic(strings.ToLower(req.Task))) {
-		warnings = append(warnings, "Check Up and Down against goforj-migrations and go doc goforj.dev/schema.Editor. Use the DSL for every supported step. Explain the missing capability above each s.SQL call. Test rollback with existing rows on an isolated database."+migrationAdvice(strings.ToLower(req.Task)))
+		warnings = append(warnings, skills.SchemaAPI+" Check Up and Down against goforj-migrations. Use the DSL for every supported step. Explain the missing capability above each s.SQL call. Test rollback with existing rows on an isolated database."+migrationAdvice(strings.ToLower(req.Task)))
 		steps = append(steps, ValidationStep{Command: scope.command("migrate --dry-run"), Purpose: "preview the migration after confirming the intended App and development connection"})
 	}
 	return ValidationResult{App: app.Name, Steps: steps, Warnings: warnings}

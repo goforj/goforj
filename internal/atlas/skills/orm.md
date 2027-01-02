@@ -1,4 +1,11 @@
-Use GoForj ORM for new models, typed queries, relationships and transactions. Check the Project's pinned framework and ORM versions before generating code. If the App lacks the database resource, configure its database component and render it first. Use GoForj migrations for schema changes.
+Use the `orm` package imported by `internal/resources/database/orm.go`. If the App lacks this resource, enable its database component and render it first. Use GoForj migrations for schema changes.
+
+| Project import | Check selected versions | Generator module |
+| --- | --- | --- |
+| `goforj.dev/orm` | `go list -m goforj.dev goforj.dev/orm` | `goforj.dev/orm/cmd/ormgen` |
+| `goforj.dev/database/orm` | `go list -m goforj.dev goforj.dev/database` | `goforj.dev/database/cmd/ormgen` |
+
+Use the same import for the model, its query methods and each service that takes `orm.DB`. Auth adapters can bring both modules into `go.mod`. The two packages define distinct Go types.
 
 ## Generate a model
 
@@ -24,15 +31,15 @@ func (q PostQuery) Titled(title string) PostQuery {
 }
 ```
 
-With GoForj ORM v0.4.1 or later, if only `*Code` implements both `sql.Scanner` and `driver.Valuer`, pass decoded keys to filters and `orm.Constraint.Value`. For example, if `Value` adds the prefix `stored-`, use `Code("a")` to match `stored-a`. In `Where` or a policy constraint, pass the plain string `"stored-a"` if you already encoded it. The ORM encodes `Code("stored-a")` as `"stored-stored-a"`, which can match a different row.
+With the database module or standalone ORM v0.4.1 or later, if only `*Code` implements both `sql.Scanner` and `driver.Valuer`, pass decoded keys to filters and `orm.Constraint.Value`. For example, if `Value` adds the prefix `stored-`, use `Code("a")` to match `stored-a`. In `Where` or a policy constraint, pass the plain string `"stored-a"` if you already encoded it. The ORM encodes `Code("stored-a")` as `"stored-stored-a"`, which can match a different row.
 
-For PostgreSQL counts, keep typed Boolean filters such as `p.Published.Eq(flag)`. Check `internal/resources/database/connections_gen.go` for the `goforj.dev/orm/plugins/pgx` import. With that adapter, PostgreSQL logs can show `TRUE` or `FALSE` for repeated counts. An ORM logger keeps values bound. Generated Projects with the Metrics component install one for database metrics and query traces. If the value must stay bound, use the session returned by `db.WithoutAutomaticStatementReuse()`. Leave the generated registration intact.
+For PostgreSQL counts, keep typed Boolean filters such as `p.Published.Eq(flag)`. Check `internal/resources/database/connections_gen.go` for `goforj.dev/database/plugins/pgx` or `goforj.dev/orm/plugins/pgx`. With that adapter, PostgreSQL logs can show `TRUE` or `FALSE` for repeated counts. An ORM logger keeps values bound. Generated Projects with the Metrics component install one for database metrics and query traces. If the value must stay bound, use the session returned by `db.WithoutAutomaticStatementReuse()`. Leave the generated registration intact.
 
 ## Store a field as JSON, compressed data, or ciphertext
 
-Check `go list -m goforj.dev goforj.dev/orm` in the Project. Native field storage needs ORM v0.7.0 or later and a framework maker that runs ormgen v0.5.0 or later. Refreshing Atlas alone does not update either dependency.
+With the standalone ORM, native field storage needs ORM v0.7.0 or later and a framework maker that runs ormgen v0.5.0 or later. Refreshing Atlas alone does not update either dependency.
 
-For a `labels` column stored as JSON or text, use `Labels []string` on `Post`. Add `import "goforj.dev/orm"` and declare the rule in `internal/blog/post.go` outside the generated markers.
+For a `labels` column stored as JSON or text, use `Labels []string` on `Post`. Import the Project's `orm` package and declare the rule in `internal/blog/post.go` outside the generated markers.
 
 ```go
 // Fields stores labels as one JSON array.
@@ -51,7 +58,7 @@ Typed patches apply field rules but skip record hooks. Use full-record saves for
 
 The maker infers supported relationships from database foreign keys within the model package. A field named `DepartmentID` alone does not declare a relationship. When the schema omits constraints, declare the links in Go. This does not enforce referential integrity in the database.
 
-For example, generate `Ticket`, `Department` and `Entry` in the same package, `internal/support`. Add `import "goforj.dev/orm"` and this method beside `TableName` in `ticket.go`. Keep it outside the generated relationship block.
+For example, generate `Ticket`, `Department` and `Entry` in the same package, `internal/support`. Import the Project's `orm` package and add this method beside `TableName` in `ticket.go`. Keep it outside the generated relationship block.
 
 ```go
 // Relationships links tickets to their department and entries without foreign keys.
@@ -127,9 +134,9 @@ rows, err := db.Query[Ticket]().
 
 Use the fluent builder for composable filters. For handwritten SQL, install sqlc v1.32.0 on your PATH. Apply migrations to the App's default development database before generating queries.
 
-Check `forj --version` and `go list -m goforj.dev goforj.dev/orm` before regenerating. The CLI selects ormgen for `forj dev`. The App compiles `make:model` from its `goforj.dev` dependency. Upgrade both together so the maker recognizes files marked `model SQL v2`.
+Check `forj --version` and the Project's selected module versions before regenerating. The CLI selects ormgen for `forj dev`. The App compiles `make:model` from its `goforj.dev` dependency. Upgrade both together so the maker recognizes files marked `model SQL v2`.
 
-With ormgen v0.7.0, save the query below in `posts.sql` or `post.sql` beside `post.go`. Choose one filename per model. For the posts table above, this generates a method on `PostQuery` that returns the same model as a typed read.
+With the database generator or standalone ormgen v0.7.0, save the query below in `posts.sql` or `post.sql` beside `post.go`. Choose one filename per model. For the posts table above, this generates a method on `PostQuery` that returns the same model as a typed read.
 
 ```sql
 -- name: Listed :many
@@ -140,7 +147,7 @@ SELECT id, title FROM posts ORDER BY id;
 posts, err := db.Query[Post]().Listed().All(ctx)
 ```
 
-Finish a model `SELECT` with `.All(ctx)` for `:many` or `.First(ctx)` for `:one`. Writes, statements beginning with `WITH` and standalone reports take `ctx` first. For apps generated with ormgen v0.6.1, use `post.sql` and `Listed(ctx)` until you regenerate. Use ORM v0.14.1 or newer for joined models with nullable scanner fields.
+Finish a model `SELECT` with `.All(ctx)` for `:many` or `.First(ctx)` for `:one`. Writes, statements beginning with `WITH` and standalone reports take `ctx` first. For apps generated with ormgen v0.6.1, use `post.sql` and `Listed(ctx)` until you regenerate. Use standalone ORM v0.14.1 or newer for joined models with nullable scanner fields.
 
 For a standalone report, put the SQL in its own file. This example in `internal/reports/activity.sql` counts entries per ticket.
 
@@ -166,7 +173,7 @@ Keep tenant and soft-delete predicates in the SQL. Start with a fresh query. Com
 
 ## Run inline SQL
 
-For a one-off window function or custom join, check `go list -m goforj.dev/orm` first. With v0.5.0 or later, use `RawAs` for a slice of structs. This SQLite example returns the latest entry ID for each ticket in one department.
+Use `RawAs` to read a one-off window function or custom join into a slice of structs. The standalone ORM requires v0.5.0 or later. This SQLite example returns the latest entry ID for each ticket in one department.
 
 ```go
 type Latest struct {
@@ -191,7 +198,7 @@ From ORM v0.6.0, ordinary `Raw` and `RawAs` calls reuse the active transaction. 
 
 ## Inject the session once
 
-In the blog package, import `context` and `goforj.dev/orm`. Register `blog.NewService` once in the owning App's `wire/inject_services_app.go`. The database resource provides `orm.DB` through `database.NewORM`. There is no per-model Wire registration.
+In the blog package, import `context` and the Project's `orm` package. Register `blog.NewService` once in the owning App's `wire/inject_services_app.go`. The database resource provides `orm.DB` through `database.NewORM`. There is no per-model Wire registration.
 
 ```go
 // Service shares the App's database session across publishing operations.

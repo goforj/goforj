@@ -278,6 +278,9 @@ const MigrationLayout = "For separate migrations, check that the parent filename
 // DatabaseSelection keeps local test setup separate from the App's database configuration.
 const DatabaseSelection = "Keep the App's configured database unless the user requests a change. Check .goforj.yml and the active App environment. Use the existing Docker Compose service for local development when available. If the service is unavailable, report which checks are blocked. Do not switch the App to SQLite to unblock tests. Run tests against an isolated database without changing DB_DRIVER, DB_SUPPORTED_DRIVERS or DB_DATABASE in .env, .env.example or .env.testing."
 
+// SchemaAPI matches the documentation lookup to the editor type in the generated migration.
+const SchemaAPI = "Keep the generated schema import. Run 'go doc goforj.dev/database/schema.Editor' for the database module or 'go doc goforj.dev/schema.Editor' for the framework package."
+
 const migrations = `
 # GoForj Migrations
 
@@ -285,7 +288,7 @@ const migrations = `
 
 Use 'forj make:migration <name>' to create a timestamped Go file under 'migrations/<app>/<connection>/'. The default App and connection use 'migrations/app/default/'.
 
-Read the Project's pinned API with 'go doc goforj.dev/schema.Editor' and 'go doc goforj.dev/schema.Column'. Implement Up and Down with schema.Editor. Use the DSL for every operation it can express, even when another step needs SQL.
+` + SchemaAPI + ` Check Column in the same package. Implement Up and Down with schema.Editor. Use the DSL for every operation it can express, even when another step needs SQL.
 
 ## Create related tables in separate migrations
 
@@ -542,7 +545,7 @@ const testingValidation = `
 
 Test each behavior at the smallest boundary that exercises it. Call pure functions directly. For service tests that need persistence, look for 'internal/testing/<app-name>/testdb' and use 'db := testdb.New(t)' for a fresh migrated SQLite database. Use 'testdb.Connections(t)' when the service needs named connections. Neither starts the HTTP App.
 
-Keep repeated setup in small test helpers with 't.Helper()'. Name actors by role and use the IDs returned by inserts. If the installed ORM includes 'goforj.dev/orm/ormtest', use 'ormtest.Insert(t, db, row)' for fixtures and 'ormtest.RequireCount(t, query, want)' for persisted results. Keep the operation under test and its expected outcome visible. For rejection cases, vary one input at a time, check the specific error and verify affected records stayed unchanged when that matters.
+Keep repeated setup in small test helpers with 't.Helper()'. Name actors by role and use the IDs returned by inserts. If the installed ORM includes ormtest, import it from the same package tree as orm.DB ('goforj.dev/database/orm/ormtest' or 'goforj.dev/orm/ormtest'). Use 'ormtest.Insert(t, db, row)' for fixtures and 'ormtest.RequireCount(t, query, want)' for persisted results. Keep the operation under test and its expected outcome visible. For rejection cases, vary one input at a time, check the specific error and verify affected records stayed unchanged when that matters.
 
 For HTTP integration tests, check for 'internal/testing/<app-name>/app_generated.go'. When present, use its in-process client to exercise the selected App's routes. Create a fresh instance with 'a := app.New(t)' and inspect its enabled managers through 'a.Resources'. Cache stores are isolated in memory for each test App. The generated HTTP test helper creates temporary SQLite databases. SQLite support is built in, so the helper needs no changes to DB_SUPPORTED_DRIVERS. Test engine-specific behavior on an isolated instance of the configured engine. Use the configured resource name (usually 'default') to inspect a.Mail, a.Events, a.Notifications, or a.Queues when enabled. When the generated App exposes 'a.DB', use it to inspect writes made by HTTP handlers. A separate 'testdb.New(t)' creates an unrelated database.
 
